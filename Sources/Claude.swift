@@ -45,9 +45,10 @@ enum ClaudeUsageClient {
         return .success(Credential(token: tok, expiresAt: expires))
     }
 
-    static func fetch() async -> Result<ClaudeUsage, ClaudeLinkError> {
+    /// Asks for usage with a credential the caller already read, so each refresh reads the Keychain once.
+    static func fetch(_ credential: Result<Credential, ClaudeLinkError>) async -> Result<ClaudeUsage, ClaudeLinkError> {
         let cred: Credential
-        switch credential() {
+        switch credential {
         case .success(let c): cred = c
         case .failure(let e): return .failure(e)
         }

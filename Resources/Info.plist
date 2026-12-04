@@ -30,6 +30,8 @@
     <key>NSAllowsLocalNetworking</key>
     <true/>
   </dict>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Ready Room shows what Spotify is playing and sends it play, pause, next and previous from the menu bar.</string>
   <key>NSCalendarsUsageDescription</key>
   <string>Ready Room shows your upcoming events on the desktop panel.</string>
 </dict>

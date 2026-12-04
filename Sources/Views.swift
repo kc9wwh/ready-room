@@ -198,6 +198,8 @@ struct ScaledRoot: View {
 
 struct RootView: View {
     @ObservedObject var model: Model
+    /// Unscaled panel coordinates, top-left origin; used to place the clickable audio controls.
+    static let space = "readyRoomRoot"
 
     var body: some View {
         let t = model.theme
@@ -243,12 +245,23 @@ struct RootView: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
 
+            // The last section carries the bottom elbow and the stardate bar.
+            let audio = model.showSpotify
+            let stardateBar = "STARDATE \(stardate(model.now))"
             LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAgenda"), code: "AGENDA",
-                     sub: "04", subHex: t.hexValue("subAgenda"), bottom: true,
-                     barHex: t.hexValue("railAgenda"), barText: "STARDATE \(stardate(model.now))", barRight: "SUBSPACE LINK") {
+                     sub: "04", subHex: t.hexValue("subAgenda"), bottom: !audio,
+                     barHex: t.hexValue("railAgenda"), barText: stardateBar, barRight: "SUBSPACE LINK") {
                 AgendaPanel(model: model)
             }
             .frame(maxHeight: .infinity)
+
+            if audio {
+                LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAtmos"), code: "AUDIO", bottom: true,
+                         barHex: t.hexValue("railAgenda"), barText: stardateBar, barRight: "SUBSPACE LINK") {
+                    SpotifyPanel(model: model)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .foregroundColor(t("text"))
         .padding(cfg.backdropOpacity > 0 || cfg.backdropBlur > 0 ? 10 : 0)
@@ -260,6 +273,8 @@ struct RootView: View {
                 }
             }
         }
+        .coordinateSpace(name: RootView.space)
+        .onPreferenceChange(AudioControlsFrame.self) { model.audioControlsFrame = $0 }
     }
 }
 
@@ -588,6 +603,63 @@ struct AntigravityPanel: View {
             }
         }
     }
+}
+
+// MARK: - AUDIO: Spotify now playing
+
+struct SpotifyPanel: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        let t = model.theme
+        if let s = model.spotify {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s.title.uppercased())
+                            .font(lfont(16)).foregroundColor(s.state == .playing ? t("accent") : t("text"))
+                            .lineLimit(1).truncationMode(.tail)
+                        Text([s.artist, s.album].filter { !$0.isEmpty }.joined(separator: " · ").uppercased())
+                            .font(lfont(12)).tracking(0.6).foregroundColor(t("dim"))
+                            .lineLimit(1).truncationMode(.tail)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // The buttons are drawn by a small clickable window laid over this spot (AudioControls.swift),
+                    // because the panel itself lets every click through to the desktop.
+                    AudioControlsSlot()
+                }
+                // Ticks every second while playing, so the playhead moves between Spotify's notifications.
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    progress(s, now: s.state == .playing ? context.date : s.readAt, t: t)
+                }
+                .padding(.top, 2)
+            }
+        }
+    }
+
+    private func progress(_ s: SpotifyTrack, now: Date, t: Theme) -> some View {
+        let elapsed = s.elapsed(at: now)
+        let percent: Double? = {
+            guard let elapsed, let length = s.length else { return nil }
+            return elapsed / max(length, 1) * 100
+        }()
+        return HStack(spacing: 8) {
+            Text(s.state == .playing ? "PLAYING" : "PAUSED")
+                .font(lfont(11)).tracking(0.9)
+                .foregroundColor(s.state == .playing ? t("labelHi") : t("warn"))
+                .fixedSize()
+            Meter(percent: percent ?? 0, color: t("meterOk"), off: t("dim").opacity(0.28), segments: 20)
+            Text("\(trackTime(elapsed)) / \(trackTime(s.length))")
+                .font(lfont(11)).foregroundColor(t("dim")).fixedSize()
+        }
+    }
+}
+
+/// 3:07, or 1:02:45 for long tracks; "–:––" when unknown.
+func trackTime(_ seconds: TimeInterval?) -> String {
+    guard let seconds, seconds.isFinite, seconds >= 0 else { return "–:––" }
+    let s = Int(seconds)
+    return s >= 3600 ? "\(s / 3600):\(p2(s % 3600 / 60)):\(p2(s % 60))" : "\(s / 60):\(p2(s % 60))"
 }
 
 // MARK: - 04 Agenda

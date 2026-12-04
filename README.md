@@ -16,15 +16,16 @@ cd ready-room
 ./install.sh
 ```
 
-The installer builds `Ready Room.app` into `~/Applications` and starts it at login with a LaunchAgent. On first run macOS asks for calendar access. If the Claude panel is on, it also asks whether Ready Room may read Claude Code's Keychain item; choose **Always Allow**.
+The installer builds `Ready Room.app` into `~/Applications` and starts it at login with a LaunchAgent. On first run macOS asks for calendar access, and, if Spotify is open, whether Ready Room may control it. If the Claude panel is on, it also asks whether Ready Room may read Claude Code's Keychain item; choose **Always Allow**.
 
 To update: `git fetch --tags && git checkout <new tag> && ./install.sh`. To remove: `./uninstall.sh` (add `--purge` to delete your config too).
 
 ## Menu bar
 
-The panel ignores clicks so it never gets in your way. Everything interactive is in its menu bar item:
+The panel ignores clicks so it never gets in your way. The one exception is the AUDIO section's previous / play-pause / next buttons, which take clicks and sit just above your desktop icons. Everything else interactive is in its menu bar item:
 
 - **Join** the meeting in progress, or the next one with a Zoom, Meet, Teams or Webex link
+- **Play/Pause**, **Next Track** and **Previous Track** for Spotify, while the Spotify app is open
 - **Calendars**: every calendar in Calendar.app, grouped by account, with a check to show or hide each
 - **Theme**: `titan`, `enterprise`, `grayscale`, `outline`, `picard`
 - **Open Config…**, **Reload**, **Quit**
@@ -46,6 +47,7 @@ Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds 
 | `agenda` | `days` ahead, `includeAllDay`, `hideDeclined`, `excludeCalendars` (by name), and `excludeTitles`: hide events whose title contains a phrase (case-insensitive), or matches a regex written as `"/pattern/"`. |
 | `claude` | `enabled`: show 5-hour and weekly Claude plan usage. `refreshMinutes` (default 10, minimum 5): how often to ask. |
 | `antigravity` | `enabled`: show Antigravity's session and weekly quotas. The section appears once Antigravity has been seen running. |
+| `spotify` | `enabled`: show what the Spotify app is playing at the bottom of the panel, with previous, play/pause and next buttons there and in the menu bar. The section appears while Spotify is open with a track loaded. |
 | `pace` | Colors usage meters by burn rate. A tick on each meter marks where an even pace would be: under it is normal, within `warnWithin` points below or up to `alertOver` points past it is yellow, further past is red. `enabled: false` falls back to fixed 70% / 90% thresholds. |
 
 ## What it connects to
@@ -56,6 +58,8 @@ Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds 
 - **api.anthropic.com**, only when `claude.enabled` is true. It reads the token Claude Code keeps in your login Keychain and asks the same usage endpoint Claude Code's `/usage` uses. That endpoint isn't a documented public API and may change. It needs Claude Code logged in with a Claude subscription, not an API key. Its rate limit is shared with every Claude Code session on your account, so with several sessions open it can answer 429 for a while; Ready Room backs off and keeps showing the last good numbers.
 
 - **Antigravity's own language server on 127.0.0.1**, if Antigravity is running. Ready Room reads its port and local token from `~/.gemini/antigravity/daemon/` (or, on older builds, finds it with `ps` and `lsof`) and asks it for quota, the same way Antigravity's UI does. It's an internal interface and may change with Antigravity updates.
+
+- **The Spotify app on your Mac**, if it's open and `spotify.enabled` is true. Track changes come from the notification Spotify broadcasts to other apps. Reading the current track at launch and sending play/pause/next/previous use Apple Events, so macOS asks once whether Ready Room may control Spotify; choose **OK**. To change that later: System Settings › Privacy & Security › Automation. Spotify's servers and web API aren't involved.
 
 Nothing else, and nothing is sent anywhere except those requests.
 

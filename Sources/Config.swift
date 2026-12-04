@@ -39,6 +39,7 @@ struct AppConfig {
     var claudeEnabled = true
     var claudeRefreshMinutes: Double = 10
     var antigravityEnabled = true
+    var spotifyEnabled = true
 
     /// Pace coloring: how far ahead of an even burn rate a meter may run before it turns yellow, then red.
     var paceEnabled = true
@@ -93,6 +94,7 @@ struct AppConfig {
         c.claudeEnabled = (claude["enabled"] as? Bool) ?? c.claudeEnabled
         c.claudeRefreshMinutes = max(5, num(claude["refreshMinutes"]) ?? c.claudeRefreshMinutes)
         c.antigravityEnabled = (dict(root["antigravity"])["enabled"] as? Bool) ?? c.antigravityEnabled
+        c.spotifyEnabled = (dict(root["spotify"])["enabled"] as? Bool) ?? c.spotifyEnabled
         let pace = dict(root["pace"])
         c.paceEnabled = (pace["enabled"] as? Bool) ?? c.paceEnabled
         c.paceWarnWithin = num(pace["warnWithin"]) ?? c.paceWarnWithin

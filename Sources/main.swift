@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var window: NSWindow?
     private var statusItem: NSStatusItem?
     private let model = Model()
+    private lazy var audioControls = AudioControlsWindow(model: model)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         registerFonts()
@@ -52,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
         w.contentView = NSHostingView(rootView: ScaledRoot(model: model))
         window = w
+        audioControls.host = w
         placeWindow()
         w.orderFrontRegardless()
     }
@@ -68,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let height = max(200, usableTop - c.top - (full.minY + c.bottom))
         let frame = NSRect(x: full.minX + c.left, y: full.minY + c.bottom, width: c.width * c.scale, height: height)
         window.setFrame(frame, display: true)
+        audioControls.place()
     }
 
     private func makeStatusItem() {
@@ -107,6 +110,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
 
+        if model.cfg.spotifyEnabled, model.spotifyRunning {
+            addSpotifyItems(to: menu)
+            menu.addItem(.separator())
+        }
+
         let calItem = NSMenuItem(title: "Calendars", action: nil, keyEquivalent: "")
         calItem.submenu = calendarMenu()
         menu.addItem(calItem)
@@ -123,7 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         themeItem.submenu = themes
         menu.addItem(themeItem)
 
-        if model.cfg.claudeEnabled, case .success(let cred) = ClaudeUsageClient.credential(), let exp = cred.expiresAt {
+        if model.cfg.claudeEnabled, let exp = model.claudeTokenExpiry {
             menu.addItem(disabled(exp > now
                 ? "Claude Code token valid until \(dow(exp)) \(clockText(exp, true))"
                 : "Claude Code token expired \(clockText(exp, true)) · use Claude Code to renew"))
@@ -166,6 +174,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return m
     }
 
+    private func addSpotifyItems(to menu: NSMenu) {
+        let track = model.spotify
+        if let s = track, s.state != .stopped, !s.title.isEmpty {
+            menu.addItem(disabled(s.artist.isEmpty ? s.title : "\(s.title) — \(s.artist)"))
+        } else {
+            menu.addItem(disabled("Spotify"))
+        }
+        let playing = track?.state == .playing
+        menu.addItem(spotifyItem(playing ? "Pause" : "Play", .playPause, symbol: playing ? "pause.fill" : "play.fill"))
+        menu.addItem(spotifyItem("Next Track", .next, symbol: "forward.fill"))
+        menu.addItem(spotifyItem("Previous Track", .previous, symbol: "backward.fill"))
+        if model.spotifyError == .notAuthorized {
+            menu.addItem(disabled("Ready Room isn't allowed to control Spotify"))
+            menu.addItem(action("Open Automation Settings…", #selector(openAutomationSettings)))
+        }
+    }
+
+    private func spotifyItem(_ title: String, _ command: SpotifyCommand, symbol: String) -> NSMenuItem {
+        let item = action(title, #selector(sendSpotify(_:)))
+        item.representedObject = command.rawValue
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+        return item
+    }
+
     private func disabled(_ title: String) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.isEnabled = false
@@ -190,6 +222,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openLink(_ sender: NSMenuItem) {
         if let url = sender.representedObject as? URL { NSWorkspace.shared.open(url) }
+    }
+
+    @objc private func sendSpotify(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let command = SpotifyCommand(rawValue: raw) else { return }
+        model.spotifyCommand(command)
+    }
+
+    @objc private func openAutomationSettings() {
+        if let url = SpotifyClient.automationSettings { NSWorkspace.shared.open(url) }
     }
 
     @objc private func toggleCalendar(_ sender: NSMenuItem) {
