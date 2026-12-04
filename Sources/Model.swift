@@ -32,7 +32,7 @@ final class Model: ObservableObject {
     let spectrum = SpectrumMonitor()
     private var spectrumWatch: AnyCancellable?
     /// Tasks from ~/.config/ready-room/tasks.json.
-    let todos = TodoStore(file: .standard)
+    let todos: TodoStore
     private var todosWatch: AnyCancellable?
     var onLayoutChange: (() -> Void)?
 
@@ -48,6 +48,11 @@ final class Model: ObservableObject {
     private var claudeBackoff: TimeInterval = 0
 
     var theme: Theme { Theme(name: cfg.theme, overrides: cfg.colors) }
+
+    /// `todoFile` is only swapped for offline renders (tools/promo), so they never touch your real tasks.
+    init(todoFile: TodoFile = .standard) {
+        todos = TodoStore(file: todoFile)
+    }
 
     func start() {
         // The panel shows the store's warning line, so redraw when the store changes.

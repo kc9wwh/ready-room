@@ -11,6 +11,9 @@ final class SpectrumMonitor: ObservableObject {
     private var retry: Timer?
     private var settle: Timer?
 
+    /// Shows a fixed frame without tapping any audio; for offline renders (tools/promo).
+    func showStill(_ still: SpectrumFrame) { frame = still }
+
     /// True while Spotify is playing and the analyzer is enabled.
     func setActive(_ on: Bool) {
         guard on != active else { return }

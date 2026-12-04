@@ -1,6 +1,6 @@
 # Ready Room
 
-![Ready Room: an LCARS-inspired briefing panel for your Mac, showing the time, weather, Claude and Antigravity usage, and a week of calendar events](docs/images/header.png)
+![Ready Room: an LCARS-inspired briefing panel for your Mac, showing the time, weather, Claude and Antigravity usage, a week of calendar events, five pinned tasks with one task's details open beside them, and Spotify with its spectrum analyzer](docs/images/header.png)
 
 The captain's morning briefing for your Mac. An LCARS-inspired panel on your desktop shows the time, your next engagement, a compact weather strip, Claude and Antigravity usage, a week of calendar events, and your top five tasks. It sits behind every window on a transparent background, so it floats on your wallpaper.
 

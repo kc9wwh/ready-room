@@ -3,13 +3,52 @@ import CoreText
 import SwiftUI
 
 /// Offline render of the panel with invented demo data, for promo images.
+
+/// Demo tasks, written to a scratch file so the render never reads or writes your real tasks.json.
+func demoTasksFile() -> TodoFile {
+    func task(_ n: Int, _ title: String, _ priority: String, _ due: String?, pinned: Bool, notes: String = "") -> [String: Any] {
+        ["id": String(format: "%08X-3B4D-4E5F-8A7B-1C2D3E4F5A6B", 0x7C1E0000 + n * 0x1111), "title": title, "notes": notes,
+         "priority": priority, "due": due ?? NSNull(), "pinned": pinned, "done": false,
+         "created": "2026-12-0\(1 + n % 3)T15:00:00Z", "completed": NSNull()]
+    }
+    let tasks = [
+        task(0, "Send Acme renewal proposal", "high", "2026-12-04", pinned: true,
+             notes: "Pricing approved by finance.\nAttach the usage summary and the Q1 roadmap one-pager."),
+        task(1, "Finalize Q1 roadmap", "high", "2026-12-05", pinned: true),
+        task(2, "Review platform RFC", "medium", "2026-12-08", pinned: true),
+        task(3, "Book flights for offsite", "low", "2026-12-03", pinned: true),
+        task(4, "Renew passport", "none", nil, pinned: true),
+        task(5, "Clean up old feature flags", "low", nil, pinned: false),
+        task(6, "Read the release retro notes", "none", "2026-12-11", pinned: false),
+    ]
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("ready-room-promo-\(getpid())/tasks.json")
+    try! FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try! JSONSerialization.data(withJSONObject: ["version": 1, "tasks": tasks]).write(to: url)
+    return TodoFile(url: url)
+}
+
+/// A still spectrum: strong lows tailing off, with peak caps a little above.
+func demoSpectrum() -> SpectrumFrame {
+    let n = SpectrumAnalyzer.bandCount
+    let levels: [Float] = (0..<n).map { i in
+        let x = Float(i) / Float(n - 1)
+        let base = 0.82 - 0.55 * x
+        let wobble = 0.16 * sin(Float(i) * 1.7) + 0.08 * cos(Float(i) * 0.6)
+        return max(0.08, min(0.95, base + wobble))
+    }
+    return SpectrumFrame(levels: levels, peaks: levels.map { min(1, $0 + 0.12) })
+}
+
 @MainActor
 func demoModel() -> Model {
-    let m = Model()
+    let m = Model(todoFile: demoTasksFile())
     var cfg = AppConfig()
     cfg.registry = "NX-76884"
     cfg.claudeEnabled = true
     cfg.antigravityEnabled = true
+    cfg.spotifyEnabled = true
+    cfg.spotifyAnalyzer = true
+    cfg.tasksEnabled = true
     m.cfg = cfg
     let cal = Calendar.current
     let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 14, minute: 22))!
@@ -76,16 +115,86 @@ func demoModel() -> Model {
                    session: QuotaWindow(used: 0, resetsAt: nil, length: 5 * 3600),
                    weekly: QuotaWindow(used: 0, resetsAt: nil, length: 7 * 86400)),
     ], fetchedAt: now)
+
+    // Model.start() never runs here, so nothing taps Spotify's audio; the analyzer just shows a still frame.
+    m.spotifyRunning = true
+    m.spotify = SpotifyTrack(state: .playing, title: "Holodeck Nocturne", artist: "The Warp Field",
+                             album: "Subspace Frequencies", length: 245, position: 92, readAt: Date())
+    m.spectrum.showStill(demoSpectrum())
     return m
+}
+
+/// The panel plus what its click-taking windows draw over it (the TASKS rows and the audio buttons),
+/// and optionally a task's detail panel grown out to the right of its row.
+struct DemoPanel: View {
+    let model: Model
+    let flyout: TodoFlyoutState
+    var height: CGFloat
+    var showDetail = false
+
+    static let panelWidth: CGFloat = 360
+    static var width: CGFloat { panelWidth + TodoFlyoutWindow.connector + TodoGeometry.detailSize.width }
+
+    var body: some View {
+        RootView(model: model)
+            .frame(width: Self.panelWidth, height: height, alignment: .top)
+            .overlayPreferenceValue(TodoSlotFrame.self, alignment: .topLeading) { slot in
+                ZStack(alignment: .topLeading) {
+                    Color.clear
+                    if let slot {
+                        TodoRows(model: model, store: model.todos, flyout: flyout)
+                            .frame(width: slot.width, height: slot.height)
+                            .offset(x: slot.minX, y: slot.minY)
+                        if showDetail { detail(slot) }
+                    }
+                }
+            }
+            .overlayPreferenceValue(AudioControlsFrame.self, alignment: .topLeading) { frame in
+                if let frame {
+                    AudioControls(model: model).offset(x: frame.minX, y: frame.minY)
+                }
+            }
+            .frame(width: showDetail ? Self.width : Self.panelWidth, height: height, alignment: .topLeading)
+    }
+
+    private func detail(_ slot: CGRect) -> some View {
+        let anchorY = slot.minY + TodoMetrics.rowCenter(0)
+        let size = TodoGeometry.detailSize
+        let r = TodoGeometry.detailRect(anchorY: anchorY, x: slot.maxX + TodoFlyoutWindow.connector, size: size,
+                                        bounds: CGRect(x: 0, y: 0, width: Self.width, height: height))
+        return TodoDetailPane(model: model, store: model.todos, state: flyout, cascade: false,
+                              arm: TodoArm(y: anchorY - r.minY, length: r.minX - slot.maxX))
+            .frame(width: r.width, height: r.height)
+            .offset(x: r.minX, y: r.minY)
+            .environment(\.colorScheme, .dark)
+    }
+}
+
+/// The flyout as it looks with the top task open.
+@MainActor
+func demoFlyout(_ m: Model) -> TodoFlyoutState {
+    let f = TodoFlyoutState()
+    if let top = m.todos.list.panel.first {
+        f.target = .detail(top.id)
+        f.drawn = .detail(top.id)
+        f.phase = .open
+        f.editor = TodoEditor(store: m.todos, item: top)
+    }
+    return f
 }
 
 struct Banner: View {
     let model: Model
+    let flyout: TodoFlyoutState
+
+    static let panelHeight: CGFloat = 870
+    static let panelScale: CGFloat = 0.69
+
     var body: some View {
         let t = model.theme
         ZStack(alignment: .topLeading) {
             Color.black
-            HStack(alignment: .top, spacing: 70) {
+            HStack(alignment: .top, spacing: 44) {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack(spacing: 8) {
                         Capsule().fill(t("warn")).frame(width: 90, height: 22)
@@ -94,40 +203,57 @@ struct Banner: View {
                         Rectangle().fill(t("cap")).frame(width: 110, height: 22)
                             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0, bottomTrailingRadius: 11, topTrailingRadius: 11))
                     }
-                    Text("READY ROOM").font(lfont(118, 700)).tracking(4).foregroundColor(t("warn"))
-                    Text("THE CAPTAIN'S MORNING BRIEFING FOR YOUR MAC").font(lfont(30)).tracking(2.5).foregroundColor(t("text"))
+                    Text("READY ROOM").font(lfont(112, 700)).tracking(4).foregroundColor(t("warn"))
+                    Text("THE CAPTAIN'S MORNING BRIEFING FOR YOUR MAC").font(lfont(27)).tracking(2.2).foregroundColor(t("text"))
                     VStack(alignment: .leading, spacing: 10) {
-                        ForEach(["TIME & NEXT ENGAGEMENT", "WEATHER & ALERTS", "CLAUDE & ANTIGRAVITY USAGE", "A WEEK OF CALENDAR"], id: \.self) { s in
+                        ForEach(["TIME & NEXT ENGAGEMENT", "WEATHER & ALERTS", "CLAUDE & ANTIGRAVITY USAGE", "A WEEK OF CALENDAR",
+                                 "YOUR TOP FIVE TASKS", "SPOTIFY & SPECTRUM"], id: \.self) { s in
                             HStack(spacing: 12) {
                                 Capsule().fill(t("railCore")).frame(width: 34, height: 16)
-                                Text(s).font(lfont(22)).tracking(1.5).foregroundColor(t("dim"))
+                                Text(s).font(lfont(21)).tracking(1.5).foregroundColor(t("dim"))
                             }
                         }
                     }.padding(.top, 14)
                     Spacer()
-                    Text("NATIVE SWIFTUI · MACOS 14+ · NO THIRD-PARTY CODE").font(lfont(18)).tracking(2).foregroundColor(t("accent"))
+                    Text("NATIVE SWIFTUI · MACOS 14+ · NO THIRD-PARTY CODE").font(lfont(17)).tracking(2).foregroundColor(t("accent"))
                 }
-                .padding(.top, 60).padding(.bottom, 48)
-                RootView(model: model)
-                    .frame(width: 360, height: 1120, alignment: .top)
-                    .frame(width: 360, height: 640, alignment: .top)
-                    .clipped()
-                    .mask(LinearGradient(stops: [.init(color: .black, location: 0.72), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
-                    .padding(.top, 24)
+                .padding(.top, 52).padding(.bottom, 44)
+                DemoPanel(model: model, flyout: flyout, height: Self.panelHeight, showDetail: true)
+                    .scaleEffect(Self.panelScale, anchor: .topLeading)
+                    .frame(width: DemoPanel.width * Self.panelScale, height: Self.panelHeight * Self.panelScale, alignment: .topLeading)
+                    .padding(.top, 18)
             }
-            .padding(.leading, 80)
+            .padding(.leading, 64)
         }
     }
 }
 
+/// Draws through a real (offscreen, never shown) window rather than ImageRenderer, which can't draw the
+/// AppKit-backed text fields and date picker in a task's detail panel.
 @MainActor
 func render(_ view: some View, width: CGFloat, height: CGFloat, scale: CGFloat, to path: String) {
-    let r = ImageRenderer(content: view.frame(width: width, height: height))
-    r.scale = scale
-    guard let img = r.cgImage else { print("render failed: \(path)"); exit(1) }
-    let rep = NSBitmapImageRep(cgImage: img)
+    let size = CGSize(width: width, height: height)
+    let host = NSHostingView(rootView: view.frame(width: width, height: height))
+    host.frame = CGRect(origin: .zero, size: size)
+    let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+    window.isOpaque = false
+    window.backgroundColor = .clear
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.contentView = host
+    // Let layout settle: the TASKS rows and audio buttons are placed from preferences the first pass reports.
+    for _ in 0..<3 {
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    }
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width * scale), pixelsHigh: Int(height * scale),
+                                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                     colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else {
+        print("render failed: \(path)"); exit(1)
+    }
+    rep.size = size
+    host.cacheDisplay(in: host.bounds, to: rep)
     try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
-    print("wrote \(path) \(img.width)x\(img.height)")
+    print("wrote \(path) \(rep.pixelsWide)x\(rep.pixelsHigh)")
 }
 
 MainActor.assumeIsolated {
@@ -137,6 +263,6 @@ MainActor.assumeIsolated {
         CTFontManagerRegisterFontsForURL(URL(fileURLWithPath: fonts + "/" + f) as CFURL, .process, nil)
     }
     let m = demoModel()
-    render(RootView(model: m), width: 360, height: 1120, scale: 2, to: out + "/panel.png")
-    render(Banner(model: m), width: 1280, height: 640, scale: 2, to: out + "/header.png")
+    render(DemoPanel(model: m, flyout: TodoFlyoutState(), height: 1240), width: 360, height: 1240, scale: 2, to: out + "/panel.png")
+    render(Banner(model: m, flyout: demoFlyout(m)), width: 1280, height: 640, scale: 2, to: out + "/header.png")
 }
