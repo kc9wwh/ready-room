@@ -38,6 +38,47 @@ While you're working in it, the task panel floats above your other windows. Clic
 
 Tasks live in `~/.config/ready-room/tasks.json` and nowhere else. You can edit the file by hand; Ready Room picks up changes within 15 seconds. If the file can't be read, it's moved aside as `tasks.json.bad-<time>` and the section says so.
 
+### Adding tasks from another tool
+
+To fill the list from a script or another app, write the same file:
+
+```json
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "6F1C2A9E-3B4D-4E5F-8A7B-1C2D3E4F5A6B",
+      "title": "Ship FR for Acme",
+      "notes": "Gong snippet in the thread",
+      "priority": "high",
+      "due": "2026-12-08",
+      "pinned": true,
+      "done": false,
+      "created": "2026-12-04T22:20:00Z",
+      "completed": null
+    }
+  ]
+}
+```
+
+| Key | What it takes |
+|---|---|
+| `tasks` | Required. A file without this array is treated as unreadable and moved aside, never overwritten. |
+| `title` | Required. Blank titles are dropped; longer than 200 characters is cut. |
+| `id` | A UUID string. Keep it stable: a task with no id gets a new one each time the file is read, until Ready Room saves it. When two tasks share an id, the first wins. |
+| `notes` | Free text, up to 10,000 characters. |
+| `priority` | `none`, `low`, `medium` or `high`. Anything else reads as `none`. |
+| `due` | A day as `"YYYY-MM-DD"`, or `null`. An invalid date reads as `null`. |
+| `pinned` | Shows the task on the panel. Only five open tasks show, highest priority, then soonest due, then oldest. A done task is never pinned. |
+| `done`, `completed` | `completed` is an ISO-8601 time, kept only while `done` is true. |
+| `created` | An ISO-8601 time. Missing means the time the file was read. |
+
+When writing it:
+
+- Write to a temporary file and rename it over `tasks.json`, so Ready Room never reads half a file.
+- Read the file, change it and write it back, rather than replacing it, or you'll drop edits made on the panel.
+- If you change the task that's open in the task panel at that moment, the panel's copy of that task wins.
+
 ## Configure
 
 Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds of saving. Every key is optional.
