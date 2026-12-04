@@ -13,7 +13,9 @@ struct TodoDetailPane: View {
     var body: some View {
         let t = model.theme
         if let editor = state.editor {
-            TodoPanelFrame(theme: t, title: editor.isNew ? "NEW TASK" : "TASK \(editor.draft.code)",
+            let logged = editor.draft.created
+            TodoPanelFrame(theme: t, cfg: model.cfg, title: editor.isNew ? "NEW TASK" : "TASK \(editor.draft.code)",
+                           footer: editor.isNew ? "AWAITING TITLE" : "LOGGED \(MON[(parts(logged).month ?? 1) - 1]) \(parts(logged).day ?? 1)",
                            back: showBack ? { state.open(.backlog) } : nil,
                            close: { cascade ? state.open(.backlog) : state.close() }) {
                 // A fresh view per editor, so text fields never carry one task's text into another.

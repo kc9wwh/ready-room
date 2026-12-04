@@ -81,8 +81,20 @@ struct TodoRows: View {
         .modifier(Halo())
     }
 
+    /// Where the connector bar leaves the header: from inside the + pill for a new task, from inside
+    /// BACKLOG for the backlog. The pills sit on top of it, so it reads as coming out of the button.
+    private var headerBarStart: CGFloat? {
+        switch flyout.drawn {
+        case .new?: return 20
+        case .backlog?, .backlogDetail?: return 54
+        default: return nil
+        }
+    }
+
     private func header(_ t: Theme) -> some View {
-        HStack(spacing: 4) {
+        let barStart = headerBarStart
+        let barOut = barStart != nil && flyout.phase != .closed
+        return HStack(spacing: 4) {
             pill("＋", hex: t.hexValue(flyout.target == .new ? "pillNow" : "pillNext"), width: 40, left: true, t: t) {
                 flyout.toggle(.new)
             }
@@ -94,8 +106,17 @@ struct TodoRows: View {
             .help("Every task")
             Spacer(minLength: 4)
             Text("PINNED \(store.list.pinnedCount)/\(TodoLimits.maxPinned)").font(lfont(12)).tracking(0.8).foregroundColor(t("dim"))
+                .opacity(barOut ? 0 : 1)
         }
         .frame(height: TodoMetrics.headerHeight)
+        .background(alignment: .leading) {
+            GeometryReader { g in
+                let start = barStart ?? 0
+                Rectangle().fill(t("railCore"))
+                    .frame(width: barOut ? max(0, g.size.width - start + 4) : 0, height: TodoFlyoutRoot.barHeight)
+                    .offset(x: start, y: (g.size.height - TodoFlyoutRoot.barHeight) / 2)
+            }
+        }
     }
 
     private func row(_ item: TodoItem, _ t: Theme) -> some View {

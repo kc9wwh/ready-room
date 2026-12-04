@@ -119,54 +119,101 @@ struct TodoCascadeAnchor: PreferenceKey {
     static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = nextValue() ?? value }
 }
 
-/// An LCARS panel: a rounded rail on the left, a title bar with a close cap, and a dark body.
+/// An LCARS panel built like the column's own sections: a rail on the left whose elbows sweep into a
+/// title bar on top (with the close cap) and a bar along the bottom. The body is transparent, like the
+/// panel, unless the config turns on its backdrop.
 struct TodoPanelFrame<Content: View>: View {
     let theme: Theme
+    let cfg: AppConfig
     let title: String
+    var footer = ""
     var back: (() -> Void)? = nil
     let close: () -> Void
     @ViewBuilder let content: Content
 
+    private let rail: CGFloat = 26
+    private let elbow: CGFloat = 28
+    private let bar: CGFloat = 20
+
     var body: some View {
-        let rail = theme.hexValue("railCore")
-        let body = RoundedRectangle(cornerRadius: 18)
-        HStack(spacing: 4) {
-            Color.clear.frame(width: 20)
-                .surface(theme, rail, UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18,
-                                                             bottomTrailingRadius: 0, topTrailingRadius: 0))
+        let railHex = theme.hexValue("railCore")
+        HStack(spacing: 0) {
+            Color.clear.frame(width: rail)
             VStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    if let back {
-                        Button(action: back) {
-                            Text("‹ BACKLOG").font(lfont(13, 600)).tracking(1).padding(.horizontal, 8)
-                                .frame(maxHeight: .infinity).surface(theme, theme.hexValue("pillNext"))
-                        }
-                        .buttonStyle(PressDim())
-                    }
-                    Text(title)
-                        .font(lfont(14, 600)).tracking(1).lineLimit(1)
-                        .padding(.leading, 10)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                        .surface(theme, rail)
-                    Button(action: close) {
-                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
-                            .frame(width: 30)
-                            .frame(maxHeight: .infinity)
-                            .surface(theme, theme.hexValue("cap"),
-                                     UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0,
-                                                            bottomTrailingRadius: 10, topTrailingRadius: 10))
-                    }
-                    .buttonStyle(PressDim())
-                    .help("Close (Esc)")
-                }
-                .frame(height: 20)
+                topBar(railHex)
                 content
-                    .padding(.horizontal, 10).padding(.vertical, 10)
+                    .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .modifier(Halo())
+                    .overlay(alignment: .topLeading) {
+                        if !theme.outline { InnerCorner(top: true).fill(Color(hex: railHex)).frame(width: 18, height: 18) }
+                    }
+                    .overlay(alignment: .bottomLeading) {
+                        if !theme.outline { InnerCorner(top: false).fill(Color(hex: railHex)).frame(width: 18, height: 18) }
+                    }
+                bottomBar(railHex)
             }
         }
-        .background(body.fill(Color.black.opacity(0.88)))
+        .background(alignment: .leading) {
+            Color.clear.frame(width: rail)
+                .surface(theme, railHex, UnevenRoundedRectangle(topLeadingRadius: elbow, bottomLeadingRadius: elbow,
+                                                                bottomTrailingRadius: 0, topTrailingRadius: 0))
+        }
+        .background { backdrop }
         .foregroundColor(theme("text"))
+    }
+
+    private func topBar(_ railHex: String) -> some View {
+        HStack(spacing: 4) {
+            if let back {
+                Button(action: back) {
+                    Text("‹ BACKLOG").font(lfont(13, 600)).tracking(1).padding(.horizontal, 8)
+                        .frame(maxHeight: .infinity).surface(theme, theme.hexValue("pillNext"))
+                }
+                .buttonStyle(PressDim())
+            }
+            Text(title)
+                .font(lfont(14, 600)).tracking(1).lineLimit(1)
+                .padding(.leading, 10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .surface(theme, railHex)
+            Button(action: close) {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                    .frame(width: 30)
+                    .frame(maxHeight: .infinity)
+                    .surface(theme, theme.hexValue("cap"), endCap)
+                    .contentShape(endCap)
+            }
+            .buttonStyle(PressDim())
+            .help("Close (Esc)")
+        }
+        .frame(height: bar)
+    }
+
+    private func bottomBar(_ railHex: String) -> some View {
+        HStack(spacing: 4) {
+            Text(footer)
+                .font(lfont(13, 600)).tracking(1).lineLimit(1)
+                .padding(.leading, 10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .surface(theme, railHex)
+            Color.clear.frame(width: 30).surface(theme, theme.hexValue("cap"), endCap)
+        }
+        .frame(height: bar)
+    }
+
+    private var endCap: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0, bottomTrailingRadius: 10, topTrailingRadius: 10)
+    }
+
+    /// The same dark glass the panel uses when `layout.backdropOpacity` or `backdropBlur` is set.
+    @ViewBuilder private var backdrop: some View {
+        if cfg.backdropOpacity > 0 || cfg.backdropBlur > 0 {
+            ZStack {
+                if cfg.backdropBlur > 0 { BehindWindowBlur().clipShape(RoundedRectangle(cornerRadius: elbow)) }
+                RoundedRectangle(cornerRadius: elbow).fill(Color.black.opacity(cfg.backdropOpacity))
+            }
+        }
     }
 }
 

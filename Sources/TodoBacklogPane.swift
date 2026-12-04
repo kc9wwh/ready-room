@@ -12,7 +12,8 @@ struct TodoBacklogPane: View {
         let t = model.theme
         let list = store.list
         let items = list.sorted(by: state.sort, ascending: state.ascending, done: state.showDone)
-        TodoPanelFrame(theme: t, title: "BACKLOG", close: { state.close() }) {
+        TodoPanelFrame(theme: t, cfg: model.cfg, title: "BACKLOG",
+                       footer: "\(list.items.count) TASKS · \(list.openCount) OPEN", close: { state.close() }) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 4) {
                     TodoPill(theme: t, label: "OPEN \(list.openCount)", on: !state.showDone) { state.showDone = false }
