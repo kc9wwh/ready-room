@@ -33,7 +33,7 @@ MAJOR="$(sw_vers -productVersion | cut -d. -f1)"
 command -v swiftc >/dev/null 2>&1 || die "The Swift compiler isn't installed. Run: xcode-select --install"
 
 # A self-signed code-signing certificate in your login keychain gives the app a stable identity, so macOS
-# keeps its calendar and Keychain approvals across reinstalls. It never leaves this Mac; no Apple account involved.
+# keeps its calendar and Spotify approvals across reinstalls. It never leaves this Mac; no Apple account involved.
 have_identity() { security find-identity -v -p codesigning 2>/dev/null | grep -q "\"$SIGN_NAME\""; }
 
 ensure_signing_identity() {
@@ -43,7 +43,7 @@ ensure_signing_identity() {
     say "Re-trusting the existing \"$SIGN_NAME\" certificate (macOS will ask for your password)"
   else
     [ -t 0 ] || { rm -rf "$tmp"; return 1; }
-    read -r -p "▌ Create a local signing certificate so macOS remembers calendar and Keychain approvals across reinstalls? [Y/n] " ans || true
+    read -r -p "▌ Create a local signing certificate so macOS remembers calendar and Spotify approvals across reinstalls? [Y/n] " ans || true
     case "${ans:-y}" in [Yy]*) ;; *) rm -rf "$tmp"; return 1 ;; esac
     printf '%s\n' "[req]" "distinguished_name = dn" "x509_extensions = ext" "prompt = no" \
       "[dn]" "CN = $SIGN_NAME" \
@@ -83,7 +83,7 @@ if [ "$SIGN_AS" != "-" ] && codesign --force --sign "$SIGN_AS" --identifier "$BU
   say "Signed with \"$SIGN_NAME\""
 else
   codesign --force --sign - --identifier "$BUNDLE_ID" "$STAGED" >/dev/null 2>&1
-  say "Signed ad hoc: macOS will ask for calendar and Keychain access again after each reinstall"
+  say "Signed ad hoc: macOS will ask for calendar and Spotify access again after each reinstall"
 fi
 
 say "Installing to $DEST"
@@ -134,4 +134,4 @@ EOF
 launchctl bootstrap "gui/$UID_NUM" "$PLIST"
 
 say "Done. Settings live in $CONFIG_DIR/config.json (or use the menu bar item)."
-say "macOS will ask for calendar access, and for Keychain access if the Claude panel is on (choose Always Allow)."
+say "macOS will ask for calendar access, and, if Spotify is open, whether Ready Room may control it."

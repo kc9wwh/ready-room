@@ -18,6 +18,11 @@ final class Model: ObservableObject {
     @Published var antigravity: AntigravityUsage?
     @Published var antigravityError: AntigravityError?
     @Published var calendarStatus: EKAuthorizationStatus = .notDetermined
+    @Published var spotify: SpotifyTrack?
+    @Published var spotifyError: SpotifyError?
+    @Published var spotifyRunning = SpotifyClient.isRunning
+    /// Where the panel left room for the audio buttons, in unscaled panel points (top-left origin).
+    @Published var audioControlsFrame: CGRect?
 
     let calendar = CalendarSource()
     var onLayoutChange: (() -> Void)?
@@ -29,6 +34,8 @@ final class Model: ObservableObject {
     private var claudeInFlight = false
     /// When the next usage request may go out, and how long the current 429 backoff is.
     @Published private(set) var claudeNextAttempt = Date.distantPast
+    /// When Claude Code's token expires, from the last Keychain read.
+    @Published private(set) var claudeTokenExpiry: Date?
     private var claudeBackoff: TimeInterval = 0
 
     var theme: Theme { Theme(name: cfg.theme, overrides: cfg.colors) }
@@ -48,7 +55,61 @@ final class Model: ObservableObject {
                 reloadEvents()
             }
         }
+        observeSpotify()
         tick(force: true)
+    }
+
+    // MARK: Spotify
+
+    /// Track changes come from Spotify's own notification; launch and quit from NSWorkspace.
+    /// Both are cheap, so they're always on and `spotify.enabled` only decides what's shown.
+    private func observeSpotify() {
+        DistributedNotificationCenter.default().addObserver(forName: SpotifyClient.changed, object: nil, queue: .main) { [weak self] note in
+            let track = note.userInfo.flatMap { SpotifyTrack(notification: $0) }
+            Task { @MainActor in
+                self?.spotifyRunning = true
+                self?.spotify = track
+            }
+        }
+        let ws = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                guard app?.bundleIdentifier == SpotifyClient.bundleID else { return }
+                let launched = name == NSWorkspace.didLaunchApplicationNotification
+                Task { @MainActor in
+                    self?.spotifyRunning = launched
+                    if !launched { self?.spotify = nil }
+                }
+            }
+        }
+        refreshSpotify()
+    }
+
+    /// Asks Spotify for its state once, for when it was already playing before Ready Room started.
+    func refreshSpotify() {
+        spotifyRunning = SpotifyClient.isRunning
+        guard cfg.spotifyEnabled, spotifyRunning else { return }
+        Task {
+            switch await SpotifyClient.read() {
+            case .success(let t):
+                spotify = t
+                spotifyError = nil
+            case .failure(let e):
+                spotifyError = e
+            }
+        }
+    }
+
+    func spotifyCommand(_ command: SpotifyCommand) {
+        Task {
+            switch await SpotifyClient.send(command) {
+            case .success:
+                spotifyError = nil
+            case .failure(let e):
+                spotifyError = e
+            }
+        }
     }
 
     private func due(_ key: String, every: TimeInterval, force: Bool) -> Bool {
@@ -62,6 +123,7 @@ final class Model: ObservableObject {
         claudeNextAttempt = .distantPast
         claudeBackoff = 0
         cfg = AppConfig.load()
+        refreshSpotify()
         tick(force: true)
     }
 
@@ -74,6 +136,7 @@ final class Model: ObservableObject {
             cfg = AppConfig.load()
             onLayoutChange?()
             lastRun.removeAll()
+            if spotify == nil { refreshSpotify() }
         }
         let f = force || lastRun.isEmpty
 
@@ -109,7 +172,10 @@ final class Model: ObservableObject {
             claudeInFlight = true
             let interval = cfg.claudeRefreshMinutes * 60
             Task {
-                let result = await ClaudeUsageClient.fetch()
+                // The menu shows this expiry too; it reuses this read rather than asking the Keychain again.
+                let cred = await ClaudeUsageClient.credential()
+                if case .success(let c) = cred { claudeTokenExpiry = c.expiresAt }
+                let result = await ClaudeUsageClient.fetch(cred)
                 claudeInFlight = false
                 switch result {
                 case .success(let u):
@@ -167,6 +233,12 @@ final class Model: ObservableObject {
 
     /// Show the Antigravity section once it has been seen running (the last reading stays up after it quits).
     var showAntigravity: Bool { cfg.antigravityEnabled && antigravity != nil }
+
+    /// Show the Spotify section while Spotify is open with a track loaded.
+    var showSpotify: Bool {
+        guard cfg.spotifyEnabled, spotifyRunning, let s = spotify else { return false }
+        return s.state != .stopped && !s.title.isEmpty
+    }
 
     var condition: Condition { Weather.condition(station: station, forecast: forecast, alerts: alerts) }
 

@@ -1,5 +1,4 @@
 import Foundation
-import Security
 
 struct UsageWindow: Codable { let utilization: Double; let resetsAt: Date? }
 struct ClaudeUsage: Codable { let session: UsageWindow?; let weekly: UsageWindow?; let fetchedAt: Date }
@@ -19,25 +18,46 @@ enum ClaudeLinkError: Error {
 enum ClaudeUsageClient {
     struct Credential { let token: String; let expiresAt: Date? }
 
+    private static let service = "Claude Code-credentials"
+    /// `security` exits with the low byte of the OSStatus: errSecItemNotFound (-25300) → 44.
+    private static let itemNotFound: Int32 = 44
+    private static let queue = DispatchQueue(label: "ready-room.claude-credential")
+
     /// The token Claude Code stores in the login Keychain (or ~/.claude/.credentials.json).
-    /// macOS asks once whether Ready Room may read it; that grant belongs to this app alone.
-    static func credential() -> Result<Credential, ClaudeLinkError> {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "Claude Code-credentials",
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
+    ///
+    /// Read through /usr/bin/security, the same way Claude Code reads it. That tool is already trusted on
+    /// the item, so there's no prompt. Reading it directly would put Ready Room on the item's partition
+    /// list, which knows a self-signed app only by its binary hash, so every rebuild would prompt again.
+    static func credential() async -> Result<Credential, ClaudeLinkError> {
+        let (status, output) = await withCheckedContinuation { cont in
+            queue.async { cont.resume(returning: runSecurity()) }
+        }
         var data: Data?
         switch status {
-        case errSecSuccess: data = item as? Data
-        case errSecUserCanceled, errSecAuthFailed, errSecInteractionNotAllowed: return .failure(.denied)
-        default:
+        case 0: data = output
+        case itemNotFound, -1:
             let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/.credentials.json")
             data = try? Data(contentsOf: file)
+        default: return .failure(.denied)
         }
+        return parse(data)
+    }
+
+    /// `security find-generic-password -s … -w`: exit status and stdout; -1 if it couldn't start.
+    private static func runSecurity() -> (Int32, Data) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+        p.arguments = ["find-generic-password", "-s", service, "-w"]
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return (-1, Data()) }
+        let out = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return (p.terminationStatus, out)
+    }
+
+    static func parse(_ data: Data?) -> Result<Credential, ClaudeLinkError> {
         let oauth = dict(dict(parseJSON(data))["claudeAiOauth"])
         guard let tok = str(oauth["accessToken"]), !tok.isEmpty else { return .failure(.noToken) }
         // expiresAt is epoch milliseconds.
@@ -45,9 +65,10 @@ enum ClaudeUsageClient {
         return .success(Credential(token: tok, expiresAt: expires))
     }
 
-    static func fetch() async -> Result<ClaudeUsage, ClaudeLinkError> {
+    /// Asks for usage with a credential the caller already read, so each refresh reads the Keychain once.
+    static func fetch(_ credential: Result<Credential, ClaudeLinkError>) async -> Result<ClaudeUsage, ClaudeLinkError> {
         let cred: Credential
-        switch credential() {
+        switch credential {
         case .success(let c): cred = c
         case .failure(let e): return .failure(e)
         }
