@@ -7,6 +7,7 @@ let editorTests: [(String, () throws -> Void)] = [
     ("testEditorPinLimit", testEditorPinLimit),
     ("testEditorDeleteNeedsTwoTaps", testEditorDeleteNeedsTwoTaps),
     ("testEditorDoneAndReopen", testEditorDoneAndReopen),
+    ("testEditorKeepsChangesMadeElsewhere", testEditorKeepsChangesMadeElsewhere),
 ]
 
 @MainActor func emptyStore() throws -> TodoStore { TodoStore(file: try tempFile(), debounce: 60) }
@@ -85,5 +86,25 @@ func testEditorDoneAndReopen() throws {
         check(editor.draft.done && store.list.item(uuid(1))?.done == true, "not done")
         editor.toggleDone()
         check(!editor.draft.done && store.list.item(uuid(1))?.done == false, "not reopened")
+    }
+}
+
+func testEditorKeepsChangesMadeElsewhere() throws {
+    try onMain {
+        let store = try emptyStore()
+        store.apply { _ in TodoList(items: [item(1, "one", pinned: true), item(2, "two")]) }
+        let editor = TodoEditor(store: store, item: store.list.item(uuid(1)))
+        // Marked done from the panel's priority pill while the detail is open, then a note is typed.
+        store.apply { $0.completing(uuid(1), now: at(2026, 12, 4)) }
+        editor.update { $0.notes = "x" }
+        let saved = store.list.item(uuid(1))
+        check(saved?.done == true && saved?.pinned == false, "editor undid a completion: \(String(describing: saved))")
+        check(saved?.notes == "x", "note not saved")
+        check(editor.draft.done, "editor shows the task as open")
+
+        let other = TodoEditor(store: store, item: store.list.item(uuid(2)))
+        store.apply { $0.pinning(uuid(2), true) }
+        other.update { $0.priority = .high }
+        check(store.list.item(uuid(2))?.pinned == true, "editor undid a pin from the backlog")
     }
 }

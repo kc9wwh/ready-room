@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// Edits one task in the flyout. Every change is written to the store as it's made; a new task is created
@@ -11,6 +12,7 @@ final class TodoEditor: ObservableObject {
 
     private let store: TodoStore
     private var disarm: DispatchWorkItem?
+    private var watch: AnyCancellable?
 
     init(store: TodoStore, item: TodoItem?) {
         self.store = store
@@ -22,12 +24,30 @@ final class TodoEditor: ObservableObject {
                              pinned: store.list.canPin, done: false, created: Date(), completed: nil)
             isNew = true
         }
+        // Done or pinned from the panel or backlog while this is open: show it. @Published fires before
+        // the store keeps the value, so use the list handed over.
+        watch = store.$list.sink { [weak self] list in
+            MainActor.assumeIsolated { self?.refresh(from: list) }
+        }
+    }
+
+    /// The store's copy of the task, with the text as typed here (a title being retyped may be blank).
+    private func current(in list: TodoList) -> TodoItem? {
+        guard !isNew, var saved = list.item(draft.id) else { return nil }
+        saved.title = draft.title
+        saved.notes = draft.notes
+        return saved
+    }
+
+    private func refresh(from list: TodoList) {
+        if let fresh = current(in: list), fresh != draft { draft = fresh }
     }
 
     var canPin: Bool { draft.pinned || store.list.canPin }
 
     func update(_ change: (inout TodoItem) -> Void) {
-        var next = draft
+        // Start from the store's copy, so a change made elsewhere (done, pinned) isn't written back over.
+        var next = current(in: store.list) ?? draft
         change(&next)
         next.title = String(next.title.prefix(TodoLimits.titleMax))
         next.notes = String(next.notes.prefix(TodoLimits.notesMax))

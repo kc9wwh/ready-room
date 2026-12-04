@@ -119,7 +119,7 @@ struct TodoItem: Identifiable, Equatable, Encodable {
 
 enum TodoSort: String, CaseIterable { case priority, due, created, title }
 
-enum TodoDecodeError: Error { case notAnObject }
+enum TodoDecodeError: Error { case notAnObject, noTasksArray }
 
 struct TodoList: Equatable {
     let items: [TodoItem]
@@ -242,15 +242,16 @@ struct TodoList: Equatable {
         return try e.encode(FileBody(version: 1, tasks: items))
     }
 
-    /// Reads a file leniently: one bad field never rejects the file. Only invalid JSON or a root that
-    /// isn't an object throws.
+    /// Reads a file leniently: one bad field never rejects the file. Invalid JSON, a root that isn't an
+    /// object, or no "tasks" array throws, so the file is backed up rather than overwritten by the next save.
     static func decode(_ data: Data) throws -> TodoList {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw TodoDecodeError.notAnObject
         }
+        guard let tasks = root["tasks"] as? [Any] else { throw TodoDecodeError.noTasksArray }
         var seen = Set<UUID>()
         var out: [TodoItem] = []
-        for raw in (root["tasks"] as? [Any]) ?? [] {
+        for raw in tasks {
             guard let row = raw as? [String: Any], let t = sanitize(row), !seen.contains(t.id) else { continue }
             seen.insert(t.id)
             out.append(t)

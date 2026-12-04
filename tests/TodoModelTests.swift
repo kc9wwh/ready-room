@@ -67,6 +67,11 @@ func testDecodeRejectsNonJSON() {
     threw = false
     do { _ = try TodoList.decode(Data("[1,2]".utf8)) } catch { threw = true }
     check(threw, "non-object root did not throw")
+    threw = false
+    do { _ = try TodoList.decode(Data(#"{"version":1,"task":[{"title":"typo"}]}"#.utf8)) } catch { threw = true }
+    check(threw, "a file with no tasks array loaded as empty (the next save would overwrite it)")
+    let empty = try? TodoList.decode(Data(#"{"version":1,"tasks":[]}"#.utf8))
+    check(empty?.items.isEmpty == true, "an empty tasks array should load")
 }
 
 func testPanelOrder() {

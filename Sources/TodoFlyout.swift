@@ -114,7 +114,17 @@ final class TodoFlyoutWindow: NSObject, NSWindowDelegate {
         watches.append(model.todos.$list.sink { [weak self] list in
             DispatchQueue.main.async { self?.listChanged(list) }
         })
+        watches.append(state.$showDone.removeDuplicates().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.relayout() }
+        })
         rows.onMove = { [weak self] in self?.relayout() }
+        // Float only while Ready Room is really the active app and the flyout has focus. macOS can refuse
+        // activation, and then the flyout must stay on the desktop rather than float without the keyboard.
+        for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateLevel() }
+            }
+        }
     }
 
     // MARK: Opening and closing
@@ -160,12 +170,19 @@ final class TodoFlyoutWindow: NSObject, NSWindowDelegate {
         let store = model.todos
         switch target {
         case .new:
-            if state.editor?.isNew != true || shown != .new { state.editor = TodoEditor(store: store, item: nil) }
+            if state.editor?.isNew != true || shown != .new { replaceEditor(TodoEditor(store: store, item: nil)) }
         case .detail(let id), .backlogDetail(let id):
-            if state.editor?.draft.id != id, let item = store.list.item(id) { state.editor = TodoEditor(store: store, item: item) }
+            if state.editor?.draft.id != id, let item = store.list.item(id) { replaceEditor(TodoEditor(store: store, item: item)) }
         case .backlog:
             state.editor = nil
         }
+    }
+
+    /// A focused text field can keep showing the old task's text after its binding changes, and the next
+    /// keystroke would write that into the new task. End editing first.
+    private func replaceEditor(_ editor: TodoEditor) {
+        panel.makeFirstResponder(nil)
+        state.editor = editor
     }
 
     /// A new task starts with the cursor in its title. SwiftUI focus state is a macro CI rejects, so use AppKit.
@@ -199,10 +216,14 @@ final class TodoFlyoutWindow: NSObject, NSWindowDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: work)
     }
 
-    /// A task that vanished (deleted here or in the file) closes its detail.
+    /// A task that vanished (deleted here or in the file) closes its detail. Otherwise follow the list:
+    /// a new priority moves the task's row, and the backlog's height follows its count.
     private func listChanged(_ list: TodoList) {
-        guard let id = state.target?.taskID, list.item(id) == nil else { return }
-        state.back()
+        if let id = state.target?.taskID, list.item(id) == nil {
+            state.back()
+            return
+        }
+        relayout()
     }
 
     // MARK: Layout
@@ -256,16 +277,18 @@ final class TodoFlyoutWindow: NSObject, NSWindowDelegate {
 
     // MARK: Float while focused
 
-    func windowDidBecomeKey(_ notification: Notification) {
-        panel.level = .floating
-        state.focused = true
-    }
+    func windowDidBecomeKey(_ notification: Notification) { updateLevel() }
 
     func windowDidResignKey(_ notification: Notification) {
-        // Back onto the desktop, still open, until clicked again.
-        panel.level = desktopOverlayLevel
-        state.focused = false
+        updateLevel()
         model.todos.flush()
+    }
+
+    /// In front while it has the keyboard; otherwise back onto the desktop, still open, until clicked again.
+    private func updateLevel() {
+        let focused = NSApp.isActive && panel.isKeyWindow
+        panel.level = focused ? .floating : desktopOverlayLevel
+        state.focused = focused
     }
 }
 

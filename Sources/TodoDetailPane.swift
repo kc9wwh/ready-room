@@ -16,7 +16,9 @@ struct TodoDetailPane: View {
             TodoPanelFrame(theme: t, title: editor.isNew ? "NEW TASK" : "TASK \(editor.draft.code)",
                            back: showBack ? { state.open(.backlog) } : nil,
                            close: { cascade ? state.open(.backlog) : state.close() }) {
+                // A fresh view per editor, so text fields never carry one task's text into another.
                 TodoDetailFields(theme: t, editor: editor, state: state)
+                    .id(ObjectIdentifier(editor))
             }
         }
     }
