@@ -24,9 +24,17 @@ struct Reveal: ViewModifier, Animatable {
         set { progress = newValue }
     }
 
+    /// Room past the content's edges for its drop shadow, so the reveal never crops it.
+    static let margin: CGFloat = 14
+
     func body(content: Content) -> some View {
-        content.mask(alignment: .leading) {
-            GeometryReader { g in Rectangle().frame(width: g.size.width * progress) }
+        content.mask(alignment: .topLeading) {
+            GeometryReader { g in
+                let pad = progress > 0 ? Reveal.margin : 0
+                Rectangle()
+                    .frame(width: g.size.width * progress + pad * 2, height: g.size.height + Reveal.margin * 2)
+                    .offset(x: -pad, y: -Reveal.margin)
+            }
         }
     }
 }
@@ -58,10 +66,16 @@ struct TodoFlyoutRoot: View {
                     .modifier(Raised())
                     .offset(y: state.anchorY - barH / 2)
                 if let drawn = state.drawn {
+                    // Grows from the bar: a mask, a shadow's width larger than the panel, opens out to the
+                    // right and from the bar's height to the panel's, so the open panel's shadow is never cut.
+                    let m = Reveal.margin * s
                     primary(drawn, window: g.size, s: s)
-                        .frame(width: open ? r.width : 0, height: open ? r.height : barH, alignment: .topLeading)
-                        .clipped()
-                        .offset(x: r.minX, y: open ? r.minY : state.anchorY - barH / 2)
+                        .mask(alignment: .topLeading) {
+                            Rectangle()
+                                .frame(width: open ? r.width + 2 * m : 0, height: open ? r.height + 2 * m : barH)
+                                .offset(x: open ? -m : 0, y: open ? -m : state.anchorY - barH / 2 - r.minY)
+                        }
+                        .offset(x: r.minX, y: r.minY)
                     if case .backlogDetail = drawn, open, let cascade = cascadeRect(in: g.size) {
                         cascadeBar(t: t, s: s)
                         panelContent(TodoDetailPane(model: model, store: store, state: state, cascade: true), size: cascade.size, s: s)

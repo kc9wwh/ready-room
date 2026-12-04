@@ -79,6 +79,8 @@ struct TodoRows: View {
             }
         }
         .modifier(Halo())
+        // The connector bar sits outside the text shadow, so it's shaded exactly like the flyout's half.
+        .background(alignment: .topLeading) { headerBar(t) }
         // One faint fill behind everything, outside the text shadow, so clicks land.
         .background(clickCatcher)
     }
@@ -93,9 +95,20 @@ struct TodoRows: View {
         }
     }
 
+    private var headerBarOut: Bool { headerBarStart != nil && flyout.phase != .closed }
+
+    private func headerBar(_ t: Theme) -> some View {
+        GeometryReader { g in
+            let start = headerBarStart ?? 0
+            Rectangle().fill(t("railCore"))
+                .frame(width: headerBarOut ? max(0, g.size.width - start + 4) : 0, height: TodoFlyoutRoot.barHeight)
+                .modifier(Raised())
+                .offset(x: start, y: (TodoMetrics.headerHeight - TodoFlyoutRoot.barHeight) / 2)
+        }
+    }
+
     private func header(_ t: Theme) -> some View {
-        let barStart = headerBarStart
-        let barOut = barStart != nil && flyout.phase != .closed
+        let barOut = headerBarOut
         return HStack(spacing: 4) {
             pill("＋", hex: t.hexValue(flyout.target == .new ? "pillNow" : "pillNext"), width: 40, left: true, t: t) {
                 flyout.toggle(.new)
@@ -111,15 +124,6 @@ struct TodoRows: View {
                 .opacity(barOut ? 0 : 1)
         }
         .frame(height: TodoMetrics.headerHeight)
-        .background(alignment: .leading) {
-            GeometryReader { g in
-                let start = barStart ?? 0
-                Rectangle().fill(t("railCore"))
-                    .frame(width: barOut ? max(0, g.size.width - start + 4) : 0, height: TodoFlyoutRoot.barHeight)
-                    .modifier(Raised())
-                    .offset(x: start, y: (g.size.height - TodoFlyoutRoot.barHeight) / 2)
-            }
-        }
     }
 
     private func row(_ item: TodoItem, _ t: Theme) -> some View {
