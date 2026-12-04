@@ -72,7 +72,7 @@ struct InnerCorner: Shape {
 }
 
 /// Fades its content in and out; used for red alert and the JOIN pill.
-/// Driven by a timeline rather than @State, which on current SDKs is a macro that needs full Xcode to build.
+/// Driven by a timeline rather than SwiftUI's State property wrapper, which on current SDKs is a macro that needs full Xcode to build.
 struct Pulse: ViewModifier {
     let active: Bool
     var low: Double = 0.4
