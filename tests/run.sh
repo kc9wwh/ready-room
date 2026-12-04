@@ -5,6 +5,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
 swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name TodoTests \
-  Sources/TodoModel.swift Sources/TodoGeometry.swift Sources/TodoFile.swift Sources/TodoStore.swift \
+  Sources/TodoModel.swift Sources/TodoGeometry.swift Sources/TodoFile.swift Sources/TodoStore.swift Sources/TodoEditor.swift \
   tests/*.swift -o build/todo-tests
 build/todo-tests

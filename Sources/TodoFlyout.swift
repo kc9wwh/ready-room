@@ -35,7 +35,11 @@ enum TodoFlyoutPhase: Int { case closed, bar, open }
 @MainActor
 final class TodoFlyoutState: ObservableObject {
     @Published var target: TodoFlyoutTarget?
+    /// What's drawn: the target while open, and the last one while it animates closed.
+    @Published var drawn: TodoFlyoutTarget?
     @Published var phase = TodoFlyoutPhase.closed
+    /// Edits the task in the detail panel (nil for the backlog alone).
+    @Published var editor: TodoEditor?
     /// Whether the flyout has keyboard focus (and so floats above other windows).
     @Published var focused = false
 
@@ -43,6 +47,8 @@ final class TodoFlyoutState: ObservableObject {
     @Published var anchorY: CGFloat = 0
     @Published var panelRect = CGRect.zero
     @Published var scale: CGFloat = 1
+    /// Middle of the selected backlog row, flyout coordinates; set by the backlog view.
+    @Published var cascadeY: CGFloat?
 
     // Backlog view settings, kept while the app runs.
     @Published var sort = TodoSort.priority
@@ -122,6 +128,8 @@ final class TodoFlyoutWindow: NSObject, NSWindowDelegate {
             return
         }
         store.editing = target.taskID
+        prepareEditor(for: target)
+        state.drawn = target
         closing?.cancel()
         closing = nil
         let wasOpen = shown != nil
@@ -136,11 +144,40 @@ final class TodoFlyoutWindow: NSObject, NSWindowDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.barDuration) { [weak self] in
                 guard let self, self.shown != nil else { return }
                 withAnimation(.easeOut(duration: Self.growDuration)) { self.state.phase = .open }
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.growDuration) { [weak self] in self?.focusTitleIfNew() }
             }
-        } else if !panel.isKeyWindow {
-            NSApp.activate()
-            panel.makeKey()
+        } else {
+            if !panel.isKeyWindow {
+                NSApp.activate()
+                panel.makeKey()
+            }
+            focusTitleIfNew()
         }
+    }
+
+    /// One editor per task; switching to another task (or to a new one) starts a fresh one.
+    private func prepareEditor(for target: TodoFlyoutTarget) {
+        let store = model.todos
+        switch target {
+        case .new:
+            if state.editor?.isNew != true || shown != .new { state.editor = TodoEditor(store: store, item: nil) }
+        case .detail(let id), .backlogDetail(let id):
+            if state.editor?.draft.id != id, let item = store.list.item(id) { state.editor = TodoEditor(store: store, item: item) }
+        case .backlog:
+            state.editor = nil
+        }
+    }
+
+    /// A new task starts with the cursor in its title. @FocusState isn't available (see CI), so use AppKit.
+    private func focusTitleIfNew() {
+        guard shown == .new, let root = panel.contentView, let field = firstTextField(in: root) else { return }
+        panel.makeFirstResponder(field)
+    }
+
+    private func firstTextField(in view: NSView) -> NSTextField? {
+        if let f = view as? NSTextField, f.isEditable { return f }
+        for sub in view.subviews { if let f = firstTextField(in: sub) { return f } }
+        return nil
     }
 
     /// Shrinks the panel, retracts the bar, then takes the window away.
@@ -154,6 +191,8 @@ final class TodoFlyoutWindow: NSObject, NSWindowDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.barDuration) { [weak self] in
                 guard let self, self.shown == nil else { return }
                 self.panel.orderOut(nil)
+                self.state.drawn = nil
+                self.state.editor = nil
             }
         }
         closing = work
@@ -232,24 +271,4 @@ final class TodoFlyoutWindow: NSObject, NSWindowDelegate {
 
 enum TodoBacklogMetrics {
     static let rowHeight: CGFloat = 26
-}
-
-/// Placeholder until the real views land: the panel's outline, at its place.
-struct TodoFlyoutRoot: View {
-    @ObservedObject var model: Model
-    @ObservedObject var store: TodoStore
-    @ObservedObject var state: TodoFlyoutState
-
-    var body: some View {
-        let t = model.theme
-        ZStack(alignment: .topLeading) {
-            Color.clear
-            if state.phase == .open {
-                RoundedRectangle(cornerRadius: 18).fill(Color.black.opacity(0.85))
-                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(t("railCore"), lineWidth: 3))
-                    .frame(width: state.panelRect.width, height: state.panelRect.height)
-                    .offset(x: state.panelRect.minX, y: state.panelRect.minY)
-            }
-        }
-    }
 }
