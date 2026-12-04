@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var audioControls = AudioControlsWindow(model: model)
     private let todoFlyout = TodoFlyoutState()
     private lazy var todoRows = TodoRowsWindow(model: model, flyout: todoFlyout)
+    private lazy var todoFlyoutWindow = TodoFlyoutWindow(model: model, state: todoFlyout, rows: todoRows)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         registerFonts()
@@ -81,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         window = w
         audioControls.host = w
         todoRows.host = w
+        _ = todoFlyoutWindow
         placeWindow()
         w.orderFrontRegardless()
     }
@@ -137,6 +139,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(join)
         }
         menu.addItem(.separator())
+
+        if model.showTasks {
+            menu.addItem(action("New Task…", #selector(newTask)))
+            menu.addItem(action("Backlog", #selector(openBacklog)))
+            menu.addItem(.separator())
+        }
 
         if model.cfg.spotifyEnabled, model.spotifyRunning {
             addSpotifyItems(to: menu)
@@ -288,6 +296,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         AppConfig.setTheme(name)
         model.tick()
     }
+
+    @objc private func newTask() { todoFlyout.open(.new) }
+    @objc private func openBacklog() { todoFlyout.open(.backlog) }
 
     @objc private func openConfig() {
         let url = AppConfig.url
