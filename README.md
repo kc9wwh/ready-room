@@ -2,7 +2,7 @@
 
 ![Ready Room: an LCARS-inspired briefing panel for your Mac, showing the time, weather, Claude and Antigravity usage, and a week of calendar events](docs/images/header.png)
 
-The captain's morning briefing for your Mac. An LCARS-inspired panel on your desktop shows the time, your next engagement, a compact weather strip, Claude and Antigravity usage, and a week of calendar events. It sits behind every window on a transparent background, so it floats on your wallpaper.
+The captain's morning briefing for your Mac. An LCARS-inspired panel on your desktop shows the time, your next engagement, a compact weather strip, Claude and Antigravity usage, a week of calendar events, and your top five tasks. It sits behind every window on a transparent background, so it floats on your wallpaper.
 
 It's a small native app with no third-party code: SwiftUI, AppKit, EventKit and the Security framework, built from source on your Mac by `install.sh`. There's no signing, no package manager and no auto-updater; you run what's in this repo.
 
