@@ -3,6 +3,19 @@ import SwiftUI
 // The flyout's drawing: an LCARS bar runs from the TASKS column to the panel, then the panel paints
 // itself in from the left. A task opened from the backlog grows a second panel beside it.
 
+/// Just enough alpha for the window server to hand a transparent area's clicks to its window
+/// (fully clear pixels click through). Applied once per area, outside any shadow, so it stays invisible.
+let clickCatcher = Color.black.opacity(0.012)
+
+/// A soft drop shadow, so LCARS frame pieces sit raised off the desktop.
+struct Raised: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .shadow(color: .black.opacity(0.55), radius: 2, x: 0, y: 2)
+            .shadow(color: .black.opacity(0.3), radius: 7, x: 0, y: 4)
+    }
+}
+
 /// Shows `progress` (0…1) of the content's width, from the leading edge: a panel painting itself in.
 struct Reveal: ViewModifier, Animatable {
     var progress: CGFloat
@@ -42,6 +55,7 @@ struct TodoFlyoutRoot: View {
                 // The bar from the column to the panel, tucked under the panel's rail.
                 Rectangle().fill(t("railCore"))
                     .frame(width: state.phase == .closed ? 0 : max(0, r.minX + 12 * s), height: barH)
+                    .modifier(Raised())
                     .offset(y: state.anchorY - barH / 2)
                 if let drawn = state.drawn {
                     primary(drawn, window: g.size, s: s)
@@ -108,6 +122,7 @@ struct TodoFlyoutRoot: View {
         let barH = Self.barHeight * s
         return Rectangle().fill(t("railCore"))
             .frame(width: TodoFlyoutWindow.connector * s + 12 * s, height: barH)
+            .modifier(Raised())
             .offset(x: r.maxX - 6 * s, y: (state.cascadeY ?? r.midY) - barH / 2)
             .transition(.paintIn)
     }
@@ -140,7 +155,7 @@ struct TodoPanelFrame<Content: View>: View {
         HStack(spacing: 0) {
             Color.clear.frame(width: rail)
             VStack(spacing: 0) {
-                topBar(railHex)
+                topBar(railHex).modifier(Raised())
                 content
                     .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -151,15 +166,17 @@ struct TodoPanelFrame<Content: View>: View {
                     .overlay(alignment: .bottomLeading) {
                         if !theme.outline { InnerCorner(top: false).fill(Color(hex: railHex)).frame(width: 18, height: 18) }
                     }
-                bottomBar(railHex)
+                bottomBar(railHex).modifier(Raised())
             }
         }
         .background(alignment: .leading) {
             Color.clear.frame(width: rail)
                 .surface(theme, railHex, UnevenRoundedRectangle(topLeadingRadius: elbow, bottomLeadingRadius: elbow,
                                                                 bottomTrailingRadius: 0, topTrailingRadius: 0))
+                .modifier(Raised())
         }
         .background { backdrop }
+        .background(RoundedRectangle(cornerRadius: elbow).fill(clickCatcher))
         .foregroundColor(theme("text"))
     }
 
@@ -235,7 +252,6 @@ struct TodoPill: View {
                 .padding(.horizontal, 8)
                 .frame(width: width, height: 19)
                 .surface(theme, on ? (hex ?? theme.hexValue("pillNow")) : theme.hexValue("pillAllDay"), shape, solid: on)
-                .background(shape.fill(Color.black.opacity(0.02)))
                 .contentShape(shape)
                 .opacity(enabled ? 1 : 0.4)
         }

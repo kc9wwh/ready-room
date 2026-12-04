@@ -56,7 +56,6 @@ struct TodoBacklogPane: View {
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(item.pinned ? t("accent") : t("dim"))
                         .frame(width: 22, height: 20)
-                        .background(Color.black.opacity(0.02))
                         .contentShape(Rectangle())
                         .opacity(canToggle ? 1 : 0.35)
                 }
@@ -80,7 +79,6 @@ struct TodoBacklogPane: View {
                     }
                 }
                 .frame(maxHeight: .infinity)
-                .background(Color.black.opacity(0.02))
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressDim())

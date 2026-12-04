@@ -265,11 +265,10 @@ final class TodoFlyoutWindow: NSObject, NSWindowDelegate {
         state.panelRect = CGRect(x: rect.minX - win.minX, y: win.maxY - rect.maxY, width: rect.width, height: rect.height)
     }
 
-    /// Room for the backlog's rows, unscaled: header, controls, rows, padding.
+    /// About 20 rows of backlog, unscaled: title bar, controls, rows, bottom bar, padding. Clamped to the
+    /// column's height by the caller; longer lists scroll.
     private func backlogHeight() -> CGFloat {
-        let list = model.todos.list
-        let count = state.showDone ? list.items.count - list.openCount : list.openCount
-        return max(240, 20 + 66 + CGFloat(max(count, 1)) * TodoBacklogMetrics.rowHeight + 24)
+        20 + 66 + CGFloat(TodoBacklogMetrics.visibleRows) * TodoBacklogMetrics.rowHeight + 20 + 24
     }
 
     private func screenY(_ viewY: CGFloat, _ win: CGRect) -> CGFloat { win.maxY - viewY }
@@ -294,4 +293,5 @@ final class TodoFlyoutWindow: NSObject, NSWindowDelegate {
 
 enum TodoBacklogMetrics {
     static let rowHeight: CGFloat = 26
+    static let visibleRows = 20
 }

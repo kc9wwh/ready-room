@@ -79,6 +79,8 @@ struct TodoRows: View {
             }
         }
         .modifier(Halo())
+        // One faint fill behind everything, outside the text shadow, so clicks land.
+        .background(clickCatcher)
     }
 
     /// Where the connector bar leaves the header: from inside the + pill for a new task, from inside
@@ -114,6 +116,7 @@ struct TodoRows: View {
                 let start = barStart ?? 0
                 Rectangle().fill(t("railCore"))
                     .frame(width: barOut ? max(0, g.size.width - start + 4) : 0, height: TodoFlyoutRoot.barHeight)
+                    .modifier(Raised())
                     .offset(x: start, y: (g.size.height - TodoFlyoutRoot.barHeight) / 2)
             }
         }
@@ -127,7 +130,6 @@ struct TodoRows: View {
                     .font(lfont(14, 600))
                     .frame(width: 34, height: 21)
                     .surface(t, priorityHex(item.priority, t), leftPill)
-                    .background(leftPill.fill(Color.black.opacity(0.02)))
                     .contentShape(leftPill)
             }
             .buttonStyle(PressDim())
@@ -144,7 +146,6 @@ struct TodoRows: View {
                     }
                 }
                 .frame(maxHeight: .infinity)
-                .background(Color.black.opacity(0.02))
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressDim())
@@ -164,7 +165,6 @@ struct TodoRows: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(height: TodoMetrics.rowHeight)
-            .background(Color.black.opacity(0.02))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressDim())
@@ -185,7 +185,6 @@ struct TodoRows: View {
                 .padding(.horizontal, 10)
                 .frame(width: width, height: 21)
                 .surface(t, hex, shape)
-                .background(shape.fill(Color.black.opacity(0.02)))
                 .contentShape(shape)
         }
         .buttonStyle(PressDim())
