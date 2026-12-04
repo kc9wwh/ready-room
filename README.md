@@ -46,7 +46,7 @@ Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds 
 | `agenda` | `days` ahead, `includeAllDay`, `hideDeclined`, `excludeCalendars` (by name), and `excludeTitles`: hide events whose title contains a phrase (case-insensitive), or matches a regex written as `"/pattern/"`. |
 | `claude` | `enabled`: show 5-hour and weekly Claude plan usage. `refreshMinutes` (default 10, minimum 5): how often to ask. |
 | `antigravity` | `enabled`: show Antigravity's session and weekly quotas. The section appears once Antigravity has been seen running. |
-| `spotify` | `enabled`: show what the Spotify app is playing at the bottom of the panel, with previous, play/pause and next buttons there and in the menu bar. The section appears while Spotify is open with a track loaded. |
+| `spotify` | `enabled`: show what the Spotify app is playing at the bottom of the panel, with previous, play/pause and next buttons there and in the menu bar. The section appears while Spotify is open with a track loaded. `analyzer` (default true): a spectrum analyzer under the track, drawn from Spotify's audio (macOS 14.2 or later). |
 | `pace` | Colors usage meters by burn rate. A tick on each meter marks where an even pace would be: under it is normal, within `warnWithin` points below or up to `alertOver` points past it is yellow, further past is red. `enabled: false` falls back to fixed 70% / 90% thresholds. |
 
 ## What it connects to
@@ -59,6 +59,8 @@ Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds 
 - **Antigravity's own language server on 127.0.0.1**, if Antigravity is running. Ready Room reads its port and local token from `~/.gemini/antigravity/daemon/` (or, on older builds, finds it with `ps` and `lsof`) and asks it for quota, the same way Antigravity's UI does. It's an internal interface and may change with Antigravity updates.
 
 - **The Spotify app on your Mac**, if it's open and `spotify.enabled` is true. Track changes come from the notification Spotify broadcasts to other apps. Reading the current track at launch and sending play/pause/next/previous use Apple Events, so macOS asks once whether Ready Room may control Spotify; choose **OK**. To change that later: System Settings › Privacy & Security › Automation. Spotify's servers and web API aren't involved.
+
+- **Spotify's audio output**, for the spectrum analyzer, if `spotify.analyzer` is true and you're on macOS 14.2 or later. Ready Room hears Spotify alone, through a Core Audio process tap, never the microphone or other apps, and only while Spotify is playing. Nothing is recorded or saved: the sound is turned into bar heights in memory. macOS asks once whether Ready Room may record system audio, and shows its recording indicator in the menu bar while Spotify plays. To change that later: System Settings › Privacy & Security › Screen & System Audio Recording.
 
 Nothing else, and nothing is sent anywhere except those requests.
 
