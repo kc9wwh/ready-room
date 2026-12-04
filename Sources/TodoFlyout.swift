@@ -168,7 +168,7 @@ final class TodoFlyoutWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    /// A new task starts with the cursor in its title. @FocusState isn't available (see CI), so use AppKit.
+    /// A new task starts with the cursor in its title. SwiftUI focus state is a macro CI rejects, so use AppKit.
     private func focusTitleIfNew() {
         guard shown == .new, let root = panel.contentView, let field = firstTextField(in: root) else { return }
         panel.makeFirstResponder(field)
