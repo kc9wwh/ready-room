@@ -5,6 +5,7 @@ struct TodoBacklogPane: View {
     @ObservedObject var model: Model
     @ObservedObject var store: TodoStore
     @ObservedObject var state: TodoFlyoutState
+    var arm: TodoArm? = nil
 
     private static let sortLabels: [TodoSort: String] = [.priority: "PRIORITY", .due: "DUE", .created: "CREATED", .title: "TITLE"]
 
@@ -13,7 +14,8 @@ struct TodoBacklogPane: View {
         let list = store.list
         let items = list.sorted(by: state.sort, ascending: state.ascending, done: state.showDone)
         TodoPanelFrame(theme: t, cfg: model.cfg, title: "BACKLOG",
-                       footer: "\(list.items.count) TASKS · \(list.openCount) OPEN", close: { state.close() }) {
+                       footer: "\(list.items.count) TASKS · \(list.openCount) OPEN", arm: arm,
+                       contentShown: state.phase == .open, close: { state.close() }) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 4) {
                     TodoPill(theme: t, label: "OPEN \(list.openCount)", on: !state.showDone) { state.showDone = false }

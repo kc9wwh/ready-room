@@ -9,6 +9,7 @@ struct TodoDetailPane: View {
     let cascade: Bool
     /// Shown in the backlog's place (no room beside it), so it needs a way back.
     var showBack = false
+    var arm: TodoArm? = nil
 
     var body: some View {
         let t = model.theme
@@ -16,7 +17,8 @@ struct TodoDetailPane: View {
             let logged = editor.draft.created
             TodoPanelFrame(theme: t, cfg: model.cfg, title: editor.isNew ? "NEW TASK" : "TASK \(editor.draft.code)",
                            footer: editor.isNew ? "AWAITING TITLE" : "LOGGED \(MON[(parts(logged).month ?? 1) - 1]) \(parts(logged).day ?? 1)",
-                           back: showBack ? { state.open(.backlog) } : nil,
+                           back: showBack ? { state.open(.backlog) } : nil, arm: arm,
+                           contentShown: state.phase == .open,
                            close: { cascade ? state.open(.backlog) : state.close() }) {
                 // A fresh view per editor, so text fields never carry one task's text into another.
                 TodoDetailFields(theme: t, editor: editor, state: state)

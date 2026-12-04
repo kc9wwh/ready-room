@@ -17,8 +17,10 @@ struct Raised: ViewModifier {
 }
 
 /// Shows `progress` (0…1) of the content's width, from the leading edge: a panel painting itself in.
+/// `lead` keeps room to the left for the panel's connector arm.
 struct Reveal: ViewModifier, Animatable {
     var progress: CGFloat
+    var lead: CGFloat = 0
     var animatableData: CGFloat {
         get { progress }
         set { progress = newValue }
@@ -30,17 +32,28 @@ struct Reveal: ViewModifier, Animatable {
     func body(content: Content) -> some View {
         content.mask(alignment: .topLeading) {
             GeometryReader { g in
-                let pad = progress > 0 ? Reveal.margin : 0
+                let left = progress > 0 ? lead + Reveal.margin : 0
                 Rectangle()
-                    .frame(width: g.size.width * progress + pad * 2, height: g.size.height + Reveal.margin * 2)
-                    .offset(x: -pad, y: -Reveal.margin)
+                    .frame(width: progress > 0 ? g.size.width * progress + left + Reveal.margin : 0,
+                           height: g.size.height + Reveal.margin * 2)
+                    .offset(x: -left, y: -Reveal.margin)
             }
         }
     }
 }
 
 extension AnyTransition {
-    static var paintIn: AnyTransition { .modifier(active: Reveal(progress: 0), identity: Reveal(progress: 1)) }
+    static func paintIn(lead: CGFloat) -> AnyTransition {
+        .modifier(active: Reveal(progress: 0, lead: lead), identity: Reveal(progress: 1, lead: lead))
+    }
+}
+
+/// The bar joining a panel to what opened it, drawn as an arm of the panel's rail so the two share one
+/// outline and one shadow. In the panel's own unscaled points: `y` is the bar's middle, `length` how far
+/// it reaches left of the panel.
+struct TodoArm: Equatable {
+    var y: CGFloat
+    var length: CGFloat
 }
 
 struct TodoFlyoutRoot: View {
@@ -53,34 +66,33 @@ struct TodoFlyoutRoot: View {
 
     var body: some View {
         GeometryReader { g in
-            let t = model.theme
             let s = state.scale
             let r = state.panelRect
             let open = state.phase == .open
             let barH = Self.barHeight * s
+            let m = Reveal.margin * s
             ZStack(alignment: .topLeading) {
                 Color.clear
-                // The bar from the column to the panel, tucked under the panel's rail.
-                Rectangle().fill(t("railCore"))
-                    .frame(width: state.phase == .closed ? 0 : max(0, r.minX + 12 * s), height: barH)
-                    .modifier(Raised())
-                    .offset(y: state.anchorY - barH / 2)
                 if let drawn = state.drawn {
-                    // Grows from the bar: a mask, a shadow's width larger than the panel, opens out to the
-                    // right and from the bar's height to the panel's, so the open panel's shadow is never cut.
-                    let m = Reveal.margin * s
+                    // One mask paints it all in: first the arm from the column (bar phase), then the panel,
+                    // from the bar's height to its own. It's a shadow's width larger all round, so the open
+                    // panel's shadow is never cut.
+                    let arm = r.minX
                     primary(drawn, window: g.size, s: s)
                         .mask(alignment: .topLeading) {
                             Rectangle()
-                                .frame(width: open ? r.width + 2 * m : 0, height: open ? r.height + 2 * m : barH)
-                                .offset(x: open ? -m : 0, y: open ? -m : state.anchorY - barH / 2 - r.minY)
+                                .frame(width: state.phase == .closed ? 0 : (open ? arm + r.width + m : arm),
+                                       height: open ? r.height + 2 * m : barH + 2 * m)
+                                .offset(x: -arm, y: open ? -m : state.anchorY - barH / 2 - m - r.minY)
                         }
                         .offset(x: r.minX, y: r.minY)
                     if case .backlogDetail = drawn, open, let cascade = cascadeRect(in: g.size) {
-                        cascadeBar(t: t, s: s)
-                        panelContent(TodoDetailPane(model: model, store: store, state: state, cascade: true), size: cascade.size, s: s)
+                        let lead = cascade.minX - r.maxX + 6 * s
+                        panelContent(TodoDetailPane(model: model, store: store, state: state, cascade: true,
+                                                    arm: TodoArm(y: ((state.cascadeY ?? r.midY) - cascade.minY) / s, length: lead / s)),
+                                     size: cascade.size, s: s)
                             .offset(x: cascade.minX, y: cascade.minY)
-                            .transition(.paintIn)
+                            .transition(.paintIn(lead: lead))
                     }
                 }
             }
@@ -94,22 +106,23 @@ struct TodoFlyoutRoot: View {
 
     @ViewBuilder
     private func primary(_ drawn: TodoFlyoutTarget, window: CGSize, s: CGFloat) -> some View {
-        let size = state.panelRect.size
+        let r = state.panelRect
+        // Reaches back to the flyout window's left edge, which is the TASKS column's right edge.
+        let arm = TodoArm(y: (state.anchorY - r.minY) / s, length: r.minX / s)
         let content = Group {
             switch drawn {
             case .detail, .new:
-                TodoDetailPane(model: model, store: store, state: state, cascade: false)
+                TodoDetailPane(model: model, store: store, state: state, cascade: false, arm: arm)
             case .backlog, .backlogDetail:
                 if case .backlogDetail = drawn, cascadeRect(in: window) == nil {
                     // No room beside the backlog: the task takes its place, with a way back.
-                    TodoDetailPane(model: model, store: store, state: state, cascade: true, showBack: true)
+                    TodoDetailPane(model: model, store: store, state: state, cascade: true, showBack: true, arm: arm)
                 } else {
-                    TodoBacklogPane(model: model, store: store, state: state)
+                    TodoBacklogPane(model: model, store: store, state: state, arm: arm)
                 }
             }
         }
-        panelContent(content.opacity(state.phase == .open ? 1 : 0)
-            .animation(.easeIn(duration: 0.1).delay(0.2), value: state.phase), size: size, s: s)
+        panelContent(content, size: r.size, s: s)
     }
 
     /// Lays scale-1 content out at the panel's size, then scales it.
@@ -130,16 +143,6 @@ struct TodoFlyoutRoot: View {
         let bounds = CGRect(origin: .zero, size: window)
         return TodoGeometry.detailRect(anchorY: state.cascadeY ?? r.midY, x: x, size: size, bounds: bounds)
     }
-
-    private func cascadeBar(t: Theme, s: CGFloat) -> some View {
-        let r = state.panelRect
-        let barH = Self.barHeight * s
-        return Rectangle().fill(t("railCore"))
-            .frame(width: TodoFlyoutWindow.connector * s + 12 * s, height: barH)
-            .modifier(Raised())
-            .offset(x: r.maxX - 6 * s, y: (state.cascadeY ?? r.midY) - barH / 2)
-            .transition(.paintIn)
-    }
 }
 
 /// Reports the selected backlog row's middle, in flyout coordinates.
@@ -157,6 +160,9 @@ struct TodoPanelFrame<Content: View>: View {
     let title: String
     var footer = ""
     var back: (() -> Void)? = nil
+    var arm: TodoArm? = nil
+    /// The content fades in once the panel has grown, and out before it shrinks.
+    var contentShown = true
     let close: () -> Void
     @ViewBuilder let content: Content
 
@@ -166,32 +172,53 @@ struct TodoPanelFrame<Content: View>: View {
 
     var body: some View {
         let railHex = theme.hexValue("railCore")
+        ZStack(alignment: .topLeading) {
+            // Rail, elbows, bars and arm composited first, so they cast one shadow as one shape and
+            // no piece shades another where they meet.
+            shell(railHex).compositingGroup().modifier(Raised())
+            content
+                .padding(.leading, rail + 14).padding(.trailing, 6)
+                .padding(.top, bar + 10).padding(.bottom, bar + 10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .modifier(Halo())
+                .opacity(contentShown ? 1 : 0)
+                .animation(.easeIn(duration: 0.1).delay(contentShown ? 0.2 : 0), value: contentShown)
+        }
+        .background { backdrop }
+        .background(RoundedRectangle(cornerRadius: elbow).fill(clickCatcher))
+        .foregroundColor(theme("text"))
+    }
+
+    private func shell(_ railHex: String) -> some View {
         HStack(spacing: 0) {
             Color.clear.frame(width: rail)
             VStack(spacing: 0) {
-                topBar(railHex).modifier(Raised())
-                content
-                    .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 10)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .modifier(Halo())
+                topBar(railHex)
+                Color.clear
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .overlay(alignment: .topLeading) {
                         if !theme.outline { InnerCorner(top: true).fill(Color(hex: railHex)).frame(width: 18, height: 18) }
                     }
                     .overlay(alignment: .bottomLeading) {
                         if !theme.outline { InnerCorner(top: false).fill(Color(hex: railHex)).frame(width: 18, height: 18) }
                     }
-                bottomBar(railHex).modifier(Raised())
+                bottomBar(railHex)
             }
         }
         .background(alignment: .leading) {
             Color.clear.frame(width: rail)
                 .surface(theme, railHex, UnevenRoundedRectangle(topLeadingRadius: elbow, bottomLeadingRadius: elbow,
                                                                 bottomTrailingRadius: 0, topTrailingRadius: 0))
-                .modifier(Raised())
         }
-        .background { backdrop }
-        .background(RoundedRectangle(cornerRadius: elbow).fill(clickCatcher))
-        .foregroundColor(theme("text"))
+        .background(alignment: .topLeading) {
+            if let arm {
+                // Runs from the column into the middle of the rail.
+                Color.clear
+                    .frame(width: arm.length + rail / 2, height: TodoFlyoutRoot.barHeight)
+                    .surface(theme, railHex)
+                    .offset(x: -arm.length, y: arm.y - TodoFlyoutRoot.barHeight / 2)
+            }
+        }
     }
 
     private func topBar(_ railHex: String) -> some View {
