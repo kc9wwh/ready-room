@@ -12,6 +12,9 @@ enum TodoMetrics {
     static let rowHeight: CGFloat = 25
     static let rows = TodoLimits.maxPinned
     static var height: CGFloat { headerHeight + gap + rowHeight * CGFloat(rows) }
+    /// Transparent room around the rows (not on the right, where the flyout joins) so their shadows
+    /// aren't cut at the window's edge.
+    static let shadowRoom: CGFloat = 8
 
     /// Distance from the slot's top to the middle of row `index`, unscaled.
     static func rowCenter(_ index: Int) -> CGFloat { headerHeight + gap + rowHeight * (CGFloat(index) + 0.5) }
@@ -207,10 +210,12 @@ struct ScaledTodoRows: View {
     var body: some View {
         let s = CGFloat(model.cfg.scale)
         let w = model.todoSlotFrame?.width ?? 0
+        let pad = TodoMetrics.shadowRoom
         TodoRows(model: model, store: model.todos, flyout: flyout)
             .frame(width: w, height: TodoMetrics.height)
+            .padding(.leading, pad).padding(.vertical, pad)
             .scaleEffect(s, anchor: .topLeading)
-            .frame(width: w * s, height: TodoMetrics.height * s, alignment: .topLeading)
+            .frame(width: (w + pad) * s, height: (TodoMetrics.height + pad * 2) * s, alignment: .topLeading)
     }
 }
 
@@ -264,15 +269,21 @@ final class TodoRowsWindow {
         }
         let s = CGFloat(model.cfg.scale)
         let h = host.frame
+        let pad = TodoMetrics.shadowRoom * s
         // Panel coordinates run top-down; screen coordinates run bottom-up.
-        panel.setFrame(NSRect(x: h.minX + slot.minX * s, y: h.maxY - (slot.minY + TodoMetrics.height) * s,
-                              width: slot.width * s, height: TodoMetrics.height * s), display: true)
+        panel.setFrame(NSRect(x: h.minX + slot.minX * s - pad, y: h.maxY - (slot.minY + TodoMetrics.height) * s - pad,
+                              width: slot.width * s + pad, height: TodoMetrics.height * s + pad * 2), display: true)
         panel.orderFrontRegardless()
         onMove?()
     }
 
-    /// The rows' window on screen, or nil while TASKS is hidden.
-    var frame: CGRect? { panel.isVisible ? panel.frame : nil }
+    /// The rows on screen (the window less its shadow room), or nil while TASKS is hidden.
+    var frame: CGRect? {
+        guard panel.isVisible else { return nil }
+        let pad = TodoMetrics.shadowRoom * CGFloat(model.cfg.scale)
+        let f = panel.frame
+        return CGRect(x: f.minX + pad, y: f.minY + pad, width: f.width - pad, height: f.height - pad * 2)
+    }
 
     /// Screen y of the middle of panel row `index`.
     func rowCenterY(_ index: Int) -> CGFloat? {
