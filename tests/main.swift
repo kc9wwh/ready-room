@@ -14,7 +14,7 @@ func run(_ name: String, _ body: () throws -> Void) {
     do { try body() } catch { failures.append("\(name) — threw \(error)") }
 }
 
-let allTests: [(String, () throws -> Void)] = modelTests + geometryTests
+let allTests: [(String, () throws -> Void)] = modelTests + geometryTests + fileTests
 for (name, body) in allTests { run(name, body) }
 
 if failures.isEmpty {
