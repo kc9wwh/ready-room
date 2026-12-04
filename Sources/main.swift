@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private let model = Model()
     private lazy var audioControls = AudioControlsWindow(model: model)
+    private let todoFlyout = TodoFlyoutState()
+    private lazy var todoRows = TodoRowsWindow(model: model, flyout: todoFlyout)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         registerFonts()
@@ -78,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         w.contentView = NSHostingView(rootView: ScaledRoot(model: model))
         window = w
         audioControls.host = w
+        todoRows.host = w
         placeWindow()
         w.orderFrontRegardless()
     }
@@ -95,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let frame = NSRect(x: full.minX + c.left, y: full.minY + c.bottom, width: c.width * c.scale, height: height)
         window.setFrame(frame, display: true)
         audioControls.place()
+        todoRows.place()
     }
 
     private func makeStatusItem() {

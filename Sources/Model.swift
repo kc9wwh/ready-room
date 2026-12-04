@@ -24,6 +24,8 @@ final class Model: ObservableObject {
     @Published var spotifyRunning = SpotifyClient.isRunning
     /// Where the panel left room for the audio buttons, in unscaled panel points (top-left origin).
     @Published var audioControlsFrame: CGRect?
+    /// Where the panel left room for the TASKS rows, in unscaled panel points (top-left origin).
+    @Published var todoSlotFrame: CGRect?
 
     let calendar = CalendarSource()
     /// Tasks from ~/.config/ready-room/tasks.json.
