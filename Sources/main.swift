@@ -9,9 +9,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private let model = Model()
     private lazy var audioControls = AudioControlsWindow(model: model)
+    private let todoFlyout = TodoFlyoutState()
+    private lazy var todoRows = TodoRowsWindow(model: model, flyout: todoFlyout)
+    private lazy var todoFlyoutWindow = TodoFlyoutWindow(model: model, state: todoFlyout, rows: todoRows)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         registerFonts()
+        installEditMenu()
         ensureConfig()
         model.onLayoutChange = { [weak self] in self?.placeWindow() }
         makeWindow()
@@ -22,7 +26,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        model.todos.flush()
+    }
+
     // MARK: Setup
+
+    /// Ready Room has no menu bar of its own, so without this ⌘C, ⌘V and ⌘Z do nothing in the task fields.
+    private func installEditMenu() {
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        editItem.submenu = edit
+        let main = NSMenu()
+        main.addItem(NSMenuItem(title: "Ready Room", action: nil, keyEquivalent: ""))
+        main.addItem(editItem)
+        NSApp.mainMenu = main
+    }
 
     private func registerFonts() {
         for url in Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts") ?? [] {
@@ -54,6 +81,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         w.contentView = NSHostingView(rootView: ScaledRoot(model: model))
         window = w
         audioControls.host = w
+        todoRows.host = w
+        _ = todoFlyoutWindow
         placeWindow()
         w.orderFrontRegardless()
     }
@@ -71,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let frame = NSRect(x: full.minX + c.left, y: full.minY + c.bottom, width: c.width * c.scale, height: height)
         window.setFrame(frame, display: true)
         audioControls.place()
+        todoRows.place()
     }
 
     private func makeStatusItem() {
@@ -109,6 +139,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(join)
         }
         menu.addItem(.separator())
+
+        if model.showTasks {
+            menu.addItem(action("New Task…", #selector(newTask)))
+            menu.addItem(action("Backlog", #selector(openBacklog)))
+            menu.addItem(.separator())
+        }
 
         if model.cfg.spotifyEnabled, model.spotifyRunning {
             addSpotifyItems(to: menu)
@@ -260,6 +296,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         AppConfig.setTheme(name)
         model.tick()
     }
+
+    @objc private func newTask() { todoFlyout.open(.new) }
+    @objc private func openBacklog() { todoFlyout.open(.backlog) }
 
     @objc private func openConfig() {
         let url = AppConfig.url

@@ -24,11 +24,16 @@ final class Model: ObservableObject {
     @Published var spotifyRunning = SpotifyClient.isRunning
     /// Where the panel left room for the audio buttons, in unscaled panel points (top-left origin).
     @Published var audioControlsFrame: CGRect?
+    /// Where the panel left room for the TASKS rows, in unscaled panel points (top-left origin).
+    @Published var todoSlotFrame: CGRect?
 
     let calendar = CalendarSource()
     /// The AUDIO section's spectrum analyzer; runs only while Spotify is playing.
     let spectrum = SpectrumMonitor()
     private var spectrumWatch: AnyCancellable?
+    /// Tasks from ~/.config/ready-room/tasks.json.
+    let todos: TodoStore
+    private var todosWatch: AnyCancellable?
     var onLayoutChange: (() -> Void)?
 
     private var lastRun: [String: Date] = [:]
@@ -44,7 +49,14 @@ final class Model: ObservableObject {
 
     var theme: Theme { Theme(name: cfg.theme, overrides: cfg.colors) }
 
+    /// `todoFile` is only swapped for offline renders (tools/promo), so they never touch your real tasks.
+    init(todoFile: TodoFile = .standard) {
+        todos = TodoStore(file: todoFile)
+    }
+
     func start() {
+        // The panel shows the store's warning line, so redraw when the store changes.
+        todosWatch = todos.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         calendarStatus = calendar.status
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.reloadEvents() }
@@ -147,6 +159,7 @@ final class Model: ObservableObject {
             if spotify == nil { refreshSpotify() }
         }
         let f = force || lastRun.isEmpty
+        todos.reloadIfChanged()
 
         if due("calendar", every: 60, force: f) { reloadEvents() }
 
@@ -240,6 +253,7 @@ final class Model: ObservableObject {
     }
 
     /// Show the Antigravity section once it has been seen running (the last reading stays up after it quits).
+    var showTasks: Bool { cfg.tasksEnabled }
     var showAntigravity: Bool { cfg.antigravityEnabled && antigravity != nil }
 
     /// Show the Spotify section while Spotify is open with a track loaded.

@@ -247,13 +247,23 @@ struct RootView: View {
 
             // The last section carries the bottom elbow and the stardate bar.
             let audio = model.showSpotify
+            let tasks = model.showTasks
             let stardateBar = "STARDATE \(stardate(model.now))"
             LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAgenda"), code: "AGENDA",
-                     sub: "04", subHex: t.hexValue("subAgenda"), bottom: !audio,
+                     sub: "04", subHex: t.hexValue("subAgenda"), bottom: !audio && !tasks,
                      barHex: t.hexValue("railAgenda"), barText: stardateBar, barRight: "READY ROOM") {
                 AgendaPanel(model: model)
             }
             .frame(maxHeight: .infinity)
+
+            if tasks {
+                // The rows are drawn by TodoRowsWindow over this section's slot.
+                LSection(theme: t, railWidth: rw, railHex: t.hexValue("railCore"), code: "TASKS", bottom: !audio,
+                         barText: stardateBar, barRight: "READY ROOM") {
+                    TodoSlot(model: model)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
 
             if audio {
                 // No barHex: the elbow and stardate bar take the rail's color, as the agenda's do.
@@ -276,6 +286,7 @@ struct RootView: View {
         }
         .coordinateSpace(name: RootView.space)
         .onPreferenceChange(AudioControlsFrame.self) { model.audioControlsFrame = $0 }
+        .onPreferenceChange(TodoSlotFrame.self) { model.todoSlotFrame = $0 }
     }
 }
 

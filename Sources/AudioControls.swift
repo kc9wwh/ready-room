@@ -97,19 +97,7 @@ final class AudioControlsWindow {
 
     init(model: Model) {
         self.model = model
-        let p = NSPanel(contentRect: NSRect(origin: .zero, size: AudioControls.size),
-                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        p.isOpaque = false
-        p.backgroundColor = .clear
-        p.hasShadow = false
-        p.hidesOnDeactivate = false
-        p.becomesKeyOnlyIfNeeded = true
-        p.isReleasedWhenClosed = false
-        // Above the desktop icons, or Finder's desktop would take the clicks; still below every normal window.
-        p.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
-        p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
-        p.contentView = FirstClickHostingView(rootView: ScaledAudioControls(model: model))
-        panel = p
+        panel = makeDesktopOverlayPanel(size: AudioControls.size, content: ScaledAudioControls(model: model))
         // @Published fires before the value is stored, so use the value handed over, on the next turn.
         watch = model.$audioControlsFrame.removeDuplicates().sink { [weak self] frame in
             DispatchQueue.main.async { self?.place(frame) }

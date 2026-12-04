@@ -1,0 +1,26 @@
+import Foundation
+
+// A tiny test harness: each test calls `check`, failures are collected, and the process exits 1 if any failed.
+
+var failures: [String] = []
+var currentTest = ""
+
+func check(_ ok: Bool, _ msg: @autoclosure () -> String, file: String = #fileID, line: Int = #line) {
+    if !ok { failures.append("\(currentTest) — \(file):\(line): \(msg())") }
+}
+
+func run(_ name: String, _ body: () throws -> Void) {
+    currentTest = name
+    do { try body() } catch { failures.append("\(name) — threw \(error)") }
+}
+
+let allTests: [(String, () throws -> Void)] = modelTests + geometryTests + fileTests + editorTests
+for (name, body) in allTests { run(name, body) }
+
+if failures.isEmpty {
+    print("all \(allTests.count) tests passed")
+} else {
+    failures.forEach { print("FAIL \($0)") }
+    print("\(failures.count) failure(s) in \(allTests.count) tests")
+    exit(1)
+}
