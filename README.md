@@ -21,13 +21,22 @@ To update: `git fetch --tags && git checkout <new tag> && ./install.sh`. To remo
 
 ## Menu bar
 
-The panel ignores clicks so it never gets in your way. The one exception is the AUDIO section's previous / play-pause / next buttons, which take clicks and sit just above your desktop icons. Everything else interactive is in its menu bar item:
+The panel ignores clicks so it never gets in your way. The exceptions are the TASKS section and the AUDIO section's previous / play-pause / next buttons, which take clicks and sit just above your desktop icons. Everything else interactive is in its menu bar item:
 
+- **New Task…** and **Backlog** open the task panel (see [Tasks](#tasks))
 - **Join** the meeting in progress, or the next one with a Zoom, Meet, Teams or Webex link
 - **Play/Pause**, **Next Track** and **Previous Track** for Spotify, while the Spotify app is open
 - **Calendars**: every calendar in Calendar.app, grouped by account, with a check to show or hide each
 - **Theme**: `titan`, `enterprise`, `grayscale`, `outline`, `picard`
 - **Open Config…**, **Reload**, **Quit**
+
+## Tasks
+
+The TASKS section shows the five tasks you've pinned, highest priority first. Click a task and its details grow out to the right of the column: title, notes, priority and due date, saved as you type. Click the priority pill at a task's left to mark it done. **+** adds a task (pinned if there's a free slot), and **BACKLOG** lists every task, sortable by priority, due date, age or title, where you choose which five are pinned. Esc or the close cap puts the panel away.
+
+While you're working in it, the task panel floats above your other windows. Click into another app and it settles back onto the desktop.
+
+Tasks live in `~/.config/ready-room/tasks.json` and nowhere else. You can edit the file by hand; Ready Room picks up changes within 15 seconds. If the file can't be read, it's moved aside as `tasks.json.bad-<time>` and the section says so.
 
 ## Configure
 
@@ -47,11 +56,13 @@ Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds 
 | `claude` | `enabled`: show 5-hour and weekly Claude plan usage. `refreshMinutes` (default 10, minimum 5): how often to ask. |
 | `antigravity` | `enabled`: show Antigravity's session and weekly quotas. The section appears once Antigravity has been seen running. |
 | `spotify` | `enabled`: show what the Spotify app is playing at the bottom of the panel, with previous, play/pause and next buttons there and in the menu bar. The section appears while Spotify is open with a track loaded. |
+| `tasks` | `enabled`: show the TASKS section. |
 | `pace` | Colors usage meters by burn rate. A tick on each meter marks where an even pace would be: under it is normal, within `warnWithin` points below or up to `alertOver` points past it is yellow, further past is red. `enabled: false` falls back to fixed 70% / 90% thresholds. |
 
 ## What it connects to
 
 - **Calendar.app** through EventKit, on your Mac only.
+- **`~/.config/ready-room/tasks.json`** for your tasks. They're never sent anywhere.
 - **Your weewx-lcars station**, if `wxBase` is set.
 - **api.open-meteo.com** for the forecast, and **api.weather.gov** for US alerts.
 - **api.anthropic.com**, only when `claude.enabled` is true. It reads the token Claude Code keeps in your login Keychain, through macOS's `security` tool the way Claude Code itself does (so there's no Keychain prompt), and asks the same usage endpoint Claude Code's `/usage` uses. That endpoint isn't a documented public API and may change. It needs Claude Code logged in with a Claude subscription, not an API key. Its rate limit is shared with every Claude Code session on your account, so with several sessions open it can answer 429 for a while; Ready Room backs off and keeps showing the last good numbers.

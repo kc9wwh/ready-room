@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import EventKit
 import SwiftUI
 
@@ -25,6 +26,9 @@ final class Model: ObservableObject {
     @Published var audioControlsFrame: CGRect?
 
     let calendar = CalendarSource()
+    /// Tasks from ~/.config/ready-room/tasks.json.
+    let todos = TodoStore(file: .standard)
+    private var todosWatch: AnyCancellable?
     var onLayoutChange: (() -> Void)?
 
     private var lastRun: [String: Date] = [:]
@@ -41,6 +45,8 @@ final class Model: ObservableObject {
     var theme: Theme { Theme(name: cfg.theme, overrides: cfg.colors) }
 
     func start() {
+        // The panel shows the store's warning line, so redraw when the store changes.
+        todosWatch = todos.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         calendarStatus = calendar.status
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.reloadEvents() }
@@ -139,6 +145,7 @@ final class Model: ObservableObject {
             if spotify == nil { refreshSpotify() }
         }
         let f = force || lastRun.isEmpty
+        todos.reloadIfChanged()
 
         if due("calendar", every: 60, force: f) { reloadEvents() }
 
@@ -232,6 +239,7 @@ final class Model: ObservableObject {
     }
 
     /// Show the Antigravity section once it has been seen running (the last reading stays up after it quits).
+    var showTasks: Bool { cfg.tasksEnabled }
     var showAntigravity: Bool { cfg.antigravityEnabled && antigravity != nil }
 
     /// Show the Spotify section while Spotify is open with a track loaded.

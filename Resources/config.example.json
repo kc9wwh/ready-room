@@ -33,5 +33,6 @@
   "claude": { "enabled": false, "refreshMinutes": 10 },
   "antigravity": { "enabled": true },
   "spotify": { "enabled": true },
+  "tasks": { "enabled": true },
   "pace": { "enabled": true, "warnWithin": 5, "alertOver": 10 }
 }
