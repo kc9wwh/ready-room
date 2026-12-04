@@ -28,6 +28,9 @@ final class Model: ObservableObject {
     @Published var todoSlotFrame: CGRect?
 
     let calendar = CalendarSource()
+    /// The AUDIO section's spectrum analyzer; runs only while Spotify is playing.
+    let spectrum = SpectrumMonitor()
+    private var spectrumWatch: AnyCancellable?
     /// Tasks from ~/.config/ready-room/tasks.json.
     let todos = TodoStore(file: .standard)
     private var todosWatch: AnyCancellable?
@@ -64,6 +67,10 @@ final class Model: ObservableObject {
             }
         }
         observeSpotify()
+        // @Published hands over the new values before storing them, so use those rather than self's.
+        spectrumWatch = Publishers.CombineLatest3($spotify, $spotifyRunning, $cfg).sink { [weak self] track, running, cfg in
+            self?.spectrum.setActive(cfg.spotifyEnabled && cfg.spotifyAnalyzer && running && track?.state == .playing)
+        }
         tick(force: true)
     }
 

@@ -640,6 +640,10 @@ struct SpotifyPanel: View {
                     // because the panel itself lets every click through to the desktop.
                     AudioControlsSlot()
                 }
+                if model.cfg.spotifyAnalyzer {
+                    SpectrumBars(spectrum: model.spectrum, theme: t)
+                        .padding(.top, 4)
+                }
                 // Ticks every second while playing, so the playhead moves between Spotify's notifications.
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     progress(s, now: s.state == .playing ? context.date : s.readAt, t: t)

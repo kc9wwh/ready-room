@@ -40,6 +40,8 @@ struct AppConfig {
     var claudeRefreshMinutes: Double = 10
     var antigravityEnabled = true
     var spotifyEnabled = true
+    /// Spectrum analyzer in the AUDIO section, from a Core Audio tap of Spotify's output.
+    var spotifyAnalyzer = true
     var tasksEnabled = true
 
     /// Pace coloring: how far ahead of an even burn rate a meter may run before it turns yellow, then red.
@@ -95,7 +97,9 @@ struct AppConfig {
         c.claudeEnabled = (claude["enabled"] as? Bool) ?? c.claudeEnabled
         c.claudeRefreshMinutes = max(5, num(claude["refreshMinutes"]) ?? c.claudeRefreshMinutes)
         c.antigravityEnabled = (dict(root["antigravity"])["enabled"] as? Bool) ?? c.antigravityEnabled
-        c.spotifyEnabled = (dict(root["spotify"])["enabled"] as? Bool) ?? c.spotifyEnabled
+        let spotify = dict(root["spotify"])
+        c.spotifyEnabled = (spotify["enabled"] as? Bool) ?? c.spotifyEnabled
+        c.spotifyAnalyzer = (spotify["analyzer"] as? Bool) ?? c.spotifyAnalyzer
         c.tasksEnabled = (dict(root["tasks"])["enabled"] as? Bool) ?? c.tasksEnabled
         let pace = dict(root["pace"])
         c.paceEnabled = (pace["enabled"] as? Bool) ?? c.paceEnabled
