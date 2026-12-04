@@ -16,8 +16,7 @@ cd ready-room
 ./install.sh
 ```
 
-The installer builds `Ready Room.app` into `~/Applications` and starts it at login with a LaunchAgent. On first run macOS asks for calendar access, and, if Spotify is open, whether Ready Room may control it. If the Claude panel is on, it also asks whether Ready Room may read Claude Code's Keychain item; choose **Always Allow**.
-
+The installer builds `Ready Room.app` into `~/Applications` and starts it at login with a LaunchAgent. On first run macOS asks for calendar access, and, if Spotify is open, whether Ready Room may control it.
 To update: `git fetch --tags && git checkout <new tag> && ./install.sh`. To remove: `./uninstall.sh` (add `--purge` to delete your config too).
 
 ## Menu bar
@@ -55,7 +54,7 @@ Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds 
 - **Calendar.app** through EventKit, on your Mac only.
 - **Your weewx-lcars station**, if `wxBase` is set.
 - **api.open-meteo.com** for the forecast, and **api.weather.gov** for US alerts.
-- **api.anthropic.com**, only when `claude.enabled` is true. It reads the token Claude Code keeps in your login Keychain and asks the same usage endpoint Claude Code's `/usage` uses. That endpoint isn't a documented public API and may change. It needs Claude Code logged in with a Claude subscription, not an API key. Its rate limit is shared with every Claude Code session on your account, so with several sessions open it can answer 429 for a while; Ready Room backs off and keeps showing the last good numbers.
+- **api.anthropic.com**, only when `claude.enabled` is true. It reads the token Claude Code keeps in your login Keychain, through macOS's `security` tool the way Claude Code itself does (so there's no Keychain prompt), and asks the same usage endpoint Claude Code's `/usage` uses. That endpoint isn't a documented public API and may change. It needs Claude Code logged in with a Claude subscription, not an API key. Its rate limit is shared with every Claude Code session on your account, so with several sessions open it can answer 429 for a while; Ready Room backs off and keeps showing the last good numbers.
 
 - **Antigravity's own language server on 127.0.0.1**, if Antigravity is running. Ready Room reads its port and local token from `~/.gemini/antigravity/daemon/` (or, on older builds, finds it with `ps` and `lsof`) and asks it for quota, the same way Antigravity's UI does. It's an internal interface and may change with Antigravity updates.
 
@@ -65,7 +64,7 @@ Nothing else, and nothing is sent anywhere except those requests.
 
 ## Notes
 
-- **Signing.** On first install, `install.sh` offers to create a self-signed code-signing certificate, "Ready Room Local Signing", in your login keychain. It never leaves your Mac and needs no Apple account. Signing with it gives the app a stable identity, so macOS keeps its calendar and Keychain approvals when you reinstall. macOS asks for your password once to trust it, and may ask once whether `codesign` can use its key (choose Always Allow). Decline, and the app is signed ad hoc, which means re-approving after each reinstall. `./uninstall.sh --purge` removes the certificate.
+- **Signing.** On first install, `install.sh` offers to create a self-signed code-signing certificate, "Ready Room Local Signing", in your login keychain. It never leaves your Mac and needs no Apple account. Signing with it gives the app a stable identity, so macOS keeps its calendar and Spotify approvals when you reinstall. macOS asks for your password once to trust it, and may ask once whether `codesign` can use its key (choose Always Allow). Decline, and the app is signed ad hoc, which means re-approving after each reinstall. `./uninstall.sh --purge` removes the certificate.
 - LCARS is a design language from Star Trek. This is an unofficial fan project, not affiliated with or endorsed by Paramount or CBS.
 
 ## License

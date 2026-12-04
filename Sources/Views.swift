@@ -250,14 +250,15 @@ struct RootView: View {
             let stardateBar = "STARDATE \(stardate(model.now))"
             LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAgenda"), code: "AGENDA",
                      sub: "04", subHex: t.hexValue("subAgenda"), bottom: !audio,
-                     barHex: t.hexValue("railAgenda"), barText: stardateBar, barRight: "SUBSPACE LINK") {
+                     barHex: t.hexValue("railAgenda"), barText: stardateBar, barRight: "READY ROOM") {
                 AgendaPanel(model: model)
             }
             .frame(maxHeight: .infinity)
 
             if audio {
+                // No barHex: the elbow and stardate bar take the rail's color, as the agenda's do.
                 LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAtmos"), code: "AUDIO", bottom: true,
-                         barHex: t.hexValue("railAgenda"), barText: stardateBar, barRight: "SUBSPACE LINK") {
+                         barText: stardateBar, barRight: "READY ROOM") {
                     SpotifyPanel(model: model)
                 }
                 .fixedSize(horizontal: false, vertical: true)

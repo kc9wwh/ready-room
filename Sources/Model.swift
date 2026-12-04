@@ -171,10 +171,10 @@ final class Model: ObservableObject {
         if cfg.claudeEnabled, !claudePaused, !claudeInFlight, now >= claudeNextAttempt {
             claudeInFlight = true
             let interval = cfg.claudeRefreshMinutes * 60
-            // The menu shows this expiry too; it reuses this read rather than asking the Keychain again.
-            let cred = ClaudeUsageClient.credential()
-            if case .success(let c) = cred { claudeTokenExpiry = c.expiresAt }
             Task {
+                // The menu shows this expiry too; it reuses this read rather than asking the Keychain again.
+                let cred = await ClaudeUsageClient.credential()
+                if case .success(let c) = cred { claudeTokenExpiry = c.expiresAt }
                 let result = await ClaudeUsageClient.fetch(cred)
                 claudeInFlight = false
                 switch result {
