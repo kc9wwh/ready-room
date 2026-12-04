@@ -1,0 +1,147 @@
+import Foundation
+
+/// Settings from ~/.config/ready-room/config.json. Every key is optional; missing ones fall back to defaults.
+struct AppConfig {
+    static let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/ready-room", isDirectory: true)
+    static let url = directory.appendingPathComponent("config.json")
+
+    var theme = "titan"
+    var colors: [String: String] = [:]
+
+    var wxBase = ""
+    var lat: Double?
+    var lon: Double?
+    var tempUnit = "fahrenheit"
+    var windUnit = "mph"
+    var precipUnit = "inch"
+
+    var top: Double = 6
+    var left: Double = 14
+    var bottom: Double = 14
+    var width: Double = 360
+    var railWidth: Double = 64
+    var scale: Double = 1
+    var backdropOpacity: Double = 0
+    var backdropBlur: Double = 0
+    var screen = 0
+
+    var hour24 = true
+    var atmosEnabled = true
+    var atmosHours = 6
+    var registry = "NX-76884"
+
+    var agendaDays = 7
+    var includeAllDay = true
+    var hideDeclined = true
+    var excludeCalendars: [String] = []
+    var excludeTitles: [String] = []
+
+    var claudeEnabled = true
+    var claudeRefreshMinutes: Double = 10
+    var antigravityEnabled = true
+
+    /// Pace coloring: how far ahead of an even burn rate a meter may run before it turns yellow, then red.
+    var paceEnabled = true
+    var paceWarnWithin: Double = 5
+    var paceAlertOver: Double = 10
+
+    var loadError: String?
+
+    static func load() -> AppConfig {
+        var c = AppConfig()
+        guard let data = try? Data(contentsOf: url) else { return c }
+        guard let root = parseJSON(data) as? [String: Any] else {
+            c.loadError = "CONFIG.JSON IS NOT VALID JSON"
+            return c
+        }
+        c.theme = str(root["theme"]) ?? c.theme
+        c.colors = (root["colors"] as? [String: String]) ?? [:]
+        c.wxBase = (str(root["wxBase"]) ?? "").trimmingCharacters(in: .whitespaces)
+        while c.wxBase.hasSuffix("/") { c.wxBase.removeLast() }
+        c.lat = num(root["lat"])
+        c.lon = num(root["lon"])
+        let units = dict(root["units"])
+        c.tempUnit = str(units["temp"]) ?? c.tempUnit
+        c.windUnit = str(units["wind"]) ?? c.windUnit
+        c.precipUnit = str(units["precip"]) ?? c.precipUnit
+
+        let l = dict(root["layout"])
+        c.top = num(l["top"]) ?? c.top
+        c.left = num(l["left"]) ?? c.left
+        c.bottom = num(l["bottom"]) ?? c.bottom
+        c.width = num(l["width"]) ?? c.width
+        c.railWidth = num(l["railWidth"]) ?? c.railWidth
+        c.scale = max(0.5, min(3, num(l["scale"]) ?? c.scale))
+        c.backdropOpacity = max(0, min(1, num(l["backdropOpacity"]) ?? c.backdropOpacity))
+        c.backdropBlur = max(0, num(l["backdropBlur"]) ?? c.backdropBlur)
+        c.screen = Int(num(l["screen"]) ?? 0)
+
+        c.hour24 = (root["hour24"] as? Bool) ?? c.hour24
+        let atmos = dict(root["atmos"])
+        c.atmosEnabled = (atmos["enabled"] as? Bool) ?? c.atmosEnabled
+        c.atmosHours = max(0, min(12, Int(num(atmos["hours"]) ?? Double(c.atmosHours))))
+        c.registry = str(root["registry"]) ?? c.registry
+
+        let a = dict(root["agenda"])
+        c.agendaDays = max(1, min(31, Int(num(a["days"]) ?? Double(c.agendaDays))))
+        c.includeAllDay = (a["includeAllDay"] as? Bool) ?? c.includeAllDay
+        c.hideDeclined = (a["hideDeclined"] as? Bool) ?? c.hideDeclined
+        c.excludeCalendars = arr(a["excludeCalendars"]).compactMap { str($0) }
+        c.excludeTitles = arr(a["excludeTitles"]).compactMap { str($0) }
+
+        let claude = dict(root["claude"])
+        c.claudeEnabled = (claude["enabled"] as? Bool) ?? c.claudeEnabled
+        c.claudeRefreshMinutes = max(5, num(claude["refreshMinutes"]) ?? c.claudeRefreshMinutes)
+        c.antigravityEnabled = (dict(root["antigravity"])["enabled"] as? Bool) ?? c.antigravityEnabled
+        let pace = dict(root["pace"])
+        c.paceEnabled = (pace["enabled"] as? Bool) ?? c.paceEnabled
+        c.paceWarnWithin = num(pace["warnWithin"]) ?? c.paceWarnWithin
+        c.paceAlertOver = num(pace["alertOver"]) ?? c.paceAlertOver
+        return c
+    }
+
+    static func modificationDate() -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+    }
+
+    /// Changes `"theme"` in the file in place, keeping the rest of the user's formatting.
+    static func setTheme(_ name: String) {
+        guard var text = try? String(contentsOf: url, encoding: .utf8) else { return }
+        let pattern = "\"theme\"\\s*:\\s*\"[^\"]*\""
+        if firstMatch(pattern, in: text) != nil {
+            text = rx(pattern)?.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length),
+                                                         withTemplate: "\"theme\": \"\(name)\"") ?? text
+        } else if let brace = text.firstIndex(of: "{") {
+            text.insert(contentsOf: "\n  \"theme\": \"\(name)\",", at: text.index(after: brace))
+        }
+        try? text.write(to: url, atomically: true, encoding: .utf8)
+    }
+}
+
+/// Title rules from `agenda.excludeTitles`: plain text matches anywhere in the title (case-insensitive);
+/// an entry written as /pattern/ is a regular expression.
+struct TitleFilter {
+    private let needles: [String]
+    private let patterns: [NSRegularExpression]
+
+    init(_ entries: [String]) {
+        var n: [String] = [], p: [NSRegularExpression] = []
+        for raw in entries {
+            let e = raw.trimmingCharacters(in: .whitespaces)
+            if e.count > 2, e.hasPrefix("/"), e.hasSuffix("/") {
+                if let r = try? NSRegularExpression(pattern: String(e.dropFirst().dropLast()), options: [.caseInsensitive]) { p.append(r) }
+            } else if !e.isEmpty {
+                n.append(e.lowercased())
+            }
+        }
+        needles = n
+        patterns = p
+    }
+
+    func hides(_ title: String) -> Bool {
+        let lower = title.lowercased()
+        if needles.contains(where: { lower.contains($0) }) { return true }
+        let range = NSRange(location: 0, length: (title as NSString).length)
+        return patterns.contains { $0.firstMatch(in: title, range: range) != nil }
+    }
+}

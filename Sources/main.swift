@@ -1,0 +1,248 @@
+import AppKit
+import CoreText
+import SwiftUI
+
+/// Ready Room: a transparent LCARS panel pinned to the desktop, with a menu bar item for settings.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private var window: NSWindow?
+    private var statusItem: NSStatusItem?
+    private let model = Model()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        registerFonts()
+        ensureConfig()
+        model.onLayoutChange = { [weak self] in self?.placeWindow() }
+        makeWindow()
+        makeStatusItem()
+        model.start()
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.placeWindow() }
+        }
+    }
+
+    // MARK: Setup
+
+    private func registerFonts() {
+        for url in Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts") ?? [] {
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+    }
+
+    /// First launch: write the example config to ~/.config/ready-room/config.json.
+    private func ensureConfig() {
+        let fm = FileManager.default
+        guard !fm.fileExists(atPath: AppConfig.url.path) else { return }
+        try? fm.createDirectory(at: AppConfig.directory, withIntermediateDirectories: true)
+        if let example = Bundle.main.url(forResource: "config.example", withExtension: "json") {
+            try? fm.copyItem(at: example, to: AppConfig.url)
+        }
+        model.cfg = AppConfig.load()
+    }
+
+    private func makeWindow() {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 800), styleMask: [.borderless], backing: .buffered, defer: false)
+        w.isOpaque = false
+        w.backgroundColor = .clear
+        w.hasShadow = false
+        w.ignoresMouseEvents = true
+        w.isReleasedWhenClosed = false
+        // Just above the wallpaper, below desktop icons and every normal window.
+        w.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
+        w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        w.contentView = NSHostingView(rootView: ScaledRoot(model: model))
+        window = w
+        placeWindow()
+        w.orderFrontRegardless()
+    }
+
+    /// Full height between the menu bar and the bottom of the screen, offset by the config's margins.
+    private func placeWindow() {
+        guard let window else { return }
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return }
+        let c = model.cfg
+        let screen = screens[min(max(c.screen, 0), screens.count - 1)]
+        let full = screen.frame
+        let usableTop = screen.visibleFrame.maxY
+        let height = max(200, usableTop - c.top - (full.minY + c.bottom))
+        let frame = NSRect(x: full.minX + c.left, y: full.minY + c.bottom, width: c.width * c.scale, height: height)
+        window.setFrame(frame, display: true)
+    }
+
+    private func makeStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = item.button {
+            if let image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: "Ready Room") {
+                image.isTemplate = true
+                button.image = image
+            } else {
+                button.title = "LCARS"
+            }
+        }
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+        statusItem = item
+    }
+
+    // MARK: Menu
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        model.tick()
+        let now = Date()
+
+        if let cur = model.currentEvent {
+            menu.addItem(disabled("Now: \(cur.title) · \(duration(cur.end.timeIntervalSince(now)).lowercased()) left"))
+        } else if let next = model.nextEvent {
+            menu.addItem(disabled("Next: \(next.title) · in \(duration(next.start.timeIntervalSince(now)).lowercased())"))
+        }
+        let joinTarget = model.joinable ?? model.timedEvents.first { $0.end > now && $0.link != nil }
+        if let e = joinTarget, let url = e.link {
+            let join = NSMenuItem(title: "Join \(e.title)", action: #selector(openLink(_:)), keyEquivalent: "")
+            join.target = self
+            join.representedObject = url
+            menu.addItem(join)
+        }
+        menu.addItem(.separator())
+
+        let calItem = NSMenuItem(title: "Calendars", action: nil, keyEquivalent: "")
+        calItem.submenu = calendarMenu()
+        menu.addItem(calItem)
+
+        let themeItem = NSMenuItem(title: "Theme", action: nil, keyEquivalent: "")
+        let themes = NSMenu()
+        for name in Theme.names {
+            let t = NSMenuItem(title: name.capitalized, action: #selector(chooseTheme(_:)), keyEquivalent: "")
+            t.target = self
+            t.representedObject = name
+            t.state = model.theme.name == name ? .on : .off
+            themes.addItem(t)
+        }
+        themeItem.submenu = themes
+        menu.addItem(themeItem)
+
+        if model.cfg.claudeEnabled, case .success(let cred) = ClaudeUsageClient.credential(), let exp = cred.expiresAt {
+            menu.addItem(disabled(exp > now
+                ? "Claude Code token valid until \(dow(exp)) \(clockText(exp, true))"
+                : "Claude Code token expired \(clockText(exp, true)) · use Claude Code to renew"))
+        }
+        if model.cfg.claudeEnabled, case .rateLimited? = model.usageError {
+            menu.addItem(disabled("Claude usage: endpoint busy, retrying at \(clockText(model.claudeNextAttempt, true))"))
+        }
+        menu.addItem(.separator())
+        menu.addItem(action("Open Config…", #selector(openConfig)))
+        menu.addItem(action("Reload", #selector(reload)))
+        if let err = model.cfg.loadError { menu.addItem(disabled("⚠︎ \(err.capitalized)")) }
+        menu.addItem(.separator())
+        menu.addItem(action("Quit Ready Room", #selector(quit)))
+    }
+
+    private func calendarMenu() -> NSMenu {
+        let m = NSMenu()
+        guard model.calendar.hasAccess else {
+            m.addItem(action("Allow Calendar Access…", #selector(requestCalendarAccess)))
+            return m
+        }
+        let hidden = model.calendar.hidden
+        var lastSource = ""
+        for cal in model.calendar.calendars() {
+            if cal.source != lastSource {
+                if !lastSource.isEmpty { m.addItem(.separator()) }
+                m.addItem(disabled(cal.source))
+                lastSource = cal.source
+            }
+            let item = NSMenuItem(title: cal.title, action: #selector(toggleCalendar(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = cal.id
+            item.state = hidden.contains(cal.id) ? .off : .on
+            item.image = dot(cal.color)
+            item.indentationLevel = 1
+            m.addItem(item)
+        }
+        m.addItem(.separator())
+        m.addItem(action("Show All Calendars", #selector(showAllCalendars)))
+        return m
+    }
+
+    private func disabled(_ title: String) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        return item
+    }
+
+    private func action(_ title: String, _ selector: Selector) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
+        item.target = self
+        return item
+    }
+
+    private func dot(_ color: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 10, height: 10), flipped: false) { rect in
+            color.setFill()
+            NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
+            return true
+        }
+    }
+
+    // MARK: Actions
+
+    @objc private func openLink(_ sender: NSMenuItem) {
+        if let url = sender.representedObject as? URL { NSWorkspace.shared.open(url) }
+    }
+
+    @objc private func toggleCalendar(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        model.calendar.toggle(id)
+        model.reloadEvents()
+    }
+
+    @objc private func showAllCalendars() {
+        model.calendar.hidden = []
+        model.reloadEvents()
+    }
+
+    @objc private func requestCalendarAccess() {
+        if model.calendar.status == .notDetermined {
+            Task {
+                _ = await model.calendar.requestAccess()
+                model.reloadEvents()
+            }
+        } else if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func chooseTheme(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String else { return }
+        AppConfig.setTheme(name)
+        model.tick()
+    }
+
+    @objc private func openConfig() {
+        let url = AppConfig.url
+        if let textEdit = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.TextEdit") {
+            NSWorkspace.shared.open([url], withApplicationAt: textEdit, configuration: NSWorkspace.OpenConfiguration())
+        } else {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func reload() {
+        model.refreshAll()
+        placeWindow()
+    }
+
+    @objc private func quit() {
+        NSApp.terminate(nil)
+    }
+}
+
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    let delegate = AppDelegate()
+    app.delegate = delegate
+    app.setActivationPolicy(.accessory)
+    app.run()
+}

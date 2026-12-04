@@ -1,0 +1,91 @@
+import Foundation
+import Security
+
+struct UsageWindow: Codable { let utilization: Double; let resetsAt: Date? }
+struct ClaudeUsage: Codable { let session: UsageWindow?; let weekly: UsageWindow?; let fetchedAt: Date }
+
+enum ClaudeLinkError: Error {
+    case noToken                         // Claude Code isn't logged in with a Claude plan
+    case denied                          // the person declined the Keychain prompt
+    case expired                         // Claude Code's token lapsed; Claude Code renews it when next used
+    case rateLimited(retryAfter: TimeInterval?)
+    case http(Int)
+    case offline
+}
+
+/// Plan usage: the same numbers as /usage in Claude Code. Needs Claude Code logged in with a Claude subscription.
+/// This endpoint isn't a documented public API. Its rate limit is shared per account with every running
+/// Claude Code session, which polls it for its own status line, so this client polls gently and backs off on 429.
+enum ClaudeUsageClient {
+    struct Credential { let token: String; let expiresAt: Date? }
+
+    /// The token Claude Code stores in the login Keychain (or ~/.claude/.credentials.json).
+    /// macOS asks once whether Ready Room may read it; that grant belongs to this app alone.
+    static func credential() -> Result<Credential, ClaudeLinkError> {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "Claude Code-credentials",
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        var data: Data?
+        switch status {
+        case errSecSuccess: data = item as? Data
+        case errSecUserCanceled, errSecAuthFailed, errSecInteractionNotAllowed: return .failure(.denied)
+        default:
+            let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/.credentials.json")
+            data = try? Data(contentsOf: file)
+        }
+        let oauth = dict(dict(parseJSON(data))["claudeAiOauth"])
+        guard let tok = str(oauth["accessToken"]), !tok.isEmpty else { return .failure(.noToken) }
+        // expiresAt is epoch milliseconds.
+        let expires = num(oauth["expiresAt"]).map { Date(timeIntervalSince1970: $0 > 1e12 ? $0 / 1000 : $0) }
+        return .success(Credential(token: tok, expiresAt: expires))
+    }
+
+    static func fetch() async -> Result<ClaudeUsage, ClaudeLinkError> {
+        let cred: Credential
+        switch credential() {
+        case .success(let c): cred = c
+        case .failure(let e): return .failure(e)
+        }
+        // An expired token gets a 429 (not a 401) from this endpoint, so don't spend a request on it.
+        if let exp = cred.expiresAt, exp < Date() { return .failure(.expired) }
+
+        guard let url = URL(string: "https://api.anthropic.com/api/oauth/usage") else { return .failure(.offline) }
+        var req = URLRequest(url: url)
+        req.setValue("Bearer \(cred.token)", forHTTPHeaderField: "Authorization")
+        req.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
+        req.setValue("ready-room/1.0", forHTTPHeaderField: "User-Agent")
+        req.timeoutInterval = 12
+        guard let result = try? await URLSession.shared.data(for: req), let http = result.1 as? HTTPURLResponse else {
+            return .failure(.offline)
+        }
+        if http.statusCode == 429 {
+            let retry = (http.value(forHTTPHeaderField: "Retry-After")).flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+            return .failure(.rateLimited(retryAfter: retry))
+        }
+        guard http.statusCode == 200, let root = parseJSON(result.0) as? [String: Any] else { return .failure(.http(http.statusCode)) }
+        func window(_ key: String) -> UsageWindow? {
+            let w = dict(root[key])
+            guard let u = num(w["utilization"]) else { return nil }
+            return UsageWindow(utilization: u, resetsAt: iso8601(str(w["resets_at"])))
+        }
+        return .success(ClaudeUsage(session: window("five_hour"), weekly: window("seven_day"), fetchedAt: Date()))
+    }
+
+    // MARK: Last good reading, kept across restarts
+
+    private static let cacheKey = "claudeUsageCache"
+
+    static func loadCached() -> ClaudeUsage? {
+        guard let d = UserDefaults.standard.data(forKey: cacheKey) else { return nil }
+        return try? JSONDecoder().decode(ClaudeUsage.self, from: d)
+    }
+
+    static func saveCached(_ u: ClaudeUsage) {
+        if let d = try? JSONEncoder().encode(u) { UserDefaults.standard.set(d, forKey: cacheKey) }
+    }
+}

@@ -1,0 +1,67 @@
+# Ready Room
+
+The captain's morning briefing for your Mac. An LCARS-inspired panel on your desktop shows the time, your next engagement, a compact weather strip, Claude and Antigravity usage, and a week of calendar events. It sits behind every window on a transparent background, so it floats on your wallpaper.
+
+It's a small native app with no third-party code: SwiftUI, AppKit, EventKit and the Security framework, built from source on your Mac by `install.sh`. There's no signing, no package manager and no auto-updater; you run what's in this repo.
+
+## Install
+
+Requires macOS 14 (Sonoma) or later and the Xcode command-line tools (`xcode-select --install`).
+
+```bash
+git clone --branch v1.0.0 https://github.com/kc9wwh/ready-room.git
+cd ready-room
+./install.sh
+```
+
+The installer builds `Ready Room.app` into `~/Applications` and starts it at login with a LaunchAgent. On first run macOS asks for calendar access. If the Claude panel is on, it also asks whether Ready Room may read Claude Code's Keychain item; choose **Always Allow**.
+
+To update: `git fetch --tags && git checkout <new tag> && ./install.sh`. To remove: `./uninstall.sh` (add `--purge` to delete your config too).
+
+## Menu bar
+
+The panel ignores clicks so it never gets in your way. Everything interactive is in its menu bar item:
+
+- **Join** the meeting in progress, or the next one with a Zoom, Meet, Teams or Webex link
+- **Calendars**: every calendar in Calendar.app, grouped by account, with a check to show or hide each
+- **Theme**: `titan`, `enterprise`, `grayscale`, `outline`, `picard`
+- **Open Config…**, **Reload**, **Quit**
+
+## Configure
+
+Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds of saving. Every key is optional.
+
+| Key | What it does |
+|---|---|
+| `theme` | Color theme (see above). `colors` overrides single roles, e.g. `{ "accent": "#FFCC66" }`; role names are in `Sources/Theme.swift`. |
+| `wxBase` | A [weewx-lcars](https://github.com/kc9wwh/weewx-lcars) station URL for live readings. Leave empty to use Open-Meteo only. |
+| `lat`, `lon` | Location for the forecast and US weather alerts. Read from the station when `wxBase` is set. |
+| `units` | `temp`: `fahrenheit` or `celsius`; `wind`: `mph`, `kmh`, `ms`, `kn`; `precip`: `inch` or `mm`. |
+| `layout` | `top`, `left`, `bottom` margins, `width`, `railWidth`, `scale`, `screen` (index of the display), `backdropOpacity` (0–1) and `backdropBlur` for a dark glass backing. |
+| `hour24` | 24-hour clock and event times. |
+| `atmos` | `enabled`, and `hours` in the hourly strip. |
+| `registry` | The label on the top bar. |
+| `agenda` | `days` ahead, `includeAllDay`, `hideDeclined`, `excludeCalendars` (by name), and `excludeTitles`: hide events whose title contains a phrase (case-insensitive), or matches a regex written as `"/pattern/"`. |
+| `claude` | `enabled`: show 5-hour and weekly Claude plan usage. `refreshMinutes` (default 10, minimum 5): how often to ask. |
+| `antigravity` | `enabled`: show Antigravity's session and weekly quotas. The section appears once Antigravity has been seen running. |
+| `pace` | Colors usage meters by burn rate. A tick on each meter marks where an even pace would be: under it is normal, within `warnWithin` points below or up to `alertOver` points past it is yellow, further past is red. `enabled: false` falls back to fixed 70% / 90% thresholds. |
+
+## What it connects to
+
+- **Calendar.app** through EventKit, on your Mac only.
+- **Your weewx-lcars station**, if `wxBase` is set.
+- **api.open-meteo.com** for the forecast, and **api.weather.gov** for US alerts.
+- **api.anthropic.com**, only when `claude.enabled` is true. It reads the token Claude Code keeps in your login Keychain and asks the same usage endpoint Claude Code's `/usage` uses. That endpoint isn't a documented public API and may change. It needs Claude Code logged in with a Claude subscription, not an API key. Its rate limit is shared with every Claude Code session on your account, so with several sessions open it can answer 429 for a while; Ready Room backs off and keeps showing the last good numbers.
+
+- **Antigravity's own language server on 127.0.0.1**, if Antigravity is running. Ready Room reads its port and local token from `~/.gemini/antigravity/daemon/` (or, on older builds, finds it with `ps` and `lsof`) and asks it for quota, the same way Antigravity's UI does. It's an internal interface and may change with Antigravity updates.
+
+Nothing else, and nothing is sent anywhere except those requests.
+
+## Notes
+
+- **Signing.** On first install, `install.sh` offers to create a self-signed code-signing certificate, "Ready Room Local Signing", in your login keychain. It never leaves your Mac and needs no Apple account. Signing with it gives the app a stable identity, so macOS keeps its calendar and Keychain approvals when you reinstall. macOS asks for your password once to trust it, and may ask once whether `codesign` can use its key (choose Always Allow). Decline, and the app is signed ad hoc, which means re-approving after each reinstall. `./uninstall.sh --purge` removes the certificate.
+- LCARS is a design language from Star Trek. This is an unofficial fan project, not affiliated with or endorsed by Paramount or CBS.
+
+## License
+
+MIT for the code; see `LICENSE`. The bundled Antonio font is under the SIL Open Font License 1.1; see `Resources/Fonts/OFL.txt`.

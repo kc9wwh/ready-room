@@ -1,0 +1,36 @@
+{
+  "theme": "titan",
+
+  "wxBase": "",
+  "lat": null,
+  "lon": null,
+  "units": { "temp": "fahrenheit", "wind": "mph", "precip": "inch" },
+
+  "layout": {
+    "top": 6,
+    "left": 14,
+    "bottom": 14,
+    "width": 360,
+    "railWidth": 64,
+    "scale": 1,
+    "screen": 0,
+    "backdropOpacity": 0,
+    "backdropBlur": 0
+  },
+
+  "hour24": true,
+  "atmos": { "enabled": true, "hours": 6 },
+  "registry": "OPS-01",
+
+  "agenda": {
+    "days": 7,
+    "includeAllDay": true,
+    "hideDeclined": true,
+    "excludeCalendars": ["Birthdays", "Siri Suggestions"],
+    "excludeTitles": []
+  },
+
+  "claude": { "enabled": false, "refreshMinutes": 10 },
+  "antigravity": { "enabled": true },
+  "pace": { "enabled": true, "warnWithin": 5, "alertOver": 10 }
+}
