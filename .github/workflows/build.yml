@@ -39,6 +39,9 @@ jobs:
           swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name ReadyRoom \
             Sources/*.swift -o build/ReadyRoom
 
+      - name: Run task store tests
+        run: bash tests/run.sh
+
       - name: Check scripts and resources
         run: |
           bash -n install.sh
