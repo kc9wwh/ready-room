@@ -1,0 +1,397 @@
+import Foundation
+
+/// Runs away missions. One `claude -p` run per mission at a time; `id` is the mission's id.
+@MainActor protocol MissionAgent: AnyObject {
+    /// `permissions` and `progress` hear the run's questions and tool calls on the main thread, before it returns.
+    func run(id: String, prompt: String, resume: String?, folder: String,
+             permissions: @escaping @MainActor (PermissionEvent) -> Void,
+             progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn
+    func answer(id: String, _ request: PermissionRequest, allow: Bool)
+    func cancel(id: String)
+    func cancelAll()
+}
+
+enum StartOutcome: Equatable {
+    case running(String)
+    /// `ahead` is how many queued missions start before it.
+    case queued(String, ahead: Int)
+    /// Its card is FAULT already; `reason` is the card's error.
+    case failed(String, reason: String)
+}
+
+enum MessageOutcome: Equatable {
+    /// It runs now, or as soon as there's room.
+    case sent
+    /// It's running; the message goes when the current run ends.
+    case held
+    case unknown
+}
+
+/// The away missions: their cards, the queue, the runs, their questions, and `missions.json`.
+@MainActor final class MissionControl: ObservableObject {
+    static let maxRunning = 5
+
+    @Published private(set) var missions: [AwayMission]
+    /// What each running mission is doing, from its tool calls ("READING SLACK…").
+    @Published private(set) var activity: [String: String] = [:]
+    /// Each mission's open questions, oldest first.
+    @Published private(set) var questions: [String: [PermissionRequest]] = [:]
+
+    private let agent: MissionAgent
+    private let store: MissionStore
+    private let root: String
+    private let now: () -> Date
+    private let exists: (String) -> Bool
+    private var nextNumber: Int
+    /// Missions waiting for room, first in first out, with what each will be told.
+    private var queue: [(id: String, prompt: String, resume: String?)] = []
+    /// The run each mission has now. A run that ends after it was replaced or cancelled changes nothing.
+    private var runs: [String: UUID] = [:]
+    private var shuttingDown = false
+
+    init(agent: MissionAgent, store: MissionStore, root: String,
+         now: @escaping () -> Date = Date.init, exists: @escaping (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) {
+        self.agent = agent
+        self.store = store
+        self.root = root
+        self.now = now
+        self.exists = exists
+        let file = MissionStore.restarted(store.load())
+        missions = file.missions
+        nextNumber = file.nextNumber
+    }
+
+    // MARK: Reading
+
+    /// A card is blinking: a question waits, or a result or fault Josh hasn't looked at.
+    var needsAttention: Bool {
+        missions.contains(where: \.wantsJosh)
+    }
+
+    var headerLabel: String {
+        let live = missions.filter(\.status.isLive).count
+        return "\(live) RUNNING · \(missions.count - live) FINISHED"
+    }
+
+    /// One line per card for Dax's briefing. "(new)" marks a finish she hasn't been told about.
+    func briefingLines() -> [String] {
+        missions.map { m in
+            let new = m.reported ? "" : " (new)"
+            let state: String
+            switch m.status {
+            case .queued: state = "queued"
+            case .running:
+                let doing = activity[m.id].map { ", " + $0.trimmingCharacters(in: CharacterSet(charactersIn: "…")) } ?? ""
+                state = "running" + doing
+            case .waiting: state = "waiting for approval: " + (questions[m.id]?.first?.label ?? "a tool")
+            case .done: state = "finished\(new): " + (m.result?.summary ?? "")
+            case .fault: state = "failed\(new): " + (m.error ?? "")
+            case .ended: state = "cancelled"
+            case .interrupted: state = "interrupted by a restart"
+            }
+            return "\(m.id) \(m.title): \(state)"
+        }
+    }
+
+    // MARK: Josh and Dax
+
+    func start(title: String, description: String, brief: String) -> StartOutcome {
+        let id = "M\(nextNumber)"
+        nextNumber += 1
+        let folder = MissionFolder.path(root: root, title: title, on: now(), exists: exists)
+        missions.append(AwayMission(id: id, title: title, description: description, brief: brief, folder: folder,
+                                    sessionID: nil, status: .queued, started: now(), finished: nil, result: nil,
+                                    error: nil, seen: false, reported: false, held: []))
+        do {
+            try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        } catch {
+            let reason = "Couldn't make its folder: \(error.localizedDescription)"
+            finish(id, fault: reason)
+            // start_mission's answer tells Dax, so the briefing doesn't announce it again.
+            update(id) { $0.reported = true }
+            save()
+            return .failed(id, reason: reason)
+        }
+        let outcome = schedule(id, prompt: MissionPrompt.first(brief: brief, folder: folder), resume: nil)
+        save()
+        return outcome
+    }
+
+    func message(id: String, text: String) -> MessageOutcome {
+        guard let m = mission(id) else { return .unknown }
+        if m.status.isLive {
+            update(id) { $0.held.append(text) }
+            save()
+            return .held
+        }
+        rerun(m, prompt: text)
+        return .sent
+    }
+
+    /// RESUME on a card that faulted, was cancelled, or was cut off by a restart.
+    func resume(id: String) {
+        guard let m = mission(id), [.fault, .ended, .interrupted].contains(m.status) else { return }
+        rerun(m, prompt: MissionPrompt.restarted)
+    }
+
+    func cancel(id: String) -> Bool {
+        guard let m = mission(id), m.status.isLive else { return false }
+        queue.removeAll { $0.id == id }
+        let wasRunning = m.status != .queued
+        questions[id] = nil
+        activity[id] = nil
+        update(id) {
+            $0.status = .ended
+            $0.finished = now()
+        }
+        if wasRunning { agent.cancel(id: id) }
+        save()
+        startQueued()
+        return true
+    }
+
+    /// × on a finished card. Its folder stays.
+    func close(id: String) {
+        guard let m = mission(id), !m.status.isLive else { return }
+        missions.removeAll { $0.id == id }
+        questions[id] = nil
+        activity[id] = nil
+        save()
+    }
+
+    func acknowledge(id: String) {
+        guard mission(id)?.seen == false else { return }
+        update(id) { $0.seen = true }
+        save()
+    }
+
+    func approve(id: String) { answerOldest(id, allow: true) }
+    func deny(id: String) { answerOldest(id, allow: false) }
+
+    /// Dax has been told about every finish so far.
+    func markReported() {
+        guard missions.contains(where: { !$0.status.isLive && !$0.reported }) else { return }
+        missions = missions.map { m in
+            guard !m.status.isLive else { return m }
+            var copy = m
+            copy.reported = true
+            return copy
+        }
+        save()
+    }
+
+    /// Quitting: open questions get a no, every run is stopped, and the file keeps them live so the next launch
+    /// shows them interrupted.
+    func shutdown() {
+        shuttingDown = true
+        for (id, open) in questions {
+            open.forEach { agent.answer(id: id, $0, allow: false) }
+        }
+        questions = [:]
+        agent.cancelAll()
+        save()
+    }
+
+    // MARK: Runs
+
+    /// Runs now if there's room, or joins the queue.
+    private func schedule(_ id: String, prompt: String, resume: String?) -> StartOutcome {
+        if runningCount < Self.maxRunning {
+            launch(id, prompt: prompt, resume: resume)
+            return .running(id)
+        }
+        queue.append((id, prompt, resume))
+        update(id) {
+            $0.status = .queued
+            $0.finished = nil
+            $0.error = nil
+        }
+        return .queued(id, ahead: queue.count - 1)
+    }
+
+    /// A finished mission runs again: resuming its conversation with `prompt` and anything held, or from the brief
+    /// when it never got one.
+    private func rerun(_ m: AwayMission, prompt: String) {
+        let text = (m.held + [prompt]).joined(separator: "\n\n")
+        update(m.id) { $0.held = [] }
+        if let session = m.sessionID {
+            _ = schedule(m.id, prompt: text, resume: session)
+        } else {
+            _ = schedule(m.id, prompt: MissionPrompt.first(brief: m.brief, folder: m.folder), resume: nil)
+        }
+        save()
+    }
+
+    private var runningCount: Int { missions.filter { $0.status == .running || $0.status == .waiting }.count }
+
+    private func launch(_ id: String, prompt: String, resume: String?) {
+        guard let m = mission(id) else { return }
+        let token = UUID()
+        runs[id] = token
+        update(id) {
+            $0.status = .running
+            $0.finished = nil
+            $0.error = nil
+        }
+        let agent = self.agent
+        Task { [weak self] in
+            let outcome: Result<ClaudeTurn, Error>
+            do {
+                outcome = .success(try await agent.run(
+                    id: id, prompt: prompt, resume: resume, folder: m.folder,
+                    permissions: { [weak self] in self?.heard(id, token, $0) },
+                    progress: { [weak self] in self?.progressed(id, token, $0) }))
+            } catch {
+                outcome = .failure(error)
+            }
+            self?.ended(id, token, outcome, prompt: prompt, resume: resume)
+        }
+    }
+
+    private func startQueued() {
+        while runningCount < Self.maxRunning, !queue.isEmpty {
+            let next = queue.removeFirst()
+            guard mission(next.id)?.status == .queued else { continue }
+            launch(next.id, prompt: next.prompt, resume: next.resume)
+        }
+        save()
+    }
+
+    private func ended(_ id: String, _ token: UUID, _ outcome: Result<ClaudeTurn, Error>, prompt: String, resume: String?) {
+        guard runs[id] == token, !shuttingDown else { return }
+        runs[id] = nil
+        activity[id] = nil
+        questions[id] = nil
+        guard let m = mission(id), m.status == .running || m.status == .waiting else { return startQueued() }
+        if resume != nil, case .success(let turn) = outcome, turn.isStaleResume {
+            // Claude Code no longer has the conversation (old transcripts get cleaned up): start over from the
+            // brief, with whatever was being said. RESUME's "carry on" means nothing in a new conversation.
+            update(id) { $0.sessionID = nil }
+            let brief = MissionPrompt.first(brief: m.brief, folder: m.folder)
+            launch(id, prompt: prompt == MissionPrompt.restarted ? brief : brief + "\n\n" + prompt, resume: nil)
+            return save()
+        }
+        switch outcome {
+        case .success(let turn):
+            if let session = turn.sessionID ?? turn.result?.sessionID { update(id) { $0.sessionID = session } }
+            if let r = turn.result, r.isError {
+                finish(id, fault: r.errors.first ?? (r.text.isEmpty ? r.subtype : r.text))
+            } else {
+                finish(id, result: MissionResult.parse(turn.result?.text ?? turn.streamedText))
+            }
+        case .failure(ClaudeRunError.cancelled):
+            update(id) {
+                $0.status = .ended
+                $0.finished = now()
+            }
+        case .failure(let error):
+            finish(id, fault: Self.describe(error))
+        }
+        if let after = mission(id), after.status == .done, !after.held.isEmpty, let session = after.sessionID {
+            update(id) { $0.held = [] }
+            launch(id, prompt: after.held.joined(separator: "\n\n"), resume: session)
+        }
+        save()
+        startQueued()
+    }
+
+    private func finish(_ id: String, result: MissionResult) {
+        update(id) {
+            $0.status = .done
+            $0.result = result
+            $0.finished = now()
+            $0.seen = false
+            $0.reported = false
+        }
+    }
+
+    private func finish(_ id: String, fault: String) {
+        update(id) {
+            $0.status = .fault
+            $0.error = fault
+            $0.finished = now()
+            $0.seen = false
+            $0.reported = false
+        }
+    }
+
+    static func describe(_ error: Error) -> String {
+        switch error {
+        case ClaudeRunError.timedOut(let seconds): return "Stopped after \(seconds / 60) min"
+        case ClaudeRunError.notFound: return "Claude Code wasn't found. Set dax.claudePath in config.json."
+        case ClaudeRunError.noWorkdir(let path): return "Its folder is missing: \(path)"
+        case ClaudeRunError.launchFailed(let m), ClaudeRunError.failed(let m): return m
+        case ClaudeRunError.cancelled: return "Cancelled"
+        default: return error.localizedDescription
+        }
+    }
+
+    // MARK: Questions and progress
+
+    private func heard(_ id: String, _ token: UUID, _ event: PermissionEvent) {
+        switch event {
+        case .asked(let request):
+            guard runs[id] == token, let m = mission(id), m.status == .running || m.status == .waiting else {
+                return agent.answer(id: id, request, allow: false)
+            }
+            if MissionPaths.autoApproves(request, folder: m.folder) {
+                return agent.answer(id: id, request, allow: true)
+            }
+            questions[id, default: []].append(request)
+            update(id) { $0.status = .waiting }
+            save()
+        case .withdrawn(let requestID):
+            guard var open = questions[id] else { return }
+            open.removeAll { $0.requestID == requestID }
+            settle(id, open)
+        }
+    }
+
+    private func answerOldest(_ id: String, allow: Bool) {
+        guard var open = questions[id], !open.isEmpty else { return }
+        let request = open.removeFirst()
+        agent.answer(id: id, request, allow: allow)
+        settle(id, open)
+    }
+
+    /// Stores what's still open; with nothing left, a waiting mission is running again.
+    private func settle(_ id: String, _ open: [PermissionRequest]) {
+        questions[id] = open.isEmpty ? nil : open
+        if open.isEmpty, mission(id)?.status == .waiting { update(id) { $0.status = .running } }
+        save()
+    }
+
+    private func progressed(_ id: String, _ token: UUID, _ progress: TurnProgress) {
+        guard runs[id] == token else { return }
+        switch progress {
+        case .session(let session):
+            // Kept straight away, so RESUME after a quit carries on in the same conversation.
+            update(id) { $0.sessionID = session }
+            save()
+        case .tools(let calls):
+            if let line = ToolStatus.line(calls) { activity[id] = line }
+        case .text, .textDone:
+            break
+        }
+    }
+
+    // MARK: Cards
+
+    private func mission(_ id: String) -> AwayMission? { missions.first { $0.id == id } }
+
+    /// One card changed, published as one new value.
+    private func update(_ id: String, _ change: (inout AwayMission) -> Void) {
+        guard let i = missions.firstIndex(where: { $0.id == id }) else { return }
+        var copy = missions[i]
+        change(&copy)
+        missions[i] = copy
+    }
+
+    private func save() {
+        do {
+            try store.save(MissionFile(nextNumber: nextNumber, missions: missions))
+        } catch {
+            NSLog("Ready Room: couldn't save %@: %@", store.url.path, error.localizedDescription)
+        }
+    }
+}

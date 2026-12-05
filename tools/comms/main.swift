@@ -20,6 +20,24 @@ import SwiftUI
     func cancel() {}
 }
 
+/// Holds every run open, so staged missions stay running; questions and tool calls are played in by hand.
+@MainActor final class StagedMissionAgent: MissionAgent {
+    private var emits: [String: @MainActor (PermissionEvent) -> Void] = [:]
+    private var progresses: [String: @MainActor (TurnProgress) -> Void] = [:]
+    func run(id: String, prompt: String, resume: String?, folder: String,
+             permissions: @escaping @MainActor (PermissionEvent) -> Void,
+             progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn {
+        emits[id] = permissions
+        progresses[id] = progress
+        while true { try await Task.sleep(nanoseconds: 3_600_000_000_000) }
+    }
+    func answer(id: String, _ request: PermissionRequest, allow: Bool) {}
+    func cancel(id: String) {}
+    func cancelAll() {}
+    func ask(_ id: String, _ request: PermissionRequest) { emits[id]?(.asked(request)) }
+    func doing(_ id: String, _ tool: String, _ input: JSONValue? = nil) { progresses[id]?(.tools([ToolCall(name: tool, input: input)])) }
+}
+
 @MainActor final class SilentRecorder: CommsRecorder {
     var access: MicAccess { .granted }
     func requestAccess() async -> Bool { true }
@@ -35,6 +53,24 @@ import SwiftUI
 }
 
 let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("ready-room-comms-\(getpid())", isDirectory: true)
+
+/// No cards: the scenes that aren't about away missions.
+let quietMissions = MainActor.assumeIsolated { stagedMissions("quiet", []) }
+
+/// A MissionControl over a scratch file holding `cards`. Any card that was live comes back INT, as after a restart.
+@MainActor
+func stagedMissions(_ name: String, _ cards: [AwayMission], agent: MissionAgent? = nil) -> MissionControl {
+    let store = MissionStore(url: scratch.appendingPathComponent("missions-\(name).json"))
+    try? store.save(MissionFile(nextNumber: cards.count + 1, missions: cards))
+    return MissionControl(agent: agent ?? StagedMissionAgent(), store: store, root: scratch.appendingPathComponent("missions").path)
+}
+
+func card(_ id: String, _ title: String, _ description: String, _ status: AwayStatus, minutes: Double = 6, seen: Bool = false,
+          result: MissionResult? = nil, error: String? = nil) -> AwayMission {
+    AwayMission(id: id, title: title, description: description, brief: description, folder: "/tmp/\(id)", sessionID: "s-\(id)",
+                status: status, started: Date().addingTimeInterval(-minutes * 60), finished: status.isLive ? nil : Date(),
+                result: result, error: error, seen: seen, reported: false, held: [])
+}
 
 func demoTasksFile() -> TodoFile {
     func task(_ n: Int, _ title: String, _ priority: String, _ due: String?) -> [String: Any] {
@@ -107,7 +143,7 @@ let pending = earlier + [CommsExchange(id: 1, you: "Draft a reply to Sam saying 
 /// Mid-turn in phase 2: she said what she's about to do, and the tool is running.
 let preamble = earlier + [CommsExchange(id: 1, you: "Anything from Sam in Slack today?", dax: "Let me check Slack.")]
 let answered = earlier + [CommsExchange(id: 1, you: "Draft a reply to Sam saying I'll have the RFC notes by Monday.",
-                                        dax: "Drafted. It says you'll send the RFC notes Monday morning and thanks Sam for the patience. Want me to send it?")]
+                                        dax: "Drafted. It says you'll send the RFC notes **Monday morning** and thanks Sam: [Open draft](https://mail.google.com/mail/u/0/#drafts?compose=abc%20123). The thread is https://fleetdm.slack.com/archives/C01/p17. Want me to send it?")]
 
 /// The panel's top half with the COMMS row drawn over its slot, and the flyout out to the right when open.
 struct CommsScene: View {
@@ -115,6 +151,7 @@ struct CommsScene: View {
     let comms: CommsModel
     let flyout: CommsFlyoutState
     let spectrum: SpectrumMonitor
+    var missions: MissionControl = quietMissions
     var light = false
     /// The flyout's strip meters, and its DOCK ▸ cap when set (the app always shows it).
     var meters: StripMeters = .bars
@@ -141,7 +178,7 @@ struct CommsScene: View {
                 ZStack(alignment: .topLeading) {
                     Color.clear
                     if let slot {
-                        CommsRow(model: model, comms: comms, flyout: flyout)
+                        CommsRow(model: model, comms: comms, flyout: flyout, missions: missions)
                             .frame(width: slot.width, height: slot.height)
                             .offset(x: slot.minX, y: slot.minY)
                         if comms.isOpen { panel(slot) }
@@ -258,6 +295,7 @@ struct SidePanelScene: View {
     let comms: CommsModel
     let state: CommsSidePanelState
     let viz: VizDriver
+    var missions: MissionControl = quietMissions
 
     static let width: CGFloat = 1728, height: CGFloat = 1117, menuBar: CGFloat = 37
 
@@ -267,7 +305,7 @@ struct SidePanelScene: View {
         ZStack(alignment: .topLeading) {
             LinearGradient(colors: [Color(hex: "#101828"), Color(hex: "#1E3A4C")], startPoint: .topLeading, endPoint: .bottomTrailing)
             // AppKit's frame runs bottom-up; the scene runs top-down.
-            CommsSidePanelRoot(model: model, comms: comms, state: state, viz: viz)
+            CommsSidePanelRoot(model: model, comms: comms, state: state, viz: viz, missions: missions)
                 .frame(width: f.width, height: f.height)
                 .offset(x: f.minX, y: Self.height - f.maxY)
         }
@@ -293,7 +331,7 @@ let calendarDone = CommsExchange(id: 0, you: "What's next on my calendar?",
                                  dax: "Launch readiness review at four, then family dinner at six.", status: .done)
 let ciDone = CommsExchange(id: 1, you: "Did CI pass on the open pull request?", dax: "All green. Want me to ask for a review?", status: .done)
 let summaryAsk = "Summarize #help-customers since Friday."
-let summaryReply = "Forty-one threads since Friday. Most are about single sign-on setup, and three need an engineer. Want the list?"
+let summaryReply = "Forty-one threads since Friday. Most are about **single sign-on setup**, and three need an engineer: [Open the list](https://fleetdm.slack.com/archives/C01?q=sso%20setup), or https://fleetdm.slack.com/archives/C01/p1764. Want me to tag them?"
 let historyRows: [(String, String?, MissionStatus)] = [
     ("What's next on my calendar?", "Launch readiness review at four.", .done),
     ("Did CI pass on the open pull request?", "All green. Want me to ask for a review?", .done),
@@ -405,11 +443,9 @@ MainActor.assumeIsolated {
     for scene in panelScenes {
         let comms = demoComms()
         comms.config.visualizer = scene.kind
-        // Each demo line stands for a conversation of its own in MISSIONS; the last is the open one.
-        let missions = scene.exchanges.map { CommsMission(id: $0.id, title: missionTitle($0.you), started: opened, status: $0.status) }
         comms.stage(scene.state, exchanges: scene.exchanges, level: scene.level, workingSince: Date().addingTimeInterval(-12),
                     waiting: scene.waiting, exchangeCount: scene.count, channelOpened: scene.exchanges.isEmpty ? nil : opened,
-                    missions: missions, openMission: missions.last?.id, activity: scene.activity)
+                    activity: scene.activity)
         comms.standbyNote = scene.standbyNote
         comms.muted = scene.muted
         let viz = VizDriver(comms: comms, spectrum: spectrum)
@@ -422,5 +458,71 @@ MainActor.assumeIsolated {
         render(SidePanelScene(model: model, comms: comms, state: state, viz: viz), width: SidePanelScene.width,
                height: SidePanelScene.height, crop: SidePanelScene.height, scale: 2, to: "\(out)/comms-panel-\(scene.name).png")
     }
+    renderMissionScenes(model: model, spectrum: spectrum, opened: opened, out: out)
     try? FileManager.default.removeItem(at: scratch)
+}
+
+/// The MISSIONS cards: every state, five at once, and assumptions open; and the COMMS row's light.
+@MainActor
+func renderMissionScenes(model: Model, spectrum: SpectrumMonitor, opened: Date, out: String) {
+    // Three links, as a feature request mission returns them; a longer label shows its first word.
+    let fr = MissionResult(summary: "Drafted an FR for SCIM group sync from Tuesday's Acme call. The draft is saved and the issue link is ready.",
+                           links: [MissionLink(label: "Draft", target: "/tmp/M1/fr.md"),
+                                   MissionLink(label: "Issue", target: "https://github.com/fleetdm/fleet/issues/new?title=x"),
+                                   MissionLink(label: "Gong call (12-01)", target: "https://app.gong.io/call?id=1")],
+                           assumptions: ["No Gong snippet for that part of the call", "Labeled it customer-acme from Salesforce",
+                                         "Treated SCIM groups as the ask, not SCIM users"])
+    let finished = [
+        card("M1", "Acme SSO feature request", "FR from Tuesday's Acme call: SCIM group sync", .done, minutes: 14, result: fr),
+        card("M2", "Globex FileVault key rotation", "Bash script and a Fleet policy for Globex", .fault, minutes: 30,
+             error: "Stopped after 30 min"),
+        card("M3", "Initech TODO: macOS 26 support", "Research from Monday's call", .ended, minutes: 3, seen: true),
+        card("M4", "Umbrella bug report", "Login loop after the 4.62 upgrade", .running, minutes: 9),
+    ]
+    let write = PermissionRequest(requestID: "w1", toolName: "Write", toolUseID: "t-w1", detail: "~/repos/fleet-gitops/teams/globex.yml",
+                                  input: .object(["file_path": .string(NSHomeDirectory() + "/repos/fleet-gitops/teams/globex.yml")]))
+    // Finished cards, one interrupted, and one running: five at once.
+    let mixedAgent = StagedMissionAgent()
+    let mixed = stagedMissions("mixed", finished, agent: mixedAgent)
+    _ = mixed.start(title: "Hooli osquery table", description: "Extension for Hooli's EDR agent state", brief: "Build it")
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    mixedAgent.doing("M5", "mcp__claude_ai_Gong__get_transcript")
+    // Live ones: running, waiting, and a sixth queued behind five.
+    let liveAgent = StagedMissionAgent()
+    let liveControl = stagedMissions("live", [], agent: liveAgent)
+    for (title, about) in [("Acme SSO feature request", "FR from Tuesday's Acme call: SCIM group sync"),
+                           ("Globex FileVault key rotation", "Bash script and a Fleet policy for Globex"),
+                           ("Initech TODO: macOS 26 support", "Research from Monday's call"),
+                           ("Umbrella bug report", "Login loop after the 4.62 upgrade"),
+                           ("Hooli osquery table", "Extension for Hooli's EDR agent state"),
+                           ("Stark GitOps review", "Check the Stark repo before cutover")] {
+        _ = liveControl.start(title: title, description: about, brief: about)
+    }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    liveAgent.doing("M1", "mcp__claude_ai_Gong__get_transcript")
+    liveAgent.ask("M2", write)
+    liveAgent.doing("M3", "mcp__claude_ai_Slack__slack_search_public")
+    liveAgent.doing("M4", "mcp__github__search_issues")
+    let scenes: [(String, MissionControl, String?)] = [("missions", mixed, nil), ("missions-live", liveControl, nil),
+                                                      ("missions-assumptions", mixed, "M1")]
+    for (name, missions, open) in scenes {
+        let comms = demoComms()
+        comms.config.display = .panel
+        comms.stage(.standby, exchanges: [calendarDone, ciDone], channelOpened: opened)
+        let viz = VizDriver(comms: comms, spectrum: spectrum)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        viz.showStill(panelFrame(.standby))
+        let state = CommsSidePanelState()
+        state.revealed = true
+        state.onScreen = true
+        state.openAssumptions = open
+        render(SidePanelScene(model: model, comms: comms, state: state, viz: viz, missions: missions), width: SidePanelScene.width,
+               height: SidePanelScene.height, crop: SidePanelScene.height, scale: 2, to: "\(out)/comms-panel-\(name).png")
+    }
+    // The COMMS row in flyout mode with a card waiting: the blinking light after the status line.
+    let comms = demoComms()
+    comms.stage(.standby, exchanges: [], open: false)
+    let flyout = CommsFlyoutState()
+    render(CommsScene(model: model, comms: comms, flyout: flyout, spectrum: spectrum, missions: liveControl),
+           width: CommsScene.width, height: CommsScene.height, crop: 400, scale: 2, to: "\(out)/comms-mission-light.png")
 }
