@@ -10,6 +10,8 @@ let claudeProcessTests: [(String, () throws -> Void)] = [
     ("testProcessFinishesAtTheResult", testProcessFinishesAtTheResult),
     ("testProcessErrorResultWaitsForExit", testProcessErrorResultWaitsForExit),
     ("testProcessStoppedIfItWontExit", testProcessStoppedIfItWontExit),
+    ("testStopAllStopsAtOnce", testStopAllStopsAtOnce),
+    ("testStopAllKillsWhatIgnoresTerm", testStopAllKillsWhatIgnoresTerm),
     ("testProcessStreamsProgress", testProcessStreamsProgress),
 ]
 
@@ -201,6 +203,37 @@ func testProcessStoppedIfItWontExit() throws {
     }
 }
 
+/// Starts a stand-in that writes its pid and then sleeps, and returns the run and that pid.
+@MainActor private func sleeper(_ body: String) throws -> (ClaudeProcess, pid_t) {
+    let pidFile = FileManager.default.temporaryDirectory.appendingPathComponent("rr-pid-\(UUID().uuidString)").path
+    let path = try fakeClaude("echo $$ > '\(pidFile)'\n" + body)
+    let run = process(path, timeout: 60) { _ in }
+    Task.detached { _ = try? await run.result() }
+    let read = { pid_t(((try? String(contentsOfFile: pidFile, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) }
+    guard (spin(5) { read() != nil }), let pid = read() else { throw ClaudeRunError.failed("stand-in never started") }
+    return (run, pid)
+}
+
+/// Quitting: Ready Room exits right after, so the stop can't wait for each run's queue. A mission left running
+/// after a quit carried on for 40 seconds, its questions failing, and wrote into the conversation RESUME used.
+func testStopAllStopsAtOnce() throws {
+    try onMain {
+        let (run, pid) = try sleeper("exec sleep 30")
+        ClaudeProcess.stopAll([run], within: 1)
+        check(kill(pid, 0) != 0, "still running when stopAll returned")
+    }
+}
+
+func testStopAllKillsWhatIgnoresTerm() throws {
+    try onMain {
+        let (run, pid) = try sleeper("trap '' TERM\nexec sleep 30")
+        let start = Date()
+        ClaudeProcess.stopAll([run], within: 0.3)
+        check(spin(2) { kill(pid, 0) != 0 }, "survived SIGKILL")
+        check(Date().timeIntervalSince(start) < 2, "took \(Date().timeIntervalSince(start))s")
+    }
+}
+
 private final class Progressed: @unchecked Sendable {
     private let lock = NSLock()
     private var events: [TurnProgress] = []
@@ -226,7 +259,8 @@ func testProcessStreamsProgress() throws {
                                 prompt: "check", timeout: 20, permissions: { _ in }, progress: { seen.add($0) })
         guard case .success(let turn)? = finish(run) else { return check(false, "turn didn't finish") }
         let read = ToolCall(name: "Read", input: .object(["file_path": .string("/tmp/notes.md")]))
-        check(seen.all == [.text("Let me "), .text("check."), .tools([read]), .text("\n\nFound it."), .textDone], "progress \(seen.all)")
+        check(seen.all == [.session("s-fake"), .text("Let me "), .text("check."), .tools([read]), .text("\n\nFound it."), .textDone],
+              "progress \(seen.all)")
         check(turn.streamedText == "Let me check.\n\nFound it.", "streamed \(turn.streamedText.debugDescription)")
     }
 }

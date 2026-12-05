@@ -153,6 +153,8 @@ enum ClaudeEvent: Equatable, Sendable, Decodable {
 
 /// What a turn shows while it runs, before its result: her reply's text as it streams, and each tool call.
 enum TurnProgress: Equatable, Sendable {
+    /// The run's Claude Code session, from its first event, so it can be resumed even if the run never finishes.
+    case session(String)
     /// A piece of her reply. One that follows a tool call starts with a blank line, so her text blocks don't run
     /// together.
     case text(String)

@@ -156,6 +156,18 @@ final class ClaudeProcess: @unchecked Sendable {
         }
     }
 
+    /// Quitting: SIGTERM to every run now, on the caller's thread, then SIGKILL to any still running after
+    /// `limit`. `cancel()` hops to each run's queue, which an app that's exiting never gets to, so a run would
+    /// carry on after Ready Room had gone.
+    static func stopAll(_ runs: [ClaudeProcess], within limit: TimeInterval) {
+        let live = runs.filter { $0.process.processIdentifier > 0 && $0.process.isRunning }
+        live.forEach { $0.process.terminate() }
+        let end = Date().addingTimeInterval(limit)
+        while live.contains(where: { $0.process.isRunning }), Date() < end { usleep(20_000) }
+        for run in live where run.process.isRunning { kill(run.process.processIdentifier, SIGKILL) }
+        live.forEach { $0.cancel() }
+    }
+
     /// SIGTERM, then SIGKILL if it hasn't gone in two seconds.
     private func stop() {
         guard process.isRunning else { return complete() }
@@ -205,6 +217,7 @@ final class ClaudeProcess: @unchecked Sendable {
         switch ClaudeEvent.decode(line) {
         case .started(let id)?:
             sessionID = id
+            progress(.session(id))
         case .textDelta(let t)?:
             guard final == nil, !t.isEmpty else { return }
             let piece = breakBeforeText && !text.isEmpty ? "\n\n" + t : t

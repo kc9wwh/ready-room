@@ -50,6 +50,9 @@ struct CommsRow: View {
     @ObservedObject var model: Model
     @ObservedObject var comms: CommsModel
     @ObservedObject var flyout: CommsFlyoutState
+    @ObservedObject var missions: MissionControl
+
+    static let lightPeriod = 0.6
 
     var body: some View {
         let t = model.theme
@@ -73,6 +76,7 @@ struct CommsRow: View {
             .buttonStyle(PressDim())
             .help(panelMode ? "Show/Hide \(comms.config.name.capitalized)'s panel"
                             : comms.isOpen ? "Hide the conversation" : "Show the conversation")
+            if showsLight { missionLight(t) }
         }
         .frame(height: CommsMetrics.height)
         .modifier(Halo())
@@ -81,6 +85,25 @@ struct CommsRow: View {
             if !panelMode { connector(t, out: barOut) }
         }
         .background(clickCatcher)
+    }
+
+    /// A card wants Josh and he can't see it: the side panel is put away, or Dax lives in the flyout.
+    private var showsLight: Bool {
+        missions.needsAttention && (!comms.isPanelMode || !comms.isOpen)
+    }
+
+    private func missionLight(_ t: Theme) -> some View {
+        Button { comms.onOpenMissions?() } label: {
+            TimelineView(.periodic(from: .now, by: Self.lightPeriod)) { ctx in
+                Circle().fill(t("warn"))
+                    .frame(width: 10, height: 10)
+                    .opacity(Int(ctx.date.timeIntervalSinceReferenceDate / Self.lightPeriod) % 2 == 0 ? 1 : 0.35)
+            }
+            .frame(width: 18, height: CommsMetrics.height)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressDim())
+        .help("An away mission needs you. Show the cards")
     }
 
     private func talkButton(_ t: Theme) -> some View {
@@ -160,12 +183,13 @@ struct ScaledCommsRow: View {
     @ObservedObject var model: Model
     let comms: CommsModel
     let flyout: CommsFlyoutState
+    let missions: MissionControl
 
     var body: some View {
         let s = CGFloat(model.cfg.scale)
         let w = model.commsSlotFrame?.width ?? 0
         let pad = TodoMetrics.shadowRoom
-        CommsRow(model: model, comms: comms, flyout: flyout)
+        CommsRow(model: model, comms: comms, flyout: flyout, missions: missions)
             .frame(width: w, height: CommsMetrics.height)
             .padding(.leading, pad).padding(.vertical, pad)
             .scaleEffect(s, anchor: .topLeading)
@@ -183,10 +207,10 @@ final class CommsSlotWindow {
     /// Called after the row moves, so the flyout and the side panel can follow. CommsController owns it.
     var onMove: (() -> Void)?
 
-    init(model: Model, comms: CommsModel, flyout: CommsFlyoutState) {
+    init(model: Model, comms: CommsModel, flyout: CommsFlyoutState, missions: MissionControl) {
         self.model = model
         panel = makeDesktopOverlayPanel(size: CGSize(width: 300, height: CommsMetrics.height),
-                                        content: ScaledCommsRow(model: model, comms: comms, flyout: flyout))
+                                        content: ScaledCommsRow(model: model, comms: comms, flyout: flyout, missions: missions))
         // @Published fires before the value is stored, so use the value handed over, on the next turn.
         watch = model.$commsSlotFrame.removeDuplicates().sink { [weak self] frame in
             DispatchQueue.main.async { self?.place(frame) }

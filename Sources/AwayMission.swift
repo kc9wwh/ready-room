@@ -1,0 +1,196 @@
+import Foundation
+
+// Away missions: long requests Dax sends off to run on their own, each a background `claude -p` run with a card in
+// the side panel's MISSIONS section. Spec: docs/superpowers/specs/2026-12-05-away-missions-design.md.
+
+/// Where a mission stands. Queued, running and waiting are live; the rest have finished, one way or another.
+enum AwayStatus: String, Codable, CaseIterable {
+    case queued, running, waiting, done, fault, ended, interrupted
+
+    /// The card's chip.
+    var code: String {
+        switch self {
+        case .queued: return "QUEUED"
+        case .running: return "ACT"
+        case .waiting: return "WAIT"
+        case .done: return "DONE"
+        case .fault: return "FAULT"
+        case .ended: return "ENDED"
+        case .interrupted: return "INT"
+        }
+    }
+
+    var isLive: Bool {
+        switch self {
+        case .queued, .running, .waiting: return true
+        case .done, .fault, .ended, .interrupted: return false
+        }
+    }
+}
+
+/// One thing a finished mission hands back: a URL (a pre-filled create-issue link) or an absolute path.
+struct MissionLink: Codable, Equatable {
+    let label: String
+    let target: String
+}
+
+extension MissionLink {
+    /// A pill's text: the label's first word, whole, in capitals. "Pre-filled GitHub issue" is "PRE-FILLED".
+    var shortLabel: String {
+        let word = label.split(whereSeparator: \.isWhitespace)
+            .map { $0.filter { $0.isLetter || $0.isNumber || $0 == "-" } }
+            .first { !$0.isEmpty }
+        return word.map { String($0).uppercased() } ?? "LINK"
+    }
+}
+
+/// What a mission reports when it's done: a one-line summary, its links, and the calls it made on its own.
+struct MissionResult: Codable, Equatable {
+    let summary: String
+    let links: [MissionLink]
+    let assumptions: [String]
+}
+
+/// One card.
+struct AwayMission: Codable, Equatable, Identifiable {
+    /// "M1", "M2", …, never reused.
+    let id: String
+    let title: String
+    let description: String
+    /// Dax's full instructions to the away team.
+    let brief: String
+    /// Where it saves what it writes.
+    let folder: String
+    var sessionID: String?
+    var status: AwayStatus
+    let started: Date
+    var finished: Date?
+    var result: MissionResult?
+    var error: String?
+    /// Josh has clicked it since it last finished.
+    var seen: Bool
+    /// Dax has been told it finished.
+    var reported: Bool
+    /// What Dax asked to tell it while it was running, sent when the current run ends.
+    var held: [String]
+}
+
+/// `<root>/<yyyy-MM-dd>-<slug>`, with `-2`, `-3`, … when that's taken.
+extension AwayMission {
+    /// Waiting for Josh's approval, or finished or failed and not clicked yet: its chip blinks.
+    var wantsJosh: Bool { status == .waiting || ((status == .done || status == .fault) && !seen) }
+
+    /// Which cards MISSIONS keeps when they don't all fit: ones that want Josh, then live ones, then the rest.
+    var keepRank: Int { wantsJosh ? 2 : status.isLive ? 1 : 0 }
+
+    /// The card's second row: what was asked, or once it's done, what came back.
+    var secondLine: String {
+        guard status == .done, let summary = result?.summary.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty
+        else { return description }
+        return summary
+    }
+
+    /// The pill that opens a done card's assumptions.
+    static func checkLabel(_ count: Int) -> String { "\(count) TO CHECK" }
+}
+
+/// Which cards fit in MISSIONS.
+enum CardFit {
+    /// Rows to show in `height`: the highest rank first and the newest first within a rank, as many as fit.
+    /// Shown rows keep their order on screen.
+    static func shown(heights: [CGFloat], ranks: [Int], in height: CGFloat, spacing: CGFloat) -> [Bool] {
+        var shown = Array(repeating: false, count: heights.count)
+        var used: CGFloat = 0
+        let order = heights.indices.sorted { ranks[$0] != ranks[$1] ? ranks[$0] > ranks[$1] : $0 > $1 }
+        for i in order {
+            let next = used + heights[i] + (used > 0 ? spacing : 0)
+            guard next <= height + 0.5 else { continue }
+            shown[i] = true
+            used = next
+        }
+        return shown
+    }
+}
+
+enum MissionFolder {
+    static let slugLimit = 40
+
+    static func path(root: String, title: String, on date: Date, exists: (String) -> Bool) -> String {
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "en_US_POSIX")
+        day.dateFormat = "yyyy-MM-dd"
+        let base = "\(root)/\(day.string(from: date))-\(slug(title))"
+        var candidate = base
+        var n = 2
+        while exists(candidate) {
+            candidate = "\(base)-\(n)"
+            n += 1
+        }
+        return candidate
+    }
+
+    /// Lowercase ASCII letters and digits; any other run of characters becomes one dash.
+    static func slug(_ title: String) -> String {
+        var out = ""
+        var dash = false
+        for c in title.lowercased().unicodeScalars {
+            if ("a"..."z").contains(c) || ("0"..."9").contains(c) {
+                if dash && !out.isEmpty { out.append("-") }
+                out.unicodeScalars.append(c)
+                dash = false
+            } else {
+                dash = true
+            }
+        }
+        let cut = String(out.prefix(slugLimit))
+        let trimmed = cut.hasSuffix("-") ? String(cut.dropLast()) : cut
+        return trimmed.isEmpty ? "mission" : trimmed
+    }
+}
+
+extension MissionResult {
+    static let blockTag = "mission-result"
+
+    /// The last fenced block tagged `mission-result` in her final reply. Without one, or when its JSON won't
+    /// read, the summary is the reply's last line (any result block left out) and there are no links.
+    static func parse(_ reply: String) -> MissionResult {
+        let (blocks, rest) = split(reply)
+        if let json = blocks.last, let r = decode(json) { return r }
+        let last = rest.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .last { !$0.isEmpty }
+        return MissionResult(summary: last ?? "Finished.", links: [], assumptions: [])
+    }
+
+    /// The bodies of the result blocks, and the reply without them. An unclosed block runs to the end.
+    private static func split(_ reply: String) -> (blocks: [String], rest: String) {
+        var blocks: [String] = []
+        var rest: [Substring] = []
+        var current: [Substring]?
+        for line in reply.split(separator: "\n", omittingEmptySubsequences: false) {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if current == nil, t == "```" + blockTag {
+                current = []
+            } else if let body = current, t == "```" {
+                blocks.append(body.joined(separator: "\n"))
+                current = nil
+            } else if current != nil {
+                current?.append(line)
+            } else {
+                rest.append(line)
+            }
+        }
+        return (blocks, rest.joined(separator: "\n"))
+    }
+
+    private struct Wire: Decodable {
+        let summary: String
+        let links: [MissionLink]?
+        let assumptions: [String]?
+    }
+
+    private static func decode(_ json: String) -> MissionResult? {
+        guard let w = try? JSONDecoder().decode(Wire.self, from: Data(json.utf8)) else { return nil }
+        return MissionResult(summary: w.summary, links: w.links ?? [], assumptions: w.assumptions ?? [])
+    }
+}

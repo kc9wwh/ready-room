@@ -1,0 +1,137 @@
+import Foundation
+
+let awayMissionTests: [(String, () throws -> Void)] = [
+    ("testStoreRoundTrips", testStoreRoundTrips),
+    ("testCardRanks", testCardRanks),
+    ("testDoneCardShowsSummary", testDoneCardShowsSummary),
+    ("testLinkShortLabel", testLinkShortLabel),
+    ("testCheckLabel", testCheckLabel),
+    ("testCardFitKeepsCardsThatWantJosh", testCardFitKeepsCardsThatWantJosh),
+    ("testCardFitNewestWhenRanksTie", testCardFitNewestWhenRanksTie),
+    ("testStoreMissingIsEmpty", testStoreMissingIsEmpty),
+    ("testStoreCorruptMovesAside", testStoreCorruptMovesAside),
+    ("testRestartInterruptsLive", testRestartInterruptsLive),
+    ("testFolderSlug", testFolderSlug),
+    ("testFolderCollision", testFolderCollision),
+    ("testFolderEmptySlug", testFolderEmptySlug),
+    ("testStatusCodes", testStatusCodes),
+]
+
+/// A fresh, empty directory per test, so tests never touch the real ~/.config.
+func tempMissionStore() -> MissionStore {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("missions-tests-\(UUID().uuidString)", isDirectory: true)
+    return MissionStore(url: dir.appendingPathComponent("missions.json"))
+}
+
+func sampleMission(_ id: String, _ status: AwayStatus, held: [String] = []) -> AwayMission {
+    AwayMission(id: id, title: "Acme SSO feature request", description: "FR from Tuesday's Acme call",
+                brief: "Draft the FR", folder: "/r/2026-12-05-acme", sessionID: "s-\(id)", status: status,
+                started: at(2026, 12, 5, 9), finished: status.isLive ? nil : at(2026, 12, 5, 9, 20),
+                result: status == .done ? MissionResult(summary: "FR drafted",
+                                                        links: [MissionLink(label: "Create issue", target: "https://github.com/x")],
+                                                        assumptions: ["No Gong snippet"]) : nil,
+                error: status == .fault ? "boom" : nil, seen: false, reported: false, held: held)
+}
+
+func testStoreRoundTrips() throws {
+    let store = tempMissionStore()
+    let file = MissionFile(nextNumber: 3, missions: [sampleMission("M1", .done), sampleMission("M2", .running, held: ["also X"])])
+    try store.save(file)
+    check(store.load() == file, "round trip \(store.load())")
+}
+
+func testStoreMissingIsEmpty() {
+    check(tempMissionStore().load() == .empty, "missing file isn't empty")
+}
+
+func testStoreCorruptMovesAside() throws {
+    for bytes in ["{not json", ""] {
+        let store = tempMissionStore()
+        try FileManager.default.createDirectory(at: store.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(bytes.utf8).write(to: store.url)
+        check(store.load() == .empty, "corrupt '\(bytes)' didn't load empty")
+        let bad = URL(fileURLWithPath: store.url.path + ".bad")
+        check((try? Data(contentsOf: bad)) == Data(bytes.utf8), "'\(bytes)' not kept aside")
+    }
+}
+
+func testRestartInterruptsLive() {
+    let file = MissionFile(nextNumber: 7, missions: [
+        sampleMission("M1", .queued), sampleMission("M2", .running, held: ["more"]), sampleMission("M3", .waiting),
+        sampleMission("M4", .done), sampleMission("M5", .fault), sampleMission("M6", .ended),
+    ])
+    let after = MissionStore.restarted(file)
+    check(after.missions.map(\.status) == [.interrupted, .interrupted, .interrupted, .done, .fault, .ended],
+          "statuses \(after.missions.map(\.status))")
+    check(after.missions[1].held == ["more"] && after.nextNumber == 7, "held or counter lost")
+}
+
+func testFolderSlug() {
+    let path = MissionFolder.path(root: "/r", title: "Acme SSO: feature request!", on: at(2026, 12, 5), exists: { _ in false })
+    check(path == "/r/2026-12-05-acme-sso-feature-request", "slug \(path)")
+}
+
+func testFolderCollision() {
+    let first = "/r/2026-12-05-acme-sso-feature-request"
+    let one = MissionFolder.path(root: "/r", title: "Acme SSO feature request", on: at(2026, 12, 5), exists: { $0 == first })
+    check(one == first + "-2", "second \(one)")
+    let two = MissionFolder.path(root: "/r", title: "Acme SSO feature request", on: at(2026, 12, 5),
+                                 exists: { $0 == first || $0 == first + "-2" })
+    check(two == first + "-3", "third \(two)")
+}
+
+func testFolderEmptySlug() {
+    let path = MissionFolder.path(root: "/r", title: "!!!", on: at(2026, 12, 5), exists: { _ in false })
+    check(path == "/r/2026-12-05-mission", "empty slug \(path)")
+}
+
+func testStatusCodes() {
+    check(AwayStatus.allCases.map(\.code) == ["QUEUED", "ACT", "WAIT", "DONE", "FAULT", "ENDED", "INT"],
+          "codes \(AwayStatus.allCases.map(\.code))")
+}
+
+/// Once done, the card's second row says what came back instead of what was asked.
+func testDoneCardShowsSummary() {
+    check(sampleMission("M1", .done).secondLine == "FR drafted", "done \(sampleMission("M1", .done).secondLine)")
+    check(sampleMission("M1", .running).secondLine == "FR from Tuesday's Acme call", "running")
+    var blank = sampleMission("M1", .done)
+    blank.result = MissionResult(summary: "  ", links: [], assumptions: [])
+    check(blank.secondLine == "FR from Tuesday's Acme call", "blank summary \(blank.secondLine)")
+}
+
+/// "Draft markdown", "Pre-filled GitHub issue" and "Source Gong call (11-30)" were cut to "DRAFT…", "PRE-FILL…"
+/// and "SOURCE…": a pill shows the label's first word, whole.
+func testLinkShortLabel() {
+    let cases = ["Draft markdown": "DRAFT", "Pre-filled GitHub issue": "PRE-FILLED", "Source Gong call (11-30)": "SOURCE",
+                 "ISSUE": "ISSUE", "(Gong) call": "GONG", "  ": "LINK"]
+    for (label, want) in cases {
+        let got = MissionLink(label: label, target: "x").shortLabel
+        check(got == want, "\(label) → \(got), want \(want)")
+    }
+}
+
+func testCheckLabel() {
+    check(AwayMission.checkLabel(1) == "1 TO CHECK" && AwayMission.checkLabel(3) == "3 TO CHECK", "check label")
+}
+
+func testCardRanks() {
+    var seenDone = sampleMission("M1", .done)
+    seenDone.seen = true
+    check(sampleMission("M1", .waiting).keepRank == 2 && sampleMission("M1", .done).keepRank == 2
+          && sampleMission("M1", .fault).keepRank == 2, "cards that want Josh")
+    check(sampleMission("M1", .running).keepRank == 1 && sampleMission("M1", .queued).keepRank == 1, "live cards")
+    check(seenDone.keepRank == 0 && sampleMission("M1", .ended).keepRank == 0, "seen and cancelled cards")
+}
+
+/// Finished cards stay until ×, so six or more is a normal day. An old mission that then asks for approval
+/// must not be the card that falls off: the light would blink with nothing to approve.
+func testCardFitKeepsCardsThatWantJosh() {
+    let shown = CardFit.shown(heights: Array(repeating: 60, count: 7), ranks: [2, 0, 0, 0, 1, 0, 0], in: 5 * 60 + 4 * 8, spacing: 8)
+    check(shown == [true, false, false, true, true, true, true], "shown \(shown)")
+}
+
+func testCardFitNewestWhenRanksTie() {
+    let shown = CardFit.shown(heights: Array(repeating: 60, count: 7), ranks: Array(repeating: 0, count: 7), in: 5 * 60 + 4 * 8, spacing: 8)
+    check(shown == [false, false, true, true, true, true, true], "shown \(shown)")
+    check(CardFit.shown(heights: [60, 60], ranks: [0, 2], in: 50, spacing: 8) == [false, false], "nothing fits")
+}

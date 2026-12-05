@@ -13,6 +13,13 @@ final class CommsController {
     let spectrum = SpectrumMonitor()
     /// One, shared by both surfaces: the side panel's VOICE and the flyout strip's small visualizer.
     let viz: VizDriver
+    /// The away missions: their cards, runs and questions.
+    let missions: MissionControl
+    private let missionRunner: MissionRunner
+    private let missionServer: MissionServer
+    private var missionsStarted = false
+    /// The side panel is out for the mission cards alone (the light in flyout mode) until it's put away.
+    private var missionsShowing = false
     private let app: Model
     private let speech: MLXAudio
     private let runner: ClaudeRunner
@@ -48,10 +55,16 @@ final class CommsController {
         let cfg = app.cfg.dax
         speech = MLXAudio(config: cfg)
         runner = ClaudeRunner(config: cfg)
+        // The runner asks the server for each run's config; the server needs the control, which needs the runner.
+        let serverRef = WeakRef<MissionServer>()
+        missionRunner = MissionRunner(config: cfg, missionConfig: { serverRef.value?.missionConfig(for: $0) })
+        missions = MissionControl(agent: missionRunner, store: .standard, root: cfg.workdir + "/missions")
+        missionServer = MissionServer(control: missions)
+        serverRef.value = missionServer
         comms = CommsModel(config: cfg, speech: speech, agent: runner, recorder: recorder,
                            player: VoicePlayer(spectrum: spectrum))
         viz = VizDriver(comms: comms, spectrum: spectrum)
-        slot = CommsSlotWindow(model: app, comms: comms, flyout: flyout)
+        slot = CommsSlotWindow(model: app, comms: comms, flyout: flyout, missions: missions)
         hotkey.onPress = { [weak comms] in comms?.hotkeyPressed() }
         hotkey.onRelease = { [weak comms] in comms?.hotkeyReleased() }
         comms.onAudioFocus = { [weak self] on in self?.audioFocus(on) }
@@ -60,7 +73,50 @@ final class CommsController {
             AppConfig.setDax("display", "\"\(display.rawValue)\"")
             self?.app.tick()
         }
-        comms.briefing = { [weak app] in app.map { Self.briefing($0).text } }
+        comms.briefing = { [weak app, weak missions] in
+            guard let app else { return nil }
+            var briefing = Self.briefing(app)
+            if let missions {
+                briefing.missions = missions.briefingLines()
+                missions.markReported()
+            }
+            return briefing.text
+        }
+        comms.onOpenMissions = { [weak self] in self?.openMissions() }
+        comms.onHide = { [weak self] in
+            guard let self, self.missionsShowing else { return }
+            self.missionsShowing = false
+            self.syncSurfaces(open: self.comms.isOpen)
+        }
+        startMissions(cfg)
+    }
+
+    /// The row's mission light: shows the side panel, even in flyout mode, where it stays until it's put away.
+    func openMissions() {
+        if comms.isPanelMode {
+            if !comms.isOpen { comms.togglePanel() }
+        } else {
+            missionsShowing = true
+            syncSurfaces(open: comms.isOpen)
+        }
+    }
+
+    /// Her mission tools, once COMMS is on. If the server can't start, she runs without them.
+    private func startMissions(_ cfg: DaxConfig) {
+        guard cfg.enabled, !missionsStarted else { return }
+        missionsStarted = true
+        do {
+            runner.missionsConfig = try missionServer.start()
+        } catch {
+            runner.missionsConfig = nil
+            NSLog("Ready Room: away missions are off; the mission server didn't start: %@", error.localizedDescription)
+        }
+    }
+
+    /// Quitting: open mission questions get a no, runs stop, and the server closes.
+    func shutdown() {
+        missions.shutdown()
+        missionServer.stop()
     }
 
     /// The panel as it is now, for the top of her message. A section that's off, or a calendar Ready Room
@@ -87,7 +143,8 @@ final class CommsController {
         flyoutWindow.onShownChange = { [weak self] in self?.updateViz() }
         self.flyoutWindow = flyoutWindow
         let sidePanel = CommsSidePanelWindow(state: sidePanelState,
-                                             content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz))
+                                             content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
+                                                                         missions: missions))
         // Esc puts the panel away; a turn in progress carries on.
         sidePanel.onCancel = { [weak comms] in comms?.hide() }
         self.sidePanel = sidePanel
@@ -106,6 +163,8 @@ final class CommsController {
         openWatch = comms.$isOpen.removeDuplicates().sink { [weak self] open in
             DispatchQueue.main.async { self?.syncSurfaces(open: open) }
         }
+        // Every install relaunches the app: a docked panel that was out comes back.
+        comms.restorePanel()
         // The side panel's float rule follows her state as well as whether it's shown.
         stateWatch = comms.$state.removeDuplicates().sink { [weak self] state in
             DispatchQueue.main.async { self?.refloat(state: state) }
@@ -146,6 +205,9 @@ final class CommsController {
         comms.config = cfg
         speech.config = cfg
         runner.config = cfg
+        missionRunner.config = cfg
+        startMissions(cfg)
+        if cfg.display == .panel || !cfg.enabled { missionsShowing = false }
         recorder.maxSeconds = cfg.maxRecordSeconds
         // The display mode, the visualizer or COMMS itself may have changed: put her where the config says.
         flyoutWindow?.sync()
@@ -168,7 +230,7 @@ final class CommsController {
     /// over, or `comms.isOpen` when called outside one. The flyout window follows `isOpen` itself.
     private func syncSurfaces(open: Bool) {
         guard let sidePanel else { return }
-        if open, app.showComms, comms.config.display == .panel, let screen = columnScreen {
+        if open && comms.config.display == .panel || missionsShowing, app.showComms, let screen = columnScreen {
             // Never takes the keyboard, so the hotkey doesn't pull focus from the app you're typing in. Called on
             // every move, config change and isOpen publish; a repeat at the same place and scale does nothing.
             sidePanel.show(on: screen, scale: CGFloat(app.cfg.scale))
