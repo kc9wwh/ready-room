@@ -1,8 +1,8 @@
 import AVFoundation
 
-// Plays her reply: WAV chunks from mlx-audio scheduled in order on one player node. A tap on the main mixer
-// feeds the same SpectrumAnalyzer the AUDIO section uses, so the COMMS panel's bars move with her voice.
-// The engine runs only while there's something to play.
+// Plays her reply: WAV chunks from mlx-audio scheduled in order on one player node, at one rate. A tap on
+// the main mixer feeds the same SpectrumAnalyzer the AUDIO section uses, so the COMMS panel's bars move
+// with her voice. The engine runs only while there's something to play.
 
 @MainActor
 final class VoicePlayer: CommsPlayer {
@@ -20,17 +20,12 @@ final class VoicePlayer: CommsPlayer {
     }
 
     func enqueue(_ wav: Data) throws {
-        guard let pcm = WAV.decode(wav), !pcm.samples.isEmpty else { throw MLXAudioError.badReply }
-        if engine == nil || format?.sampleRate != pcm.sampleRate {
-            teardown(settle: false)
-            try startEngine(rate: pcm.sampleRate)
+        guard let pcm = WAV.decode(wav), let chunk = AudioResample.buffer(pcm.samples, rate: pcm.sampleRate) else {
+            throw MLXAudioError.badReply
         }
-        guard let node, let format, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(pcm.samples.count)),
-              let channel = buffer.floatChannelData?[0] else { throw MLXAudioError.badReply }
-        pcm.samples.withUnsafeBufferPointer { src in
-            channel.update(from: src.baseAddress!, count: src.count)
-        }
-        buffer.frameLength = AVAudioFrameCount(pcm.samples.count)
+        if engine == nil { try startEngine(rate: pcm.sampleRate) }
+        // The engine keeps the reply's first rate; a later chunk at another is converted, not restarted on.
+        guard let node, let format, let buffer = AudioResample.convert(chunk, to: format) else { throw MLXAudioError.badReply }
         pending += 1
         let gen = generation
         node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in

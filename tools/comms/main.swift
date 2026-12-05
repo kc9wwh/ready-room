@@ -12,7 +12,10 @@ import SwiftUI
 }
 
 @MainActor final class SilentAgent: CommsAgent {
-    func send(_ prompt: String, resume: String?) async throws -> ClaudeTurn { throw ClaudeRunError.cancelled }
+    func send(_ prompt: String, resume: String?, permissions: @escaping @MainActor (PermissionEvent) -> Void) async throws -> ClaudeTurn {
+        throw ClaudeRunError.cancelled
+    }
+    func answer(_ request: PermissionRequest, allow: Bool) {}
     func cancel() {}
 }
 
@@ -203,23 +206,31 @@ MainActor.assumeIsolated {
         PermissionDenial(toolName: "mcp__5fcb4fbd-7fec-4c08-a148-ee709caf9134__slack_send_message", toolUseID: "t1", detail: nil),
         PermissionDenial(toolName: "Write", toolUseID: "t2", detail: "/tmp/rfc-notes.md"),
     ]
-    let scenes: [(String, CommsState, [CommsExchange], Float, String?, Bool, Bool)] = [
-        ("standby", .standby, [], 0, nil, false, false),
-        ("mic-prompt", .standby, [], 0, "ALLOW THE MICROPHONE WHEN MACOS ASKS", true, false),
-        ("listening", .listening, earlier, 0.62, nil, true, false),
-        ("transcribing", .transcribing, earlier, 0, nil, true, false),
-        ("working", .working, pending, 0, nil, true, false),
-        ("speaking", .speaking, answered, 0, nil, true, false),
-        ("speaking-light", .speaking, answered, 0, nil, true, true),
-        ("needs-approval", .needsApproval(denials), answered, 0, nil, true, false),
+    let write = PermissionRequest(requestID: "r1", toolName: "Write", toolUseID: "t3", detail: "/tmp/rfc-notes.md",
+                                  input: .object(["file_path": .string("/tmp/rfc-notes.md"), "content": .string("Notes")]))
+    let bash = PermissionRequest(requestID: "r2", toolName: "Bash", toolUseID: "t4", detail: "gh pr list --state open --json number,title",
+                                 input: .object(["command": .string("gh pr list --state open --json number,title")]))
+    // Name, state, exchanges, mic level, notice, panel out, pale wallpaper, questions waiting.
+    let scenes: [(String, CommsState, [CommsExchange], Float, String?, Bool, Bool, Int)] = [
+        ("standby", .standby, [], 0, nil, false, false, 0),
+        ("mic-prompt", .standby, [], 0, "ALLOW THE MICROPHONE WHEN MACOS ASKS", true, false, 0),
+        ("listening", .listening, earlier, 0.62, nil, true, false, 0),
+        ("transcribing", .transcribing, earlier, 0, nil, true, false, 0),
+        ("working", .working, pending, 0, nil, true, false, 0),
+        ("speaking", .speaking, answered, 0, nil, true, false, 0),
+        ("speaking-light", .speaking, answered, 0, nil, true, true, 0),
+        ("awaiting-approval", .awaitingApproval(write), pending, 0, nil, true, false, 1),
+        ("awaiting-approval-queue", .awaitingApproval(bash), pending, 0, nil, true, false, 3),
+        ("needs-approval", .needsApproval(denials), answered, 0, nil, true, false, 0),
         ("error", .error(CommsProblem(title: "MLX-AUDIO OFFLINE", fix: "Start it with: voicemode service start mlx-audio")),
-         earlier, 0, nil, true, false),
+         earlier, 0, nil, true, false, 0),
         ("history", .standby, Array(repeating: answered, count: 3).enumerated().flatMap { n, list in
-            list.map { CommsExchange(id: n * 2 + $0.id, you: $0.you, dax: $0.dax) } }, 0, nil, true, false),
+            list.map { CommsExchange(id: n * 2 + $0.id, you: $0.you, dax: $0.dax) } }, 0, nil, true, false, 0),
     ]
-    for (name, state, exchanges, level, notice, open, light) in scenes {
+    for (name, state, exchanges, level, notice, open, light, waiting) in scenes {
         let comms = demoComms()
-        comms.stage(state, exchanges: exchanges, level: level, workingSince: Date().addingTimeInterval(-12), notice: notice, open: open)
+        comms.stage(state, exchanges: exchanges, level: level, workingSince: Date().addingTimeInterval(-12), notice: notice,
+                    open: open, waiting: waiting)
         let flyout = CommsFlyoutState()
         flyout.phase = open ? .open : .closed
         render(CommsScene(model: model, comms: comms, flyout: flyout, spectrum: spectrum, light: light),

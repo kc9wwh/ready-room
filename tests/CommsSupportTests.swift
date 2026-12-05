@@ -103,13 +103,17 @@ func testClaudeArguments() {
     let fresh = ClaudeRunner.arguments(resume: nil, spokenStyle: "Speak briefly.")
     check(fresh.first == "-p", "print mode first: \(fresh)")
     check(Array(fresh.drop { $0 != "--output-format" }.prefix(2)) == ["--output-format", "stream-json"], "stream-json: \(fresh)")
+    check(Array(fresh.drop { $0 != "--input-format" }.prefix(2)) == ["--input-format", "stream-json"], "stream-json in: \(fresh)")
+    check(Array(fresh.drop { $0 != "--permission-prompt-tool" }.prefix(2)) == ["--permission-prompt-tool", "stdio"],
+          "permission prompts come to Ready Room: \(fresh)")
     check(fresh.contains("--verbose") && fresh.contains("--include-partial-messages"), "verbose + partial: \(fresh)")
     check(Array(fresh.drop { $0 != "--append-system-prompt" }.prefix(2)) == ["--append-system-prompt", "Speak briefly."], "style: \(fresh)")
     check(!fresh.contains("--resume"), "resumed a fresh conversation")
     let resumed = ClaudeRunner.arguments(resume: "abc-123", spokenStyle: "Speak briefly.")
     check(Array(resumed.drop { $0 != "--resume" }.prefix(2)) == ["--resume", "abc-123"], "resume: \(resumed)")
     for args in [fresh, resumed] {
-        check(!args.contains { $0.contains("dangerously") || $0.contains("permission-mode") }, "permissions bypassed: \(args)")
+        check(!args.contains { $0.contains("dangerously") || $0.contains("permission-mode") || $0.contains("bypassPermissions")
+                               || $0 == "--allowedTools" || $0 == "--permission-prompts" }, "permissions loosened: \(args)")
     }
     check(ClaudeRunner.spokenStyle.contains("markdown") && ClaudeRunner.spokenStyle.contains("URL"), "spoken style rules")
 }

@@ -1,7 +1,8 @@
 import SwiftUI
 
 // The COMMS flyout's drawing: an LCARS panel whose rail takes the state's color, the conversation so far,
-// and a strip that shows the mic level, a working sweep, her voice's spectrum, or what went wrong.
+// and a strip that shows the mic level, a working sweep, her voice's spectrum, a tool waiting for your
+// APPROVE or DENY, or what went wrong.
 
 struct CommsFlyoutRoot: View {
     @ObservedObject var model: Model
@@ -147,6 +148,20 @@ struct CommsStrip: View {
             case .speaking:
                 SpectrumBars(spectrum: spectrum, theme: t)
                 label("\(comms.config.name) SPEAKING", t("info"))
+            case .awaitingApproval(let r):
+                HStack(spacing: 8) {
+                    label("\(comms.config.name) WANTS TO USE", t("warn"))
+                    if comms.approvalsWaiting > 1 { fix("+\(comms.approvalsWaiting - 1) MORE") }
+                }
+                Text(r.label).font(lfont(14)).foregroundColor(t("text")).lineLimit(2).truncationMode(.middle)
+                    .textSelection(.enabled)
+                HStack(spacing: 6) {
+                    TodoPill(theme: t, label: "APPROVE", hex: t.hexValue("warn"), on: true, width: 84) { comms.approve() }
+                    TodoPill(theme: t, label: "DENY", hex: t.hexValue("pill"), on: true, width: 64) { comms.deny() }
+                    Spacer()
+                    fix("ESC DENIES AND ENDS")
+                }
+                .padding(.top, 2)
             case .needsApproval(let denials):
                 label("NEEDS APPROVAL", t("warn"))
                 ForEach(Array(denials.prefix(3).enumerated()), id: \.offset) { _, d in

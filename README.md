@@ -88,7 +88,8 @@ COMMS is push-to-talk with a voice assistant: hold a hotkey, say something, let 
 - The panel grows out of the TALK button with the conversation so far, a level meter while you talk, a sweep and a timer while she works, and the spectrum of her voice while she speaks. Its rail changes color with the state.
 - It never takes the keyboard from the app you're in. Click it to scroll or select text. **PIN** keeps it open; otherwise it goes away `dax.autoCloseSeconds` after she finishes. Click the status line to bring it back. Esc or the close cap stops everything: the mic, Claude and her voice.
 - One conversation carries on from turn to turn (`claude --resume`). By default a new one starts each day; **New Conversation** in the menu starts one now.
-- She can only use the tools that folder's `.claude/settings.json` allows. Anything else is refused, and the panel shows what she wanted to do (**NEEDS APPROVAL**) so you can allow it there or do it in Claude Code. Ready Room never passes `--dangerously-skip-permissions`.
+- Tools that folder's `.claude/settings.json` allows just run. Anything else that Claude Code would ask about is asked on the panel instead: it shows the tool and what it wants to touch (**AWAITING APPROVAL**, rail in amber) and the turn waits, with its time limit paused, until you click **APPROVE** or **DENY**. Approving lets that one call run, in the same turn. Denying tells her no and not to try another way. Esc or the close cap denies and ends the turn. Ready Room never passes `--dangerously-skip-permissions` or a permission mode, and never writes to that settings file.
+- Asking on the panel uses the control messages Claude Code exchanges with the Claude Agent SDK over stdin and stdout (`--input-format stream-json --permission-prompt-tool stdio`). They aren't a documented CLI contract, so a future Claude Code could change them. If that happens, the tool is refused rather than run, and the panel shows what she wanted (**NEEDS APPROVAL**) so you can allow it in `.claude/settings.json` or do it in Claude Code.
 - Spotify pauses while you talk and she answers, and plays again after.
 
 The first time, macOS asks whether Ready Room may use the microphone. To change that later: System Settings › Privacy & Security › Microphone.
@@ -149,7 +150,7 @@ Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds 
 
 - **mlx-audio on 127.0.0.1:8890** (`dax.mlxAudioURL`), when COMMS is on, to turn what you said into text and her reply into speech. It runs on your Mac; VoiceMode installs and starts it.
 
-- **The `claude` CLI in `dax.workdir`**, when COMMS is on. Ready Room runs `claude -p` there with what you said, and it does whatever that folder's `CLAUDE.md` and `.claude/settings.json` allow, which can include Claude's own connectors. Claude Code talks to Anthropic as it always does. The current conversation's id is kept in `~/.config/ready-room/dax-session.json`.
+- **The `claude` CLI in `dax.workdir`**, when COMMS is on. Ready Room runs `claude -p` there and writes what you said to its stdin, along with your APPROVE or DENY for each tool it asks about. It does whatever that folder's `CLAUDE.md` and `.claude/settings.json` allow, plus what you approve, which can include Claude's own connectors. Claude Code talks to Anthropic as it always does. The current conversation's id is kept in `~/.config/ready-room/dax-session.json`.
 
 Nothing else, and nothing is sent anywhere except those requests.
 

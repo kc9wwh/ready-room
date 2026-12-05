@@ -40,7 +40,7 @@ func commsHex(_ state: CommsState, _ t: Theme) -> String {
     case .listening: return t.hexValue("accent")
     case .transcribing, .working: return t.hexValue("pillNext")
     case .speaking: return t.hexValue("info")
-    case .needsApproval: return t.hexValue("warn")
+    case .awaitingApproval, .needsApproval: return t.hexValue("warn")
     case .error: return t.hexValue("alert")
     }
 }
@@ -119,6 +119,7 @@ struct CommsRow: View {
                 line("WORKING", t("info"))
             }
         case .speaking: line("\(name) SPEAKING", t("info"))
+        case .awaitingApproval: line("AWAITING APPROVAL", t("warn"))
         case .needsApproval: line("NEEDS APPROVAL", t("warn"))
         case .error(let p): line(p.title, t("alert"))
         }

@@ -1,9 +1,10 @@
 import Foundation
 
 // Runs one COMMS turn through the `claude` CLI in `dax.workdir`, resuming the ongoing conversation.
-// Ready Room hands it the transcript on stdin and nothing else. Whatever the folder's .claude/settings.json
-// allows runs; anything else is denied and comes back in the result's `permission_denials`. Ready Room never
-// passes --dangerously-skip-permissions.
+// Ready Room hands it the transcript on stdin as a stream-json message, never as an argument. Whatever the
+// folder's .claude/settings.json allows runs; anything else that would prompt is asked of you on the COMMS
+// panel (ClaudeControl.swift), and the turn waits for your answer. Ready Room never passes
+// --dangerously-skip-permissions or a permission mode.
 
 enum ClaudeRunError: Error, Equatable {
     case notFound
@@ -23,10 +24,11 @@ struct ClaudeTurn: Equatable {
     let streamedText: String
     let stderr: String
 
-    /// `--resume` named a conversation Claude Code no longer has: it fails before doing anything.
+    /// `--resume` named a conversation Claude Code no longer has. Only that message counts: another error
+    /// before the first turn (auth, quota) must not throw the conversation away.
     var isStaleResume: Bool {
-        if let r = result { return r.isError && r.turns == 0 }
-        return stderr.contains("No conversation found")
+        let marker = "No conversation found"
+        return stderr.contains(marker) || (result?.errors.contains { $0.contains(marker) } ?? false)
     }
 }
 
@@ -38,7 +40,8 @@ final class ClaudeRunner: CommsAgent {
         You are talking with the user out loud through Ready Room's COMMS panel: they spoke their request, and \
         your reply is read aloud by a text-to-speech voice and shown as text. Answer in one to three short, \
         natural sentences unless they ask for more. Never read markdown, code, tables, file paths or a URL \
-        aloud; say what it is instead. If a tool you need is denied, say plainly what you need approved.
+        aloud; say what it is instead. Tools you need may be put to them for approval on the panel; if one is \
+        denied, don't try another way, and say plainly what you needed.
         """
 
     var config: DaxConfig
@@ -49,18 +52,30 @@ final class ClaudeRunner: CommsAgent {
         self.config = config
     }
 
-    func send(_ prompt: String, resume: String?) async throws -> ClaudeTurn {
+    func send(_ prompt: String, resume: String?, permissions: @escaping @MainActor (PermissionEvent) -> Void) async throws -> ClaudeTurn {
         let cfg = config
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: cfg.workdir, isDirectory: &isDir), isDir.boolValue else {
             throw ClaudeRunError.noWorkdir(cfg.workdir)
         }
         let path = try await claudePath(cfg)
+        // Closed while the path was being looked up: don't start a turn nobody wants.
+        guard !Task.isCancelled else { throw ClaudeRunError.cancelled }
         let run = ClaudeProcess(executable: path, arguments: Self.arguments(resume: resume, spokenStyle: Self.spokenStyle),
-                                workdir: cfg.workdir, prompt: prompt, timeout: cfg.turnTimeoutSeconds)
+                                workdir: cfg.workdir, prompt: prompt, timeout: cfg.turnTimeoutSeconds) { event in
+            DispatchQueue.main.async { MainActor.assumeIsolated { permissions(event) } }
+        }
         current = run
         defer { if current === run { current = nil } }
-        return try await run.result()
+        return try await withTaskCancellationHandler {
+            try await run.result()
+        } onCancel: {
+            run.cancel()
+        }
+    }
+
+    func answer(_ request: PermissionRequest, allow: Bool) {
+        current?.answer(request, allow: allow)
     }
 
     func cancel() {
@@ -84,9 +99,11 @@ final class ClaudeRunner: CommsAgent {
 
     // MARK: Pure parts (tested)
 
-    /// The prompt goes on stdin, so a transcript that starts with "-" can't be read as a flag.
+    /// The prompt goes on stdin, so a transcript that starts with "-" can't be read as a flag. Permission
+    /// prompts come back over stdio for the panel to answer.
     nonisolated static func arguments(resume: String?, spokenStyle: String) -> [String] {
-        var args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+        var args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                    "--include-partial-messages", "--permission-prompt-tool", "stdio",
                     "--append-system-prompt", spokenStyle]
         if let resume { args += ["--resume", resume] }
         return args
@@ -120,146 +137,5 @@ final class ClaudeRunner: CommsAgent {
         while p.isRunning && Date() < deadline { usleep(50_000) }
         if p.isRunning { p.terminate(); return nil }
         return String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-    }
-}
-
-/// One `claude -p` process: feeds it the prompt, decodes its stdout line by line, and resolves once it has
-/// exited and its output has been read to the end. All state lives on `queue`.
-final class ClaudeProcess: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "ready-room.claude")
-    private let process = Process()
-    private let executable: String
-    private let arguments: [String]
-    private let workdir: String
-    private let prompt: String
-    private let timeout: TimeInterval
-
-    private var lines = LineBuffer()
-    private var sessionID: String?
-    private var final: ClaudeResult?
-    private var text = ""
-    private var stderr = Data()
-    private var outputDone = false
-    private var exited = false
-    private var cancelled = false
-    private var timedOut = false
-    private var continuation: CheckedContinuation<ClaudeTurn, Error>?
-
-    init(executable: String, arguments: [String], workdir: String, prompt: String, timeout: TimeInterval) {
-        self.executable = executable
-        self.arguments = arguments
-        self.workdir = workdir
-        self.prompt = prompt
-        self.timeout = timeout
-    }
-
-    func result() async throws -> ClaudeTurn {
-        try await withCheckedThrowingContinuation { cont in
-            queue.async {
-                self.continuation = cont
-                if self.cancelled { return self.finish(.failure(ClaudeRunError.cancelled)) }
-                do {
-                    try self.launch()
-                } catch {
-                    self.finish(.failure(ClaudeRunError.launchFailed(error.localizedDescription)))
-                }
-            }
-        }
-    }
-
-    func cancel() {
-        queue.async {
-            self.cancelled = true
-            self.stop()
-        }
-    }
-
-    private func launch() throws {
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = arguments
-        process.currentDirectoryURL = URL(fileURLWithPath: workdir, isDirectory: true)
-        var env = ProcessInfo.processInfo.environment
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        env["PATH"] = ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"]
-            .joined(separator: ":")
-        process.environment = env
-
-        let out = Pipe(), err = Pipe(), input = Pipe()
-        process.standardOutput = out
-        process.standardError = err
-        process.standardInput = input
-        out.fileHandleForReading.readabilityHandler = { [weak self] h in
-            let data = h.availableData
-            if data.isEmpty { h.readabilityHandler = nil }
-            self?.queue.async { self?.consume(data) }
-        }
-        err.fileHandleForReading.readabilityHandler = { [weak self] h in
-            let data = h.availableData
-            if data.isEmpty { h.readabilityHandler = nil; return }
-            self?.queue.async { if (self?.stderr.count ?? 0) < 16_384 { self?.stderr.append(data) } }
-        }
-        process.terminationHandler = { [weak self] _ in
-            self?.queue.async {
-                self?.exited = true
-                self?.complete()
-            }
-        }
-        try process.run()
-        input.fileHandleForWriting.write(Data(prompt.utf8))
-        try? input.fileHandleForWriting.close()
-        queue.asyncAfter(deadline: .now() + timeout) { [weak self] in
-            guard let self, self.continuation != nil else { return }
-            self.timedOut = true
-            self.stop()
-        }
-    }
-
-    /// SIGTERM, then SIGKILL if it hasn't gone in two seconds.
-    private func stop() {
-        guard process.isRunning else { return complete() }
-        process.terminate()
-        let pid = process.processIdentifier
-        queue.asyncAfter(deadline: .now() + 2) { [weak self] in
-            if self?.process.isRunning == true { kill(pid, SIGKILL) }
-        }
-    }
-
-    private func consume(_ data: Data) {
-        if data.isEmpty {
-            lines.finish().forEach(handle)
-            outputDone = true
-            return complete()
-        }
-        lines.append(data).forEach(handle)
-    }
-
-    private func handle(_ line: Data) {
-        switch ClaudeEvent.decode(line) {
-        case .started(let id)?: sessionID = id
-        case .textDelta(let t)?: text += t
-        case .result(let r)?: final = r
-        default: break
-        }
-    }
-
-    private func complete() {
-        guard continuation != nil else { return }
-        // Not launched (cancelled first), or both exited and read to the end.
-        let launched = process.processIdentifier != 0
-        guard !launched || (exited && outputDone) else { return }
-        let err = String(decoding: stderr, as: UTF8.self)
-        if cancelled { return finish(.failure(ClaudeRunError.cancelled)) }
-        if timedOut { return finish(.failure(ClaudeRunError.timedOut(Int(timeout)))) }
-        if final == nil && sessionID == nil && text.isEmpty {
-            let first = err.components(separatedBy: .newlines).first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-            return finish(.failure(ClaudeRunError.failed(first ?? "claude exited with status \(process.terminationStatus)")))
-        }
-        finish(.success(ClaudeTurn(sessionID: sessionID ?? final?.sessionID, result: final, streamedText: text, stderr: err)))
-    }
-
-    private func finish(_ r: Result<ClaudeTurn, Error>) {
-        guard let c = continuation else { return }
-        continuation = nil
-        c.resume(with: r)
     }
 }

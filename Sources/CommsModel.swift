@@ -14,7 +14,10 @@ enum MicAccess { case granted, undetermined, denied }
 }
 
 @MainActor protocol CommsAgent: AnyObject {
-    func send(_ prompt: String, resume: String?) async throws -> ClaudeTurn
+    /// Runs one turn. `permissions` hears, on the main thread, each tool that needs a yes or no; the turn
+    /// waits until `answer` gives one.
+    func send(_ prompt: String, resume: String?, permissions: @escaping @MainActor (PermissionEvent) -> Void) async throws -> ClaudeTurn
+    func answer(_ request: PermissionRequest, allow: Bool)
     func cancel()
 }
 
@@ -62,11 +65,18 @@ enum CommsState: Equatable {
     case transcribing
     case working
     case speaking
-    /// She answered, but tools she needed were denied by the working folder's settings.
+    /// A tool she wants to use is waiting for your yes or no; the turn is paused on it.
+    case awaitingApproval(PermissionRequest)
+    /// She answered, but tools she needed were denied without asking (the fallback if live prompts fail).
     case needsApproval([PermissionDenial])
     case error(CommsProblem)
 
-    var isBusy: Bool { self == .transcribing || self == .working || self == .speaking }
+    var isBusy: Bool {
+        switch self {
+        case .transcribing, .working, .speaking, .awaitingApproval: return true
+        case .standby, .listening, .needsApproval, .error: return false
+        }
+    }
 
     var label: String {
         switch self {
@@ -75,6 +85,7 @@ enum CommsState: Equatable {
         case .transcribing: return "TRANSCRIBING"
         case .working: return "WORKING"
         case .speaking: return "SPEAKING"
+        case .awaitingApproval: return "AWAITING APPROVAL"
         case .needsApproval: return "NEEDS APPROVAL"
         case .error: return "FAULT"
         }
@@ -100,6 +111,8 @@ final class CommsModel: ObservableObject {
     @Published var standbyNote: String?
     /// The hotkey as the panel shows it ("⌃⌥D"), or nil when there's none.
     @Published var hotkeyHint: String?
+    /// How many questions are waiting, the one shown included.
+    @Published private(set) var approvalsWaiting = 0
     /// A pinned panel doesn't close by itself.
     @Published var pinned = false {
         didSet { pinned ? cancelAutoClose() : scheduleAutoClose() }
@@ -123,6 +136,11 @@ final class CommsModel: ObservableObject {
     private var closeWork: DispatchWorkItem?
     private var nextExchangeID = 0
     private var hasFocus = false
+    /// Questions from this turn, oldest (the one shown) first.
+    private var pending: [PermissionRequest] = []
+    /// Tool uses you said no to, so the result's denials don't ask you again.
+    private var deniedHere: Set<String> = []
+    private static let micPrompt = "ALLOW THE MICROPHONE WHEN MACOS ASKS"
 
     init(config: DaxConfig, speech: CommsSpeech, agent: CommsAgent, recorder: CommsRecorder, player: CommsPlayer,
          sessions: DaxSessionStore = .standard, now: @escaping () -> Date = Date.init) {
@@ -140,7 +158,8 @@ final class CommsModel: ObservableObject {
     /// The hotkey went down: the mic starts at once, so the first word isn't lost, but the panel shows only
     /// once the hold has lasted long enough to count.
     func hotkeyPressed() {
-        guard config.enabled, hold.press(at: now()) != nil else { return }
+        // Ignored while TALK is already recording or she's busy, so its release can't end someone else's turn.
+        guard config.enabled, state != .listening, !state.isBusy, hold.press(at: now()) != nil else { return }
         beginListening(revealAfter: HoldToTalk.minimumHold)
     }
 
@@ -167,6 +186,7 @@ final class CommsModel: ObservableObject {
         turnID += 1
         turnTask?.cancel()
         turnTask = nil
+        denyPending()
         agent.cancel()
         player.stop()
         if state == .listening { recorder.cancel() }
@@ -217,12 +237,16 @@ final class CommsModel: ObservableObject {
             return fail(CommsProblem(title: "NO MICROPHONE ACCESS",
                                      fix: "System Settings › Privacy & Security › Microphone › Ready Room"))
         case .undetermined:
-            notice = "ALLOW THE MICROPHONE WHEN MACOS ASKS"
+            guard notice != Self.micPrompt else { return }
+            notice = Self.micPrompt
             state = .standby
             open()
             Task { [weak self] in
                 guard let self else { return }
-                if await self.recorder.requestAccess() {
+                let granted = await self.recorder.requestAccess()
+                // Closed, or something else started, while macOS asked.
+                guard self.notice == Self.micPrompt, self.state == .standby else { return }
+                if granted {
                     self.notice = "MICROPHONE ALLOWED · TALK AGAIN"
                     self.scheduleAutoClose()
                 } else {
@@ -235,13 +259,14 @@ final class CommsModel: ObservableObject {
         case .granted:
             break
         }
+        // Listening before the mic starts, so its first level isn't dropped.
+        state = .listening
         do {
-            try recorder.start(level: { [weak self] in self?.level = $0 },
+            try recorder.start(level: { [weak self] v in if self?.state == .listening { self?.level = v } },
                                limit: { [weak self] in self?.finishListening() })
         } catch {
             return fail(Self.problem(for: error, config: config))
         }
-        state = .listening
         if delay <= 0 {
             reveal()
         } else {
@@ -304,10 +329,14 @@ final class CommsModel: ObservableObject {
             exchanges = Array((exchanges + [CommsExchange(id: exchange, you: said)]).suffix(Self.historyLimit))
             state = .working
             workingSince = now()
+            pending = []
+            deniedHere = []
 
             let turn = try await ask(said, id)
             guard isCurrent(id) else { return }
             workingSince = nil
+            pending = []
+            approvalsWaiting = 0
             if let r = turn.result, r.isError {
                 return fail(CommsProblem(title: "CLAUDE ERROR", fix: r.text.isEmpty ? r.subtype : r.text))
             }
@@ -326,7 +355,7 @@ final class CommsModel: ObservableObject {
                 await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in player.finish { done.resume() } }
                 guard isCurrent(id) else { return }
             }
-            let denials = turn.result?.denials ?? []
+            let denials = (turn.result?.denials ?? []).filter { !deniedHere.contains($0.toolUseID) }
             state = denials.isEmpty ? .standby : .needsApproval(denials)
             setFocus(false)
             if denials.isEmpty { scheduleAutoClose() }
@@ -340,11 +369,12 @@ final class CommsModel: ObservableObject {
     private func ask(_ said: String, _ id: Int) async throws -> ClaudeTurn {
         let cfg = config
         let resume = sessions.current(now: now(), daily: cfg.newSessionDaily, workdir: cfg.workdir)
-        var turn = try await agent.send(said, resume: resume)
+        let asked: @MainActor (PermissionEvent) -> Void = { [weak self] event in self?.permission(event, turn: id) }
+        var turn = try await agent.send(said, resume: resume, permissions: asked)
         if resume != nil, turn.isStaleResume {
             guard isCurrent(id) else { throw ClaudeRunError.cancelled }
             sessions.clear()
-            turn = try await agent.send(said, resume: nil)
+            turn = try await agent.send(said, resume: nil, permissions: asked)
         }
         if let session = turn.sessionID ?? turn.result?.sessionID, session != resume, turn.result?.isError != true {
             try? sessions.save(DaxSession(id: session, started: now(), workdir: cfg.workdir))
@@ -352,8 +382,61 @@ final class CommsModel: ObservableObject {
         return turn
     }
 
+    // MARK: Approvals
+
+    /// APPROVE: the tool runs and the turn carries on.
+    func approve() { answer(allow: true) }
+
+    /// DENY: she's told no, and that she shouldn't try another way.
+    func deny() { answer(allow: false) }
+
+    private func answer(allow: Bool) {
+        guard case .awaitingApproval(let r) = state else { return }
+        pending.removeAll { $0.requestID == r.requestID }
+        if !allow, let use = r.toolUseID { deniedHere.insert(use) }
+        agent.answer(r, allow: allow)
+        showNextQuestion()
+    }
+
+    private func permission(_ event: PermissionEvent, turn id: Int) {
+        switch event {
+        case .asked(let r):
+            // A question from a turn that's over gets a no.
+            guard id == turnID, state == .working || isAwaiting else { return agent.answer(r, allow: false) }
+            pending.append(r)
+        case .withdrawn(let requestID):
+            pending.removeAll { $0.requestID == requestID }
+        }
+        showNextQuestion()
+    }
+
+    private var isAwaiting: Bool {
+        if case .awaitingApproval = state { return true }
+        return false
+    }
+
+    /// The oldest question, or back to working once none are left. The panel stays out while one waits.
+    private func showNextQuestion() {
+        approvalsWaiting = pending.count
+        guard state == .working || isAwaiting else { return }
+        if let next = pending.first {
+            if state != .awaitingApproval(next) { state = .awaitingApproval(next) }
+            open()
+        } else {
+            state = .working
+        }
+    }
+
+    private func denyPending() {
+        let open = pending
+        pending = []
+        approvalsWaiting = 0
+        open.forEach { agent.answer($0, allow: false) }
+    }
+
     private func fail(_ problem: CommsProblem) {
         if problem.title == Self.offlineNote { standbyNote = Self.offlineNote }
+        denyPending()
         player.stop()
         workingSince = nil
         level = 0
@@ -396,8 +479,9 @@ final class CommsModel: ObservableObject {
 
     /// Puts the model in a given state without running a turn; for offline renders (tools/comms) only.
     func stage(_ state: CommsState, exchanges: [CommsExchange], level: Float = 0, workingSince: Date? = nil,
-               notice: String? = nil, open: Bool = true) {
+               notice: String? = nil, open: Bool = true, waiting: Int = 0) {
         self.state = state
+        approvalsWaiting = waiting
         self.exchanges = exchanges
         self.level = level
         self.workingSince = workingSince

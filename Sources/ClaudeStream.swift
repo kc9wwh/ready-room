@@ -2,7 +2,7 @@ import Foundation
 
 // Reading `claude -p --output-format stream-json --verbose --include-partial-messages`: one JSON object per
 // line. Only a few event kinds matter to COMMS; everything else, including kinds a newer Claude Code adds,
-// decodes as `.other` and is skipped.
+// decodes as `.other` and is skipped. Permission prompts arrive as control requests (ClaudeControl.swift).
 
 /// A tool call Claude Code refused because the working folder's settings don't allow it.
 struct PermissionDenial: Equatable, Sendable {
@@ -12,13 +12,7 @@ struct PermissionDenial: Equatable, Sendable {
     let detail: String?
 
     /// "WRITE · /tmp/probe.txt", "SLACK SEND MESSAGE".
-    var label: String {
-        let name = ToolLabel.name(toolName)
-        guard let detail, !detail.isEmpty else { return name }
-        let room = max(8, 64 - name.count)
-        let short = detail.count > room ? String(detail.prefix(room - 1)) + "…" : detail
-        return "\(name) · \(short)"
-    }
+    var label: String { ToolLabel.label(toolName, detail: detail) }
 }
 
 /// The `result` event that ends a turn.
@@ -30,6 +24,8 @@ struct ClaudeResult: Equatable, Sendable {
     let durationMS: Int?
     let denials: [PermissionDenial]
     let sessionID: String?
+    /// What went wrong, for an error result ("No conversation found with session ID: …").
+    var errors: [String] = []
 }
 
 enum ClaudeEvent: Equatable, Sendable, Decodable {
@@ -40,6 +36,12 @@ enum ClaudeEvent: Equatable, Sendable, Decodable {
     /// An assistant message calling tools, by tool name.
     case toolUse([String])
     case result(ClaudeResult)
+    /// A tool needs a yes or no (`control_request` / `can_use_tool`).
+    case permissionRequest(PermissionRequest)
+    /// Another kind of control request, which still needs an answer so the CLI isn't left waiting.
+    case controlRequest(requestID: String, subtype: String)
+    /// The CLI withdrew a control request it sent.
+    case controlCancel(requestID: String)
     case other
 
     /// One line of output; nil for a blank or unparseable line.
@@ -70,9 +72,21 @@ enum ClaudeEvent: Equatable, Sendable, Decodable {
                 turns: raw.num_turns ?? 0,
                 durationMS: raw.duration_ms,
                 denials: (raw.permission_denials ?? []).map {
-                    PermissionDenial(toolName: $0.tool_name ?? "TOOL", toolUseID: $0.tool_use_id ?? "", detail: $0.detail)
+                    PermissionDenial(toolName: $0.tool_name ?? "TOOL", toolUseID: $0.tool_use_id ?? "", detail: $0.tool_input?.toolDetail)
                 },
-                sessionID: raw.session_id))
+                sessionID: raw.session_id,
+                errors: raw.errors ?? []))
+        case "control_request":
+            guard let id = raw.request_id, let req = raw.request else { self = .other; return }
+            if req.subtype == "can_use_tool", let tool = req.tool_name {
+                let input = req.input ?? .object([:])
+                self = .permissionRequest(PermissionRequest(requestID: id, toolName: tool, toolUseID: req.tool_use_id,
+                                                            detail: input.toolDetail, input: input))
+            } else {
+                self = .controlRequest(requestID: id, subtype: req.subtype ?? "unknown")
+            }
+        case "control_cancel_request":
+            self = raw.request_id.map { .controlCancel(requestID: $0) } ?? .other
         default:
             self = .other
         }
@@ -91,6 +105,16 @@ enum ClaudeEvent: Equatable, Sendable, Decodable {
         let num_turns: Int?
         let duration_ms: Int?
         let permission_denials: [Denial]?
+        let errors: [String]?
+        let request_id: String?
+        let request: ControlRequest?
+    }
+
+    private struct ControlRequest: Decodable {
+        let subtype: String?
+        let tool_name: String?
+        let tool_use_id: String?
+        let input: JSONValue?
     }
 
     private struct StreamEvent: Decodable {
@@ -115,25 +139,7 @@ enum ClaudeEvent: Equatable, Sendable, Decodable {
     private struct Denial: Decodable {
         let tool_name: String?
         let tool_use_id: String?
-        let tool_input: [String: LooseString]?
-
-        /// The input field that says what the tool wanted to touch.
-        var detail: String? {
-            for key in ["file_path", "command", "url", "path", "pattern", "query"] {
-                if let v = tool_input?[key]?.value?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty {
-                    return v.components(separatedBy: .newlines).first
-                }
-            }
-            return nil
-        }
-    }
-
-    /// A string value, or nil for any other JSON value.
-    private struct LooseString: Decodable {
-        let value: String?
-        init(from decoder: Decoder) throws {
-            value = try? decoder.singleValueContainer().decode(String.self)
-        }
+        let tool_input: JSONValue?
     }
 }
 
@@ -167,6 +173,15 @@ struct LineBuffer {
 /// Readable names for tools: "Write" → "WRITE", "mcp__<connector id>__slack_send_message" → "SLACK SEND MESSAGE",
 /// "mcp__fleet__get_hosts" → "FLEET · GET HOSTS".
 enum ToolLabel {
+    /// "WRITE · /tmp/probe.txt": the name, then what it touches, kept short.
+    static func label(_ tool: String, detail: String?) -> String {
+        let name = name(tool)
+        guard let detail, !detail.isEmpty else { return name }
+        let room = max(8, 64 - name.count)
+        let short = detail.count > room ? String(detail.prefix(room - 1)) + "…" : detail
+        return "\(name) · \(short)"
+    }
+
     static func name(_ tool: String) -> String {
         let parts = tool.components(separatedBy: "__")
         guard parts.count >= 3, parts[0] == "mcp" else { return words(tool) }

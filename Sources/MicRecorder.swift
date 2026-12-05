@@ -12,6 +12,7 @@ final class MicRecorder: CommsRecorder {
     var maxSeconds: Double = 60
     private var engine: AVAudioEngine?
     private var sink: RecordingSink?
+    private var routeObserver: NSObjectProtocol?
 
     var access: MicAccess {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -48,6 +49,11 @@ final class MicRecorder: CommsRecorder {
         }
         self.engine = engine
         self.sink = sink
+        // The input changed under it (headset plugged in or out): the engine has stopped, so send what was heard.
+        routeObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
+                                                               queue: .main) { _ in
+            MainActor.assumeIsolated { limit() }
+        }
     }
 
     func stop() -> Data? {
@@ -61,6 +67,8 @@ final class MicRecorder: CommsRecorder {
     }
 
     private func halt() -> [Int16] {
+        if let routeObserver { NotificationCenter.default.removeObserver(routeObserver) }
+        routeObserver = nil
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil

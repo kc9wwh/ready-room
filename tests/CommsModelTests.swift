@@ -11,6 +11,13 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testMicAccessFirstRun", testMicAccessFirstRun),
     ("testAutoCloseUnlessPinned", testAutoCloseUnlessPinned),
     ("testTogglePanelShowsHistory", testTogglePanelShowsHistory),
+    ("testApprovalAllowedMidTurn", testApprovalAllowedMidTurn),
+    ("testPanelDenialIsNotNeedsApproval", testPanelDenialIsNotNeedsApproval),
+    ("testApprovalsQueueInOrder", testApprovalsQueueInOrder),
+    ("testCloseWhileAwaitingDenies", testCloseWhileAwaitingDenies),
+    ("testWithdrawnRequestMovesOn", testWithdrawnRequestMovesOn),
+    ("testHotkeyTapKeepsClickRecording", testHotkeyTapKeepsClickRecording),
+    ("testOtherZeroTurnErrorKeepsSession", testOtherZeroTurnErrorKeepsSession),
 ]
 
 // MARK: Fakes
@@ -37,21 +44,54 @@ let commsModelTests: [(String, () throws -> Void)] = [
     var cancelled = false
     /// When set, `send` waits until cancelled, like a slow turn.
     var hang = false
+    /// Asked all at once at the start of the next `send`, which then waits until each is answered or withdrawn.
+    var asks: [PermissionRequest] = []
+    private(set) var answers: [(id: String, allow: Bool)] = []
+    private var outstanding: Set<String> = []
+    private var emit: ((PermissionEvent) -> Void)?
     private var waiting: CheckedContinuation<Void, Never>?
 
-    func send(_ prompt: String, resume: String?) async throws -> ClaudeTurn {
+    func send(_ prompt: String, resume: String?, permissions: @escaping @MainActor (PermissionEvent) -> Void) async throws -> ClaudeTurn {
         calls.append((prompt, resume))
+        // Like the runner, cancel() reaches only the turn running now.
+        cancelled = false
+        emit = permissions
+        let toAsk = asks
+        asks = []
+        outstanding = Set(toAsk.map(\.requestID))
+        toAsk.forEach { permissions(.asked($0)) }
+        while !outstanding.isEmpty && !cancelled { await withCheckedContinuation { waiting = $0 } }
+        if cancelled { throw ClaudeRunError.cancelled }
         if hang {
             await withCheckedContinuation { waiting = $0 }
             throw ClaudeRunError.cancelled
         }
         return turns.isEmpty ? turn("Nothing on the books.") : turns.removeFirst()
     }
+    func answer(_ request: PermissionRequest, allow: Bool) {
+        answers.append((request.requestID, allow))
+        outstanding.remove(request.requestID)
+        wake()
+    }
+    /// Claude Code took a question back (it was cancelled on its side).
+    func withdraw(_ id: String) {
+        outstanding.remove(id)
+        emit?(.withdrawn(requestID: id))
+        wake()
+    }
     func cancel() {
         cancelled = true
+        wake()
+    }
+    private func wake() {
         waiting?.resume()
         waiting = nil
     }
+}
+
+func ask(_ id: String, _ tool: String = "Write", _ detail: String? = "/tmp/probe.txt", toolUse: String? = nil) -> PermissionRequest {
+    PermissionRequest(requestID: id, toolName: tool, toolUseID: toolUse ?? "toolu-\(id)", detail: detail,
+                      input: .object(["file_path": .string(detail ?? "")]))
 }
 
 @MainActor final class FakeRecorder: CommsRecorder {
@@ -80,10 +120,10 @@ let commsModelTests: [(String, () throws -> Void)] = [
 }
 
 func turn(_ text: String, session: String = "s-1", isError: Bool = false, turns: Int = 1,
-          denials: [PermissionDenial] = []) -> ClaudeTurn {
+          denials: [PermissionDenial] = [], errors: [String] = []) -> ClaudeTurn {
     ClaudeTurn(sessionID: session,
                result: ClaudeResult(text: text, isError: isError, subtype: isError ? "error_during_execution" : "success",
-                                    turns: turns, durationMS: 1200, denials: denials, sessionID: session),
+                                    turns: turns, durationMS: 1200, denials: denials, sessionID: session, errors: errors),
                streamedText: text, stderr: "")
 }
 
@@ -116,7 +156,7 @@ struct CommsRig {
     }
 }
 
-final class Box<T> {
+final class Box<T>: @unchecked Sendable {
     var value: T
     init(_ v: T) { value = v }
 }
@@ -172,7 +212,8 @@ func testStaleSessionRetriesFresh() throws {
     try onMain {
         let rig = CommsRig()
         try rig.sessions.save(DaxSession(id: "old", started: at(2026, 12, 4, 9), workdir: "/Users/you/repos/dax"))
-        rig.agent.turns = [turn("", session: "old", isError: true, turns: 0), turn("Fresh start.", session: "new")]
+        rig.agent.turns = [turn("", session: "old", isError: true, turns: 0, errors: ["No conversation found with session ID: old"]),
+                           turn("Fresh start.", session: "new")]
         rig.talk()
         check(spin { rig.model.state == .standby && rig.agent.calls.count == 2 }, "no retry: \(rig.model.state) \(rig.agent.calls)")
         check(rig.agent.calls.map(\.resume) == ["old", nil], "resume sequence \(rig.agent.calls.map(\.resume))")
@@ -321,5 +362,119 @@ func testTogglePanelShowsHistory() {
         off.model.config.enabled = false
         off.model.togglePanel()
         check(!off.model.isOpen, "opened while disabled")
+    }
+}
+
+@MainActor func awaiting(_ m: CommsModel) -> PermissionRequest? {
+    if case .awaitingApproval(let r) = m.state { return r }
+    return nil
+}
+
+func testApprovalAllowedMidTurn() {
+    onMain {
+        let rig = CommsRig(autoClose: 0.05)
+        rig.agent.asks = [ask("r1")]
+        rig.agent.turns = [turn("Written.")]
+        rig.talk()
+        check(spin { awaiting(rig.model)?.requestID == "r1" }, "not awaiting: \(rig.model.state)")
+        check(rig.model.isOpen && rig.model.state.isBusy, "panel shut or input open while asking")
+        spin(0.2) { false }
+        check(rig.model.isOpen && awaiting(rig.model) != nil, "auto-closed or moved on while waiting: \(rig.model.state)")
+        rig.model.toggle()
+        check(awaiting(rig.model) != nil && rig.recorder.started == 1, "TALK while waiting started listening")
+        rig.model.approve()
+        check(rig.agent.answers.map(\.id) == ["r1"] && rig.agent.answers.first?.allow == true, "answers \(rig.agent.answers)")
+        check(spin { rig.model.state == .standby }, "turn didn't finish: \(rig.model.state)")
+        check(rig.speech.spoken == ["Written."], "spoken \(rig.speech.spoken)")
+    }
+}
+
+func testPanelDenialIsNotNeedsApproval() {
+    onMain {
+        let rig = CommsRig()
+        rig.agent.asks = [ask("r1", toolUse: "t1")]
+        rig.agent.turns = [turn("Left it alone.", denials: [PermissionDenial(toolName: "Write", toolUseID: "t1", detail: "/tmp/probe.txt")])]
+        rig.talk()
+        check(spin { awaiting(rig.model) != nil }, "not awaiting: \(rig.model.state)")
+        rig.model.deny()
+        check(rig.agent.answers.first?.allow == false, "answers \(rig.agent.answers)")
+        check(spin { rig.model.state == .standby }, "you said no; that's not something to approve: \(rig.model.state)")
+
+        // A denial Claude Code made on its own still shows.
+        let other = PermissionDenial(toolName: "Bash", toolUseID: "t2", detail: "rm -rf build")
+        rig.agent.asks = [ask("r2", toolUse: "t3")]
+        rig.agent.turns = [turn("Half done.", denials: [PermissionDenial(toolName: "Write", toolUseID: "t3", detail: nil), other])]
+        rig.talk()
+        check(spin { awaiting(rig.model) != nil }, "second turn not awaiting: \(rig.model.state)")
+        rig.model.deny()
+        check(spin { rig.model.state == .needsApproval([other]) }, "state \(rig.model.state)")
+    }
+}
+
+func testApprovalsQueueInOrder() {
+    onMain {
+        let rig = CommsRig()
+        rig.agent.asks = [ask("r1"), ask("r2", "Bash", "gh pr list")]
+        rig.talk()
+        check(spin { awaiting(rig.model)?.requestID == "r1" }, "first: \(rig.model.state)")
+        check(rig.model.approvalsWaiting == 2, "waiting \(rig.model.approvalsWaiting)")
+        rig.model.approve()
+        check(awaiting(rig.model)?.requestID == "r2" && rig.model.approvalsWaiting == 1, "second: \(rig.model.state)")
+        rig.model.deny()
+        check(spin { rig.model.state == .standby }, "state \(rig.model.state)")
+        check(rig.agent.answers.map { "\($0.id):\($0.allow)" } == ["r1:true", "r2:false"], "answers \(rig.agent.answers)")
+        check(rig.model.approvalsWaiting == 0, "left waiting")
+    }
+}
+
+func testCloseWhileAwaitingDenies() {
+    onMain {
+        let rig = CommsRig()
+        rig.agent.asks = [ask("r1"), ask("r2")]
+        rig.talk()
+        check(spin { awaiting(rig.model) != nil }, "not awaiting: \(rig.model.state)")
+        rig.model.close()
+        check(rig.agent.answers.map { "\($0.id):\($0.allow)" } == ["r1:false", "r2:false"], "answers \(rig.agent.answers)")
+        check(rig.agent.cancelled && rig.model.state == .standby && !rig.model.isOpen, "turn not ended: \(rig.model.state)")
+        check(rig.model.approvalsWaiting == 0, "left waiting")
+    }
+}
+
+func testWithdrawnRequestMovesOn() {
+    onMain {
+        let rig = CommsRig()
+        rig.agent.asks = [ask("r1"), ask("r2")]
+        rig.talk()
+        check(spin { awaiting(rig.model)?.requestID == "r1" }, "first: \(rig.model.state)")
+        rig.agent.withdraw("r1")
+        check(awaiting(rig.model)?.requestID == "r2", "didn't move on: \(rig.model.state)")
+        rig.agent.withdraw("r2")
+        check(spin { rig.model.state == .standby }, "state \(rig.model.state)")
+        check(rig.agent.answers.isEmpty, "answered a withdrawn question: \(rig.agent.answers)")
+    }
+}
+
+func testHotkeyTapKeepsClickRecording() {
+    onMain {
+        let rig = CommsRig()
+        rig.model.toggle()
+        check(rig.model.state == .listening, "click didn't listen")
+        rig.model.hotkeyPressed()
+        rig.clock.value = rig.clock.value.addingTimeInterval(0.1)
+        rig.model.hotkeyReleased()
+        check(rig.model.state == .listening && rig.recorder.cancelled == 0, "a tap cancelled the click's recording: \(rig.model.state)")
+        rig.model.toggle()
+        check(spin { rig.model.state == .standby && rig.speech.spoken.count == 1 }, "click send: \(rig.model.state)")
+    }
+}
+
+func testOtherZeroTurnErrorKeepsSession() throws {
+    try onMain {
+        let rig = CommsRig()
+        try rig.sessions.save(DaxSession(id: "old", started: at(2026, 12, 4, 9), workdir: "/Users/you/repos/dax"))
+        rig.agent.turns = [turn("", session: "old", isError: true, turns: 0, errors: ["Invalid API key"])]
+        rig.talk()
+        check(spin { if case .error = rig.model.state { return true }; return false }, "state \(rig.model.state)")
+        check(rig.agent.calls.count == 1 && rig.sessions.load()?.id == "old", "dropped the conversation on a transient error")
     }
 }
