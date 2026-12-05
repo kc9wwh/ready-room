@@ -34,5 +34,23 @@
   "antigravity": { "enabled": true },
   "spotify": { "enabled": true, "analyzer": true },
   "tasks": { "enabled": true },
-  "pace": { "enabled": true, "warnWithin": 5, "alertOver": 10 }
+  "pace": { "enabled": true, "warnWithin": 5, "alertOver": 10 },
+
+  "dax": {
+    "enabled": false,
+    "name": "DAX",
+    "workdir": "~/repos/dax",
+    "claudePath": "",
+    "hotkey": "ctrl+option+d",
+    "mlxAudioURL": "http://127.0.0.1:8890/v1",
+    "sttModel": "mlx-community/parakeet-tdt-0.6b-v3",
+    "ttsModel": "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-4bit",
+    "voice": "~/.voicemode/voices/dax",
+    "maxRecordSeconds": 60,
+    "turnTimeoutSeconds": 300,
+    "autoCloseSeconds": 8,
+    "newSessionDaily": true,
+    "pauseSpotify": true,
+    "briefing": true
+  }
 }

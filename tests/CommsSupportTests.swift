@@ -1,0 +1,137 @@
+import Foundation
+
+let commsSupportTests: [(String, () throws -> Void)] = [
+    ("testDaxConfigDefaults", testDaxConfigDefaults),
+    ("testDaxConfigParses", testDaxConfigParses),
+    ("testWAVRoundTrip", testWAVRoundTrip),
+    ("testWAVDecodesMLXAudioReply", testWAVDecodesMLXAudioReply),
+    ("testTranscriptionRequest", testTranscriptionRequest),
+    ("testSpeechRequest", testSpeechRequest),
+    ("testClaudeArguments", testClaudeArguments),
+    ("testClaudePathOrder", testClaudePathOrder),
+]
+
+private let home = URL(fileURLWithPath: "/Users/you", isDirectory: true)
+
+func testDaxConfigDefaults() {
+    let d = DaxConfig(json: [:], home: home)
+    check(!d.enabled, "COMMS is opt-in")
+    check(d.name == "DAX" && d.hotkey == "ctrl+option+d", "name/hotkey")
+    check(d.workdir == "/Users/you/repos/dax", "workdir \(d.workdir)")
+    check(d.voice == "/Users/you/.voicemode/voices/dax", "voice \(d.voice)")
+    check(d.mlxAudioURL == "http://127.0.0.1:8890/v1", "mlx-audio \(d.mlxAudioURL)")
+    check(d.sttModel == "mlx-community/parakeet-tdt-0.6b-v3" && d.ttsModel == "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-4bit", "models")
+    check(d.maxRecordSeconds == 60 && d.turnTimeoutSeconds == 300 && d.autoCloseSeconds == 8, "times")
+    check(d.newSessionDaily && d.pauseSpotify && d.claudePath.isEmpty, "flags")
+    check(d.briefing, "Ready Room's briefing goes to her unless turned off")
+    check(!DaxConfig(json: ["briefing": false], home: home).briefing, "briefing off")
+}
+
+func testDaxConfigParses() {
+    let d = DaxConfig(json: [
+        "enabled": true, "name": "Jadzia", "workdir": "~/work/dax/", "claudePath": "~/bin/claude",
+        "hotkey": "cmd+shift+space", "mlxAudioURL": "http://127.0.0.1:9000/v1/", "voice": "/opt/voices/dax",
+        "maxRecordSeconds": 900, "turnTimeoutSeconds": 1, "autoCloseSeconds": -4, "newSessionDaily": false, "pauseSpotify": false,
+    ], home: home)
+    check(d.enabled && d.name == "JADZIA", "enabled/name \(d.name)")
+    check(d.workdir == "/Users/you/work/dax", "tilde and trailing slash: \(d.workdir)")
+    check(d.claudePath == "/Users/you/bin/claude", "claudePath \(d.claudePath)")
+    check(d.voice == "/opt/voices/dax", "absolute voice path kept")
+    check(d.mlxAudioURL == "http://127.0.0.1:9000/v1", "trailing slash: \(d.mlxAudioURL)")
+    check(d.maxRecordSeconds == 300, "record cap clamped: \(d.maxRecordSeconds)")
+    check(d.turnTimeoutSeconds == 30, "timeout clamped: \(d.turnTimeoutSeconds)")
+    check(d.autoCloseSeconds == 0, "auto close clamped: \(d.autoCloseSeconds)")
+    check(!d.newSessionDaily && !d.pauseSpotify, "flags off")
+}
+
+func testWAVRoundTrip() {
+    let samples: [Int16] = [0, 1000, -1000, .max, .min, 12]
+    let data = WAV.encode(pcm16: samples, sampleRate: 16_000)
+    check(data.count == 44 + samples.count * 2, "size \(data.count)")
+    check(data.prefix(4) == Data("RIFF".utf8) && data[8..<12] == Data("WAVE".utf8), "header")
+    guard let back = WAV.decode(data) else { return check(false, "didn't decode its own WAV") }
+    check(back.sampleRate == 16_000, "rate \(back.sampleRate)")
+    check(back.samples.count == samples.count, "count \(back.samples.count)")
+    check(abs(back.samples[1] - Float(1000) / 32768) < 1e-6 && back.samples[4] == -1, "values \(back.samples)")
+}
+
+func testWAVDecodesMLXAudioReply() {
+    // mlx-audio's speech reply: RIFF, a 16-byte fmt chunk (PCM, mono, 24 kHz, 16-bit), then data.
+    var d = Data("RIFF".utf8) + le32(36 + 8 + 4) + Data("WAVE".utf8)
+    d += Data("fmt ".utf8) + le32(16) + le16(1) + le16(1) + le32(24_000) + le32(48_000) + le16(2) + le16(16)
+    d += Data("LIST".utf8) + le32(4) + Data("INFO".utf8)  // an extra chunk to skip
+    d += Data("data".utf8) + le32(4) + le16(16384) + le16(UInt16(bitPattern: -16384))
+    guard let a = WAV.decode(d) else { return check(false, "mlx-audio WAV didn't decode") }
+    check(a.sampleRate == 24_000 && a.samples == [0.5, -0.5], "decoded \(a.sampleRate) \(a.samples)")
+
+    var stereo = Data("RIFF".utf8) + le32(0) + Data("WAVE".utf8)
+    stereo += Data("fmt ".utf8) + le32(16) + le16(1) + le16(2) + le32(8_000) + le32(32_000) + le16(4) + le16(16)
+    stereo += Data("data".utf8) + le32(0xFFFF_FFFF) + le16(16384) + le16(0) // streamed size, two channels
+    check(WAV.decode(stereo)?.samples == [0.25], "stereo mixdown with a streaming size: \(String(describing: WAV.decode(stereo)?.samples))")
+    check(WAV.decode(Data("nope".utf8)) == nil, "garbage decoded")
+}
+
+private func le16(_ v: UInt16) -> Data { withUnsafeBytes(of: v.littleEndian) { Data($0) } }
+private func le32(_ v: UInt32) -> Data { withUnsafeBytes(of: v.littleEndian) { Data($0) } }
+
+func testTranscriptionRequest() throws {
+    let cfg = DaxConfig(json: [:], home: home)
+    let req = MLXAudio.transcriptionRequest(wav: Data([1, 2, 3]), config: cfg, boundary: "BOUNDARY")
+    check(req.url?.absoluteString == "http://127.0.0.1:8890/v1/audio/transcriptions", "url \(String(describing: req.url))")
+    check(req.httpMethod == "POST", "method")
+    check(req.value(forHTTPHeaderField: "Content-Type") == "multipart/form-data; boundary=BOUNDARY", "content type")
+    let body = String(decoding: req.httpBody ?? Data(), as: UTF8.self)
+    check(body.contains("name=\"model\"\r\n\r\nmlx-community/parakeet-tdt-0.6b-v3\r\n"), "model field")
+    // mlx-audio answers ndjson unless asked for json.
+    check(body.contains("name=\"response_format\"\r\n\r\njson\r\n"), "response_format field")
+    check(body.contains("name=\"file\"; filename=\"comms.wav\"\r\nContent-Type: audio/wav\r\n\r\n\u{1}\u{2}\u{3}\r\n"), "file part")
+    check(body.hasSuffix("--BOUNDARY--\r\n"), "closing boundary")
+    check(try MLXAudio.transcript(from: Data(#"{"text":"  Testing 123.  "}"#.utf8)) == "Testing 123.", "reply text trimmed")
+}
+
+func testSpeechRequest() throws {
+    let cfg = DaxConfig(json: [:], home: home)
+    let voice = VoiceProfile(refAudio: "/Users/you/.voicemode/voices/dax/default.wav", refText: "Well, that is interesting.")
+    let req = try MLXAudio.speechRequest(text: "Hello, Josh.", config: cfg, voice: voice)
+    check(req.url?.absoluteString == "http://127.0.0.1:8890/v1/audio/speech", "url \(String(describing: req.url))")
+    check(req.value(forHTTPHeaderField: "Content-Type") == "application/json", "content type")
+    let json = try JSONSerialization.jsonObject(with: req.httpBody ?? Data()) as? [String: String]
+    check(json == ["model": "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-4bit", "input": "Hello, Josh.",
+                   "ref_audio": "/Users/you/.voicemode/voices/dax/default.wav", "ref_text": "Well, that is interesting.",
+                   "response_format": "wav"], "body \(String(describing: json))")
+}
+
+func testClaudeArguments() {
+    let fresh = ClaudeRunner.arguments(resume: nil, spokenStyle: "Speak briefly.")
+    check(fresh.first == "-p", "print mode first: \(fresh)")
+    check(Array(fresh.drop { $0 != "--output-format" }.prefix(2)) == ["--output-format", "stream-json"], "stream-json: \(fresh)")
+    check(Array(fresh.drop { $0 != "--input-format" }.prefix(2)) == ["--input-format", "stream-json"], "stream-json in: \(fresh)")
+    check(Array(fresh.drop { $0 != "--permission-prompt-tool" }.prefix(2)) == ["--permission-prompt-tool", "stdio"],
+          "permission prompts come to Ready Room: \(fresh)")
+    check(fresh.contains("--verbose") && fresh.contains("--include-partial-messages"), "verbose + partial: \(fresh)")
+    check(Array(fresh.drop { $0 != "--append-system-prompt" }.prefix(2)) == ["--append-system-prompt", "Speak briefly."], "style: \(fresh)")
+    check(!fresh.contains("--resume"), "resumed a fresh conversation")
+    let resumed = ClaudeRunner.arguments(resume: "abc-123", spokenStyle: "Speak briefly.")
+    check(Array(resumed.drop { $0 != "--resume" }.prefix(2)) == ["--resume", "abc-123"], "resume: \(resumed)")
+    for args in [fresh, resumed] {
+        check(!args.contains { $0.contains("dangerously") || $0.contains("permission-mode") || $0.contains("bypassPermissions")
+                               || $0 == "--allowedTools" || $0 == "--permission-prompts" }, "permissions loosened: \(args)")
+    }
+    check(ClaudeRunner.spokenStyle.contains("markdown") && ClaudeRunner.spokenStyle.contains("URL"), "spoken style rules")
+    check(ClaudeRunner.spokenStyle.contains("<ready-room>"), "she's told what the briefing block is")
+}
+
+func testClaudePathOrder() {
+    var asked: [String] = []
+    func exe(_ set: Set<String>) -> (String) -> Bool { { p in asked.append(p); return set.contains(p) } }
+    let local = "/Users/you/.local/bin/claude"
+
+    check(ClaudeRunner.resolve(configured: "/opt/claude", home: home, isExecutable: exe(["/opt/claude", local]), loginShell: { "/x" }) == "/opt/claude",
+          "configured path not first")
+    check(ClaudeRunner.resolve(configured: "", home: home, isExecutable: exe([local]), loginShell: { "/x" }) == local, "~/.local/bin second")
+    check(ClaudeRunner.resolve(configured: "/missing", home: home, isExecutable: exe(["/usr/local/bin/claude"]),
+                               loginShell: { "/usr/local/bin/claude\n" }) == "/usr/local/bin/claude", "login shell last")
+    check(ClaudeRunner.resolve(configured: "", home: home, isExecutable: exe([]), loginShell: { nil }) == nil, "nothing found")
+    check(ClaudeRunner.resolve(configured: "", home: home, isExecutable: exe([]), loginShell: { "claude not found" }) == nil,
+          "shell noise taken for a path")
+}

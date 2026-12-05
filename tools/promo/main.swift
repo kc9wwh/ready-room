@@ -133,7 +133,7 @@ struct DemoPanel: View {
     var showDetail = false
 
     static let panelWidth: CGFloat = 360
-    static var width: CGFloat { panelWidth + TodoFlyoutWindow.connector + TodoGeometry.detailSize.width }
+    static var width: CGFloat { panelWidth + FlyoutWindow.connector + TodoGeometry.detailSize.width }
 
     var body: some View {
         RootView(model: model)
@@ -160,7 +160,7 @@ struct DemoPanel: View {
     private func detail(_ slot: CGRect) -> some View {
         let anchorY = slot.minY + TodoMetrics.rowCenter(0)
         let size = TodoGeometry.detailSize
-        let r = TodoGeometry.detailRect(anchorY: anchorY, x: slot.maxX + TodoFlyoutWindow.connector, size: size,
+        let r = TodoGeometry.detailRect(anchorY: anchorY, x: slot.maxX + FlyoutWindow.connector, size: size,
                                         bounds: CGRect(x: 0, y: 0, width: Self.width, height: height))
         return TodoDetailPane(model: model, store: model.todos, state: flyout, cascade: false,
                               arm: TodoArm(y: anchorY - r.minY, length: r.minX - slot.maxX))

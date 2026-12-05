@@ -1,0 +1,521 @@
+import Foundation
+
+let commsModelTests: [(String, () throws -> Void)] = [
+    ("testTurnSpeaksReplyAndSavesSession", testTurnSpeaksReplyAndSavesSession),
+    ("testEmptyTranscriptSkipsClaude", testEmptyTranscriptSkipsClaude),
+    ("testStaleSessionRetriesFresh", testStaleSessionRetriesFresh),
+    ("testDenialsNeedApproval", testDenialsNeedApproval),
+    ("testOfflineAndClaudeErrors", testOfflineAndClaudeErrors),
+    ("testCloseCancelsTurn", testCloseCancelsTurn),
+    ("testHotkeyTapStartsNothing", testHotkeyTapStartsNothing),
+    ("testMicAccessFirstRun", testMicAccessFirstRun),
+    ("testAutoCloseUnlessPinned", testAutoCloseUnlessPinned),
+    ("testTogglePanelShowsHistory", testTogglePanelShowsHistory),
+    ("testApprovalAllowedMidTurn", testApprovalAllowedMidTurn),
+    ("testPanelDenialIsNotNeedsApproval", testPanelDenialIsNotNeedsApproval),
+    ("testApprovalsQueueInOrder", testApprovalsQueueInOrder),
+    ("testCloseWhileAwaitingDenies", testCloseWhileAwaitingDenies),
+    ("testWithdrawnRequestMovesOn", testWithdrawnRequestMovesOn),
+    ("testHotkeyTapKeepsClickRecording", testHotkeyTapKeepsClickRecording),
+    ("testOtherZeroTurnErrorKeepsSession", testOtherZeroTurnErrorKeepsSession),
+    ("testFloatsAboveAppsWhileLive", testFloatsAboveAppsWhileLive),
+    ("testBriefingLeadsTheMessage", testBriefingLeadsTheMessage),
+]
+
+// MARK: Fakes
+
+@MainActor final class FakeSpeech: CommsSpeech {
+    var transcript = "What's on my calendar today?"
+    var transcribeError: Error?
+    var speakError: Error?
+    var spoken: [String] = []
+    func transcribe(_ wav: Data) async throws -> String {
+        if let e = transcribeError { throw e }
+        return transcript
+    }
+    func speak(_ text: String) async throws -> Data {
+        if let e = speakError { throw e }
+        spoken.append(text)
+        return WAV.encode(pcm16: [0, 0, 0], sampleRate: 24_000)
+    }
+}
+
+@MainActor final class FakeAgent: CommsAgent {
+    var turns: [ClaudeTurn] = []
+    var calls: [(prompt: String, resume: String?)] = []
+    var cancelled = false
+    /// When set, `send` waits until cancelled, like a slow turn.
+    var hang = false
+    /// Asked all at once at the start of the next `send`, which then waits until each is answered or withdrawn.
+    var asks: [PermissionRequest] = []
+    private(set) var answers: [(id: String, allow: Bool)] = []
+    private var outstanding: Set<String> = []
+    private var emit: ((PermissionEvent) -> Void)?
+    private var waiting: CheckedContinuation<Void, Never>?
+
+    func send(_ prompt: String, resume: String?, permissions: @escaping @MainActor (PermissionEvent) -> Void) async throws -> ClaudeTurn {
+        calls.append((prompt, resume))
+        // Like the runner, cancel() reaches only the turn running now.
+        cancelled = false
+        emit = permissions
+        let toAsk = asks
+        asks = []
+        outstanding = Set(toAsk.map(\.requestID))
+        toAsk.forEach { permissions(.asked($0)) }
+        while !outstanding.isEmpty && !cancelled { await withCheckedContinuation { waiting = $0 } }
+        if cancelled { throw ClaudeRunError.cancelled }
+        if hang {
+            await withCheckedContinuation { waiting = $0 }
+            throw ClaudeRunError.cancelled
+        }
+        return turns.isEmpty ? turn("Nothing on the books.") : turns.removeFirst()
+    }
+    func answer(_ request: PermissionRequest, allow: Bool) {
+        answers.append((request.requestID, allow))
+        outstanding.remove(request.requestID)
+        wake()
+    }
+    /// Claude Code took a question back (it was cancelled on its side).
+    func withdraw(_ id: String) {
+        outstanding.remove(id)
+        emit?(.withdrawn(requestID: id))
+        wake()
+    }
+    func cancel() {
+        cancelled = true
+        wake()
+    }
+    private func wake() {
+        waiting?.resume()
+        waiting = nil
+    }
+}
+
+func ask(_ id: String, _ tool: String = "Write", _ detail: String? = "/tmp/probe.txt", toolUse: String? = nil) -> PermissionRequest {
+    PermissionRequest(requestID: id, toolName: tool, toolUseID: toolUse ?? "toolu-\(id)", detail: detail,
+                      input: .object(["file_path": .string(detail ?? "")]))
+}
+
+@MainActor final class FakeRecorder: CommsRecorder {
+    var access = MicAccess.granted
+    var grantOnRequest = true
+    var started = 0
+    var cancelled = 0
+    func requestAccess() async -> Bool {
+        access = grantOnRequest ? .granted : .denied
+        return grantOnRequest
+    }
+    func start(level: @escaping (Float) -> Void, limit: @escaping () -> Void) throws {
+        started += 1
+        level(0.5)
+    }
+    func stop() -> Data? { WAV.encode(pcm16: [Int16](repeating: 100, count: 16_000), sampleRate: 16_000) }
+    func cancel() { cancelled += 1 }
+}
+
+@MainActor final class FakePlayer: CommsPlayer {
+    var enqueued = 0
+    var stopped = 0
+    func enqueue(_ wav: Data) throws { enqueued += 1 }
+    func finish(_ done: @escaping () -> Void) { done() }
+    func stop() { stopped += 1 }
+}
+
+func turn(_ text: String, session: String = "s-1", isError: Bool = false, turns: Int = 1,
+          denials: [PermissionDenial] = [], errors: [String] = []) -> ClaudeTurn {
+    ClaudeTurn(sessionID: session,
+               result: ClaudeResult(text: text, isError: isError, subtype: isError ? "error_during_execution" : "success",
+                                    turns: turns, durationMS: 1200, denials: denials, sessionID: session, errors: errors),
+               streamedText: text, stderr: "")
+}
+
+@MainActor
+struct CommsRig {
+    let model: CommsModel
+    let speech = FakeSpeech()
+    let agent = FakeAgent()
+    let recorder = FakeRecorder()
+    let player = FakePlayer()
+    let sessions = tempSessionStore()
+    var focus: [Bool] { focusLog.value }
+    private let focusLog = Box<[Bool]>([])
+    let clock = Box(at(2026, 12, 4, 14, 22))
+
+    init(autoClose: Double = 0) {
+        var cfg = DaxConfig(json: ["enabled": true, "workdir": "/Users/you/repos/dax"])
+        cfg.autoCloseSeconds = autoClose
+        let clock = self.clock
+        model = CommsModel(config: cfg, speech: speech, agent: agent, recorder: recorder, player: player,
+                           sessions: sessions, now: { clock.value })
+        let log = focusLog
+        model.onAudioFocus = { log.value.append($0) }
+    }
+
+    /// Clicks COMMS twice: listen, then send.
+    func talk() {
+        model.toggle()
+        model.toggle()
+    }
+}
+
+final class Box<T>: @unchecked Sendable {
+    var value: T
+    init(_ v: T) { value = v }
+}
+
+/// Runs the main run loop until `cond` holds, so the model's main-actor tasks get to run.
+@MainActor @discardableResult
+func spin(_ timeout: TimeInterval = 2, until cond: () -> Bool) -> Bool {
+    let end = Date().addingTimeInterval(timeout)
+    while !cond() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+    return cond()
+}
+
+// MARK: Tests
+
+func testTurnSpeaksReplyAndSavesSession() {
+    onMain {
+        let rig = CommsRig()
+        rig.agent.turns = [turn("You have three meetings, the first at nine.", session: "c4703acd")]
+        rig.model.toggle()
+        check(rig.model.state == .listening && rig.model.isOpen, "first click: \(rig.model.state), open \(rig.model.isOpen)")
+        check(rig.recorder.started == 1 && rig.model.level == 0.5, "mic not started")
+        rig.model.toggle()
+        check(spin { rig.model.state == .standby && !rig.speech.spoken.isEmpty }, "turn didn't finish: \(rig.model.state)")
+        check(rig.agent.calls.map(\.prompt) == ["What's on my calendar today?"] && rig.agent.calls[0].resume == nil, "claude calls \(rig.agent.calls)")
+        check(rig.model.exchanges.map(\.you) == ["What's on my calendar today?"], "your line \(rig.model.exchanges)")
+        check(rig.model.exchanges.first?.dax == "You have three meetings, the first at nine.", "her line \(rig.model.exchanges)")
+        check(rig.speech.spoken == ["You have three meetings, the first at nine."], "spoken \(rig.speech.spoken)")
+        check(rig.player.enqueued == 1, "played \(rig.player.enqueued)")
+        check(rig.sessions.load()?.id == "c4703acd" && rig.sessions.load()?.workdir == "/Users/you/repos/dax", "session \(String(describing: rig.sessions.load()))")
+        check(rig.focus == [true, false], "Spotify pause/resume \(rig.focus)")
+        check(rig.model.level == 0, "level left up")
+
+        // The next turn resumes the conversation.
+        rig.talk()
+        check(spin { rig.agent.calls.count == 2 && rig.model.state == .standby }, "second turn: \(rig.model.state)")
+        check(rig.agent.calls[1].resume == "c4703acd", "not resumed: \(rig.agent.calls)")
+    }
+}
+
+func testEmptyTranscriptSkipsClaude() {
+    onMain {
+        let rig = CommsRig()
+        rig.speech.transcript = "   "
+        rig.talk()
+        check(spin { if case .error = rig.model.state { return true }; return false }, "no error: \(rig.model.state)")
+        check(rig.model.state == .error(CommsProblem(title: "DIDN'T CATCH THAT", fix: nil)), "state \(rig.model.state)")
+        check(rig.agent.calls.isEmpty, "Claude called with nothing to say")
+        check(rig.model.exchanges.isEmpty, "empty line added")
+    }
+}
+
+func testStaleSessionRetriesFresh() throws {
+    try onMain {
+        let rig = CommsRig()
+        try rig.sessions.save(DaxSession(id: "old", started: at(2026, 12, 4, 9), workdir: "/Users/you/repos/dax"))
+        rig.agent.turns = [turn("", session: "old", isError: true, turns: 0, errors: ["No conversation found with session ID: old"]),
+                           turn("Fresh start.", session: "new")]
+        rig.talk()
+        check(spin { rig.model.state == .standby && rig.agent.calls.count == 2 }, "no retry: \(rig.model.state) \(rig.agent.calls)")
+        check(rig.agent.calls.map(\.resume) == ["old", nil], "resume sequence \(rig.agent.calls.map(\.resume))")
+        check(rig.sessions.load()?.id == "new", "new session not saved")
+        check(rig.speech.spoken == ["Fresh start."], "spoken \(rig.speech.spoken)")
+    }
+}
+
+func testDenialsNeedApproval() {
+    onMain {
+        let rig = CommsRig()
+        let denial = PermissionDenial(toolName: "mcp__5fcb4fbd-7fec-4c08-a148-ee709caf9134__slack_send_message", toolUseID: "t", detail: nil)
+        rig.agent.turns = [turn("I need your OK to post that in Slack.", denials: [denial])]
+        rig.talk()
+        check(spin { if case .needsApproval = rig.model.state { return true }; return false }, "state \(rig.model.state)")
+        check(rig.model.state == .needsApproval([denial]), "denials \(rig.model.state)")
+        check(rig.speech.spoken == ["I need your OK to post that in Slack."], "reply not spoken")
+        check(rig.model.isOpen, "approval panel closed")
+    }
+}
+
+func testOfflineAndClaudeErrors() {
+    onMain {
+        let rig = CommsRig()
+        rig.speech.transcribeError = MLXAudioError.offline
+        rig.talk()
+        check(spin { if case .error = rig.model.state { return true }; return false }, "no error: \(rig.model.state)")
+        guard case .error(let p) = rig.model.state else { return }
+        check(p.title == "MLX-AUDIO OFFLINE" && p.fix?.contains("voicemode service start mlx-audio") == true, "offline \(p)")
+        check(rig.focus.last == false, "Spotify left paused after an error")
+
+        rig.speech.transcribeError = nil
+        rig.agent.turns = [turn("Credit balance too low", isError: true, turns: 1)]
+        rig.talk()
+        check(spin { if case .error(let p) = rig.model.state { return p.title == "CLAUDE ERROR" }; return false }, "claude error: \(rig.model.state)")
+        if case .error(let p) = rig.model.state { check(p.fix == "Credit balance too low", "fix \(p)") }
+
+        rig.agent.turns = []
+        rig.speech.speakError = MLXAudioError.offline
+        rig.talk()
+        check(spin { if case .error(let p) = rig.model.state { return p.title == "MLX-AUDIO OFFLINE" }; return false }, "voice error: \(rig.model.state)")
+        check(rig.model.exchanges.last?.dax == "Nothing on the books.", "reply text lost when the voice failed")
+    }
+}
+
+func testCloseCancelsTurn() {
+    onMain {
+        let rig = CommsRig()
+        rig.agent.hang = true
+        rig.talk()
+        check(spin { rig.model.state == .working }, "not working: \(rig.model.state)")
+        check(rig.model.workingSince != nil, "no working clock")
+        rig.model.close()
+        check(rig.agent.cancelled && rig.player.stopped > 0, "turn not cancelled")
+        check(rig.model.state == .standby && !rig.model.isOpen, "after close: \(rig.model.state) open \(rig.model.isOpen)")
+        spin(0.1) { false }
+        check(rig.model.state == .standby, "cancelled turn came back: \(rig.model.state)")
+        check(rig.speech.spoken.isEmpty, "spoke after close")
+    }
+}
+
+func testHotkeyTapStartsNothing() {
+    onMain {
+        let rig = CommsRig()
+        rig.model.hotkeyPressed()
+        check(rig.recorder.started == 1 && rig.model.state == .listening, "mic must start on press, not after the hold")
+        check(!rig.model.isOpen, "panel shown before the hold counted")
+        rig.clock.value = rig.clock.value.addingTimeInterval(0.1)
+        rig.model.hotkeyReleased()
+        check(rig.recorder.cancelled == 1 && rig.model.state == .standby, "tap: \(rig.model.state)")
+        spin(0.45) { false }
+        check(!rig.model.isOpen && rig.agent.calls.isEmpty && rig.focus.isEmpty, "a tap showed the panel or started a turn")
+
+        // A real hold: the panel shows after 300 ms, and release sends.
+        rig.model.hotkeyPressed()
+        check(spin { rig.model.isOpen }, "panel didn't show during the hold")
+        check(rig.focus == [true], "Spotify not paused during the hold")
+        rig.clock.value = rig.clock.value.addingTimeInterval(2)
+        rig.model.hotkeyReleased()
+        check(spin { rig.model.state == .standby && rig.agent.calls.count == 1 }, "hold didn't send: \(rig.model.state)")
+
+        // Busy: a press while she's working does nothing.
+        rig.agent.hang = true
+        rig.talk()
+        check(spin { rig.model.state == .working }, "not working")
+        let started = rig.recorder.started
+        rig.model.hotkeyPressed()
+        check(rig.recorder.started == started && rig.model.state == .working, "press while busy started the mic")
+        rig.model.close()
+    }
+}
+
+func testMicAccessFirstRun() {
+    onMain {
+        let rig = CommsRig()
+        rig.recorder.access = .undetermined
+        rig.model.toggle()
+        check(rig.recorder.started == 0, "mic started before access was granted")
+        check(spin { rig.model.notice == "MICROPHONE ALLOWED · TALK AGAIN" }, "notice \(String(describing: rig.model.notice))")
+        rig.model.toggle()
+        check(rig.model.state == .listening, "second try not listening: \(rig.model.state)")
+        rig.model.close()
+
+        rig.recorder.access = .denied
+        rig.model.toggle()
+        guard case .error(let p) = rig.model.state else { return check(false, "denied mic: \(rig.model.state)") }
+        check(p.title == "NO MICROPHONE ACCESS" && p.fix?.contains("Microphone") == true, "denied \(p)")
+    }
+}
+
+func testAutoCloseUnlessPinned() {
+    onMain {
+        let rig = CommsRig(autoClose: 0.05)
+        rig.talk()
+        check(spin { rig.model.state == .standby && !rig.speech.spoken.isEmpty }, "turn: \(rig.model.state)")
+        check(spin { !rig.model.isOpen }, "didn't auto-close")
+
+        rig.model.pinned = true
+        rig.talk()
+        check(spin { rig.speech.spoken.count == 2 && rig.model.state == .standby }, "second turn: \(rig.model.state)")
+        spin(0.2) { false }
+        check(rig.model.isOpen, "pinned panel closed")
+        rig.model.pinned = false
+        check(spin { !rig.model.isOpen }, "unpinning didn't start the close timer")
+    }
+}
+
+func testTogglePanelShowsHistory() {
+    onMain {
+        let rig = CommsRig()
+        rig.model.togglePanel()
+        check(rig.model.isOpen, "status click didn't open the panel")
+        check(rig.model.state == .standby && rig.recorder.started == 0, "opening the panel started something")
+        rig.model.togglePanel()
+        check(!rig.model.isOpen, "second click didn't close it")
+
+        // While a turn runs, putting the panel away doesn't cancel it.
+        rig.agent.hang = true
+        rig.talk()
+        check(spin { rig.model.state == .working }, "turn: \(rig.model.state)")
+        rig.model.togglePanel()
+        check(!rig.model.isOpen && rig.model.state == .working, "hiding cancelled the turn: \(rig.model.state)")
+
+        // Disabled: nothing.
+        let off = CommsRig()
+        off.model.config.enabled = false
+        off.model.togglePanel()
+        check(!off.model.isOpen, "opened while disabled")
+    }
+}
+
+@MainActor func awaiting(_ m: CommsModel) -> PermissionRequest? {
+    if case .awaitingApproval(let r) = m.state { return r }
+    return nil
+}
+
+func testApprovalAllowedMidTurn() {
+    onMain {
+        let rig = CommsRig(autoClose: 0.05)
+        rig.agent.asks = [ask("r1")]
+        rig.agent.turns = [turn("Written.")]
+        rig.talk()
+        check(spin { awaiting(rig.model)?.requestID == "r1" }, "not awaiting: \(rig.model.state)")
+        check(rig.model.isOpen && rig.model.state.isBusy, "panel shut or input open while asking")
+        spin(0.2) { false }
+        check(rig.model.isOpen && awaiting(rig.model) != nil, "auto-closed or moved on while waiting: \(rig.model.state)")
+        rig.model.toggle()
+        check(awaiting(rig.model) != nil && rig.recorder.started == 1, "TALK while waiting started listening")
+        rig.model.approve()
+        check(rig.agent.answers.map(\.id) == ["r1"] && rig.agent.answers.first?.allow == true, "answers \(rig.agent.answers)")
+        check(spin { rig.model.state == .standby }, "turn didn't finish: \(rig.model.state)")
+        check(rig.speech.spoken == ["Written."], "spoken \(rig.speech.spoken)")
+    }
+}
+
+func testPanelDenialIsNotNeedsApproval() {
+    onMain {
+        let rig = CommsRig()
+        rig.agent.asks = [ask("r1", toolUse: "t1")]
+        rig.agent.turns = [turn("Left it alone.", denials: [PermissionDenial(toolName: "Write", toolUseID: "t1", detail: "/tmp/probe.txt")])]
+        rig.talk()
+        check(spin { awaiting(rig.model) != nil }, "not awaiting: \(rig.model.state)")
+        rig.model.deny()
+        check(rig.agent.answers.first?.allow == false, "answers \(rig.agent.answers)")
+        check(spin { rig.model.state == .standby }, "you said no; that's not something to approve: \(rig.model.state)")
+
+        // A denial Claude Code made on its own still shows.
+        let other = PermissionDenial(toolName: "Bash", toolUseID: "t2", detail: "rm -rf build")
+        rig.agent.asks = [ask("r2", toolUse: "t3")]
+        rig.agent.turns = [turn("Half done.", denials: [PermissionDenial(toolName: "Write", toolUseID: "t3", detail: nil), other])]
+        rig.talk()
+        check(spin { awaiting(rig.model) != nil }, "second turn not awaiting: \(rig.model.state)")
+        rig.model.deny()
+        check(spin { rig.model.state == .needsApproval([other]) }, "state \(rig.model.state)")
+    }
+}
+
+func testApprovalsQueueInOrder() {
+    onMain {
+        let rig = CommsRig()
+        rig.agent.asks = [ask("r1"), ask("r2", "Bash", "gh pr list")]
+        rig.talk()
+        check(spin { awaiting(rig.model)?.requestID == "r1" }, "first: \(rig.model.state)")
+        check(rig.model.approvalsWaiting == 2, "waiting \(rig.model.approvalsWaiting)")
+        rig.model.approve()
+        check(awaiting(rig.model)?.requestID == "r2" && rig.model.approvalsWaiting == 1, "second: \(rig.model.state)")
+        rig.model.deny()
+        check(spin { rig.model.state == .standby }, "state \(rig.model.state)")
+        check(rig.agent.answers.map { "\($0.id):\($0.allow)" } == ["r1:true", "r2:false"], "answers \(rig.agent.answers)")
+        check(rig.model.approvalsWaiting == 0, "left waiting")
+    }
+}
+
+func testCloseWhileAwaitingDenies() {
+    onMain {
+        let rig = CommsRig()
+        rig.agent.asks = [ask("r1"), ask("r2")]
+        rig.talk()
+        check(spin { awaiting(rig.model) != nil }, "not awaiting: \(rig.model.state)")
+        rig.model.close()
+        check(rig.agent.answers.map { "\($0.id):\($0.allow)" } == ["r1:false", "r2:false"], "answers \(rig.agent.answers)")
+        check(rig.agent.cancelled && rig.model.state == .standby && !rig.model.isOpen, "turn not ended: \(rig.model.state)")
+        check(rig.model.approvalsWaiting == 0, "left waiting")
+    }
+}
+
+func testWithdrawnRequestMovesOn() {
+    onMain {
+        let rig = CommsRig()
+        rig.agent.asks = [ask("r1"), ask("r2")]
+        rig.talk()
+        check(spin { awaiting(rig.model)?.requestID == "r1" }, "first: \(rig.model.state)")
+        rig.agent.withdraw("r1")
+        check(awaiting(rig.model)?.requestID == "r2", "didn't move on: \(rig.model.state)")
+        rig.agent.withdraw("r2")
+        check(spin { rig.model.state == .standby }, "state \(rig.model.state)")
+        check(rig.agent.answers.isEmpty, "answered a withdrawn question: \(rig.agent.answers)")
+    }
+}
+
+func testHotkeyTapKeepsClickRecording() {
+    onMain {
+        let rig = CommsRig()
+        rig.model.toggle()
+        check(rig.model.state == .listening, "click didn't listen")
+        rig.model.hotkeyPressed()
+        rig.clock.value = rig.clock.value.addingTimeInterval(0.1)
+        rig.model.hotkeyReleased()
+        check(rig.model.state == .listening && rig.recorder.cancelled == 0, "a tap cancelled the click's recording: \(rig.model.state)")
+        rig.model.toggle()
+        check(spin { rig.model.state == .standby && rig.speech.spoken.count == 1 }, "click send: \(rig.model.state)")
+    }
+}
+
+func testOtherZeroTurnErrorKeepsSession() throws {
+    try onMain {
+        let rig = CommsRig()
+        try rig.sessions.save(DaxSession(id: "old", started: at(2026, 12, 4, 9), workdir: "/Users/you/repos/dax"))
+        rig.agent.turns = [turn("", session: "old", isError: true, turns: 0, errors: ["Invalid API key"])]
+        rig.talk()
+        check(spin { if case .error = rig.model.state { return true }; return false }, "state \(rig.model.state)")
+        check(rig.agent.calls.count == 1 && rig.sessions.load()?.id == "old", "dropped the conversation on a transient error")
+    }
+}
+
+func testFloatsAboveAppsWhileLive() {
+    // The panel never takes the keyboard, so it has to float to be seen over the app you're in.
+    let ask = ask("r1")
+    check(!CommsModel.floatsAboveApps(isOpen: false, state: .listening, pinned: false), "closed panel floats")
+    for state in [CommsState.listening, .transcribing, .working, .speaking, .awaitingApproval(ask),
+                  .needsApproval([]), .error(CommsProblem(title: "FAULT", fix: nil))] {
+        check(CommsModel.floatsAboveApps(isOpen: true, state: state, pinned: false), "\(state.label) not in front")
+        check(CommsModel.floatsAboveApps(isOpen: true, state: state, pinned: true), "pinned \(state.label) not in front")
+    }
+    // Between her answer and the auto-close, or opened from the status line: in front until it closes.
+    check(CommsModel.floatsAboveApps(isOpen: true, state: .standby, pinned: false), "unpinned standby not in front")
+    // Pinned and idle, it goes back on the desktop like TASKS, so it doesn't cover your work all day.
+    check(!CommsModel.floatsAboveApps(isOpen: true, state: .standby, pinned: true), "pinned idle panel floats")
+    onMain {
+        let rig = CommsRig()
+        rig.model.toggle()
+        check(rig.model.floatsAboveApps, "listening panel not in front")
+    }
+}
+
+func testBriefingLeadsTheMessage() {
+    onMain {
+        let rig = CommsRig()
+        let block = "<ready-room>\nNow: Saturday, December 5, 2026, 9:41 AM CST.\n</ready-room>"
+        rig.model.briefing = { block }
+        rig.talk()
+        check(spin { rig.agent.calls.count == 1 && rig.model.state == .standby }, "turn didn't finish: \(rig.model.state)")
+        check(rig.agent.calls.first?.prompt == block + "\n\nWhat's on my calendar today?", "message \(rig.agent.calls)")
+        // The panel shows only what you said.
+        check(rig.model.exchanges.map(\.you) == ["What's on my calendar today?"], "your line \(rig.model.exchanges)")
+
+        // Turned off in config.json: just what you said.
+        rig.model.config.briefing = false
+        rig.talk()
+        check(spin { rig.agent.calls.count == 2 && rig.model.state == .standby }, "second turn: \(rig.model.state)")
+        check(rig.agent.calls.last?.prompt == "What's on my calendar today?", "message with the briefing off \(rig.agent.calls)")
+    }
+}

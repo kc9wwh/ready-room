@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let todoFlyout = TodoFlyoutState()
     private lazy var todoRows = TodoRowsWindow(model: model, flyout: todoFlyout)
     private lazy var todoFlyoutWindow = TodoFlyoutWindow(model: model, state: todoFlyout, rows: todoRows)
+    private lazy var comms = CommsController(app: model)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         registerFonts()
@@ -83,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         audioControls.host = w
         todoRows.host = w
         _ = todoFlyoutWindow
+        comms.attach(host: w)
         placeWindow()
         w.orderFrontRegardless()
     }
@@ -101,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         window.setFrame(frame, display: true)
         audioControls.place()
         todoRows.place()
+        comms.place()
     }
 
     private func makeStatusItem() {
@@ -139,6 +142,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(join)
         }
         menu.addItem(.separator())
+
+        if comms.enabled {
+            let talk = action("Talk to \(model.cfg.dax.name.capitalized)", #selector(talkToDax))
+            if let hint = comms.hotkeyDisplay { talk.title += "  (hold \(hint))" }
+            menu.addItem(talk)
+            menu.addItem(action("New Conversation", #selector(newConversation)))
+            menu.addItem(.separator())
+        }
 
         if model.showTasks {
             menu.addItem(action("New Task…", #selector(newTask)))
@@ -297,6 +308,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.tick()
     }
 
+    @objc private func talkToDax() { comms.comms.toggle() }
+    @objc private func newConversation() { comms.comms.newConversation() }
     @objc private func newTask() { todoFlyout.open(.new) }
     @objc private func openBacklog() { todoFlyout.open(.backlog) }
 

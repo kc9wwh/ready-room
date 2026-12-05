@@ -14,6 +14,13 @@ final class SpectrumMonitor: ObservableObject {
     /// Shows a fixed frame without tapping any audio; for offline renders (tools/promo).
     func showStill(_ still: SpectrumFrame) { frame = still }
 
+    /// A frame from another source: COMMS's own monitor shows Dax's voice as VoicePlayer plays it.
+    func show(_ next: SpectrumFrame) {
+        settle?.invalidate()
+        settle = nil
+        frame = next
+    }
+
     /// True while Spotify is playing and the analyzer is enabled.
     func setActive(_ on: Bool) {
         guard on != active else { return }
@@ -47,7 +54,12 @@ final class SpectrumMonitor: ObservableObject {
         retry = nil
         if #available(macOS 14.2, *) { (tap as? SpotifyAudioTap)?.stop() }
         tap = nil
-        // Let the bars fall the way they would on silence instead of blinking out.
+        settleToSilence()
+    }
+
+    /// Lets the bars fall the way they would on silence instead of blinking out.
+    func settleToSilence() {
+        settle?.invalidate()
         settle = Timer.scheduledTimer(withTimeInterval: 1 / SpectrumAnalyzer.framesPerSecond, repeats: true) { [weak self] timer in
             Task { @MainActor in
                 guard let self else { return timer.invalidate() }
