@@ -1,6 +1,12 @@
 import Foundation
 
 let commsModelTests: [(String, () throws -> Void)] = [
+    ("testMissionDoneAndCounts", testMissionDoneAndCounts),
+    ("testMissionWaitsThenFinishes", testMissionWaitsThenFinishes),
+    ("testMissionDeniedAndFault", testMissionDeniedAndFault),
+    ("testMissionEndedOrDoneOnClose", testMissionEndedOrDoneOnClose),
+    ("testNoMissionBeforeTranscript", testNoMissionBeforeTranscript),
+    ("testMissionTitleIsOneLine", testMissionTitleIsOneLine),
     ("testTurnSpeaksReplyAndSavesSession", testTurnSpeaksReplyAndSavesSession),
     ("testEmptyTranscriptSkipsClaude", testEmptyTranscriptSkipsClaude),
     ("testStaleSessionRetriesFresh", testStaleSessionRetriesFresh),
@@ -115,8 +121,18 @@ func ask(_ id: String, _ tool: String = "Write", _ detail: String? = "/tmp/probe
     var enqueued = 0
     var stopped = 0
     func enqueue(_ wav: Data) throws { enqueued += 1 }
-    func finish(_ done: @escaping () -> Void) { done() }
-    func stop() { stopped += 1 }
+    /// Keeps a turn in `.speaking` until `stop()`.
+    var holdFinish = false
+    private var held: (() -> Void)?
+    func finish(_ done: @escaping () -> Void) {
+        if holdFinish { held = done } else { done() }
+    }
+    func stop() {
+        stopped += 1
+        let done = held
+        held = nil
+        done?()
+    }
 }
 
 func turn(_ text: String, session: String = "s-1", isError: Bool = false, turns: Int = 1,
@@ -139,9 +155,10 @@ struct CommsRig {
     private let focusLog = Box<[Bool]>([])
     let clock = Box(at(2026, 12, 4, 14, 22))
 
-    init(autoClose: Double = 0) {
+    init(autoClose: Double = 0, display: DaxDisplay = .flyout) {
         var cfg = DaxConfig(json: ["enabled": true, "workdir": "/Users/you/repos/dax"])
         cfg.autoCloseSeconds = autoClose
+        cfg.display = display
         let clock = self.clock
         model = CommsModel(config: cfg, speech: speech, agent: agent, recorder: recorder, player: player,
                            sessions: sessions, now: { clock.value })
@@ -477,4 +494,77 @@ func testOtherZeroTurnErrorKeepsSession() throws {
         check(spin { if case .error = rig.model.state { return true }; return false }, "state \(rig.model.state)")
         check(rig.agent.calls.count == 1 && rig.sessions.load()?.id == "old", "dropped the conversation on a transient error")
     }
+}
+
+func testMissionDoneAndCounts() {
+    onMain {
+        let rig = CommsRig()
+        rig.talk()
+        check(spin { rig.model.state == .standby && !rig.speech.spoken.isEmpty }, "turn \(rig.model.state)")
+        check(rig.model.exchanges.last?.status == .done, "status \(String(describing: rig.model.exchanges.last?.status))")
+        check(rig.model.exchangeCount == 1 && rig.model.channelOpened == at(2026, 12, 4, 14, 22), "stats")
+        rig.model.newConversation()
+        check(rig.model.exchangeCount == 0 && rig.model.channelOpened == nil, "stats survived new conversation")
+    }
+}
+
+func testMissionWaitsThenFinishes() {
+    onMain {
+        let rig = CommsRig()
+        rig.agent.asks = [ask("r1")]
+        rig.agent.turns = [turn("Written.")]
+        rig.talk()
+        check(spin { awaiting(rig.model) != nil }, "not awaiting \(rig.model.state)")
+        check(rig.model.exchanges.last?.status == .waiting, "not waiting")
+        rig.model.approve()
+        check(spin { rig.model.state == .standby }, "turn \(rig.model.state)")
+        check(rig.model.exchanges.last?.status == .done, "not done")
+    }
+}
+
+func testMissionDeniedAndFault() {
+    onMain {
+        let rig = CommsRig()
+        let denial = PermissionDenial(toolName: "mcp__slack__send_message", toolUseID: "t", detail: nil)
+        rig.agent.turns = [turn("I need your OK.", denials: [denial]), turn("Credit balance too low", isError: true, turns: 1)]
+        rig.talk()
+        check(spin { if case .needsApproval = rig.model.state { return true }; return false }, "state \(rig.model.state)")
+        check(rig.model.exchanges.last?.status == .denied, "not denied")
+        rig.talk()
+        check(spin { if case .error = rig.model.state { return true }; return false }, "state \(rig.model.state)")
+        check(rig.model.exchanges.last?.status == .fault, "not fault")
+    }
+}
+
+func testMissionEndedOrDoneOnClose() {
+    onMain {
+        let rig = CommsRig()
+        rig.agent.hang = true
+        rig.talk()
+        check(spin { rig.model.state == .working }, "turn \(rig.model.state)")
+        rig.model.close()
+        check(rig.model.exchanges.last?.status == .ended, "closed mid-work not ended")
+
+        rig.agent.hang = false
+        rig.agent.turns = [turn("On it.")]
+        rig.player.holdFinish = true
+        rig.talk()
+        check(spin { rig.model.state == .speaking }, "not speaking \(rig.model.state)")
+        rig.model.close()
+        check(rig.model.exchanges.last?.status == .done, "closed mid-speech not done")
+    }
+}
+
+func testNoMissionBeforeTranscript() {
+    onMain {
+        let rig = CommsRig()
+        rig.speech.transcript = ""
+        rig.talk()
+        check(spin { if case .error = rig.model.state { return true }; return false }, "state \(rig.model.state)")
+        check(rig.model.exchanges.isEmpty && rig.model.exchangeCount == 0, "a row for nothing said")
+    }
+}
+
+func testMissionTitleIsOneLine() {
+    check(missionTitle("  Draft a reply\n\nto Sam\t about   the RFC  ") == "Draft a reply to Sam about the RFC", "title")
 }

@@ -52,11 +52,40 @@ struct CommsProblem: Equatable {
     let fix: String?
 }
 
+/// Where one request stands, for the MISSIONS list.
+enum MissionStatus: Equatable {
+    case active, waiting, done, denied, fault, ended
+
+    var code: String {
+        switch self {
+        case .active: return "ACT"
+        case .waiting: return "WAIT"
+        case .done: return "DONE"
+        case .denied: return "DENIED"
+        case .fault: return "FAULT"
+        case .ended: return "ENDED"
+        }
+    }
+
+    var isFinished: Bool {
+        switch self {
+        case .done, .denied, .fault, .ended: return true
+        case .active, .waiting: return false
+        }
+    }
+}
+
 /// One thing you said and her answer.
 struct CommsExchange: Identifiable, Equatable {
     let id: Int
     let you: String
     var dax: String?
+    var status: MissionStatus = .active
+}
+
+/// One line: runs of whitespace (newlines included) become one space, trimmed.
+func missionTitle(_ said: String) -> String {
+    said.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
 }
 
 enum CommsState: Equatable {
@@ -102,6 +131,10 @@ final class CommsModel: ObservableObject {
     @Published private(set) var level: Float = 0
     @Published private(set) var exchanges: [CommsExchange] = []
     @Published private(set) var workingSince: Date?
+    /// The first exchange of this conversation; nil after `newConversation`.
+    @Published private(set) var channelOpened: Date?
+    /// Every exchange this conversation, not capped by `historyLimit`.
+    @Published private(set) var exchangeCount = 0
     /// Whether the COMMS panel should be out.
     @Published private(set) var isOpen = false
     /// A passing word that isn't a fault, like the first-run microphone prompt.
@@ -135,6 +168,8 @@ final class CommsModel: ObservableObject {
     private var revealWork: DispatchWorkItem?
     private var closeWork: DispatchWorkItem?
     private var nextExchangeID = 0
+    /// The exchange of the turn in flight, once it exists.
+    private var currentExchange: Int?
     private var hasFocus = false
     /// Questions from this turn, oldest (the one shown) first.
     private var pending: [PermissionRequest] = []
@@ -183,6 +218,7 @@ final class CommsModel: ObservableObject {
 
     /// The close cap or Esc: ends the turn (mic, Claude, her voice) and puts the panel away.
     func close() {
+        endCurrentExchange()
         turnID += 1
         turnTask?.cancel()
         turnTask = nil
@@ -224,6 +260,8 @@ final class CommsModel: ObservableObject {
         close()
         sessions.clear()
         exchanges = []
+        exchangeCount = 0
+        channelOpened = nil
     }
 
     // MARK: Listening
@@ -327,6 +365,9 @@ final class CommsModel: ObservableObject {
             nextExchangeID += 1
             let exchange = nextExchangeID
             exchanges = Array((exchanges + [CommsExchange(id: exchange, you: said)]).suffix(Self.historyLimit))
+            currentExchange = exchange
+            if exchangeCount == 0 { channelOpened = now() }
+            exchangeCount += 1
             state = .working
             workingSince = now()
             pending = []
@@ -356,6 +397,8 @@ final class CommsModel: ObservableObject {
                 guard isCurrent(id) else { return }
             }
             let denials = (turn.result?.denials ?? []).filter { !deniedHere.contains($0.toolUseID) }
+            setStatus(denials.isEmpty ? .done : .denied)
+            currentExchange = nil
             state = denials.isEmpty ? .standby : .needsApproval(denials)
             setFocus(false)
             if denials.isEmpty { scheduleAutoClose() }
@@ -421,10 +464,25 @@ final class CommsModel: ObservableObject {
         guard state == .working || isAwaiting else { return }
         if let next = pending.first {
             if state != .awaitingApproval(next) { state = .awaitingApproval(next) }
+            setStatus(.waiting)
             open()
         } else {
             state = .working
+            setStatus(.active)
         }
+    }
+
+    private func setStatus(_ status: MissionStatus) {
+        guard let id = currentExchange, let i = exchanges.firstIndex(where: { $0.id == id }) else { return }
+        exchanges[i].status = status
+    }
+
+    /// The turn is cut short: it counts as done if she had already answered, otherwise ended.
+    private func endCurrentExchange() {
+        guard let id = currentExchange else { return }
+        let answered = exchanges.first { $0.id == id }?.dax != nil
+        setStatus(answered ? .done : .ended)
+        currentExchange = nil
     }
 
     private func denyPending() {
@@ -438,6 +496,8 @@ final class CommsModel: ObservableObject {
         if problem.title == Self.offlineNote { standbyNote = Self.offlineNote }
         denyPending()
         player.stop()
+        setStatus(.fault)
+        currentExchange = nil
         workingSince = nil
         level = 0
         state = .error(problem)
