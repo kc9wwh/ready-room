@@ -12,9 +12,13 @@ enum WAV {
     static func encode(pcm16 samples: [Int16], sampleRate: Int) -> Data {
         let dataSize = UInt32(samples.count * 2)
         var d = Data(capacity: 44 + samples.count * 2)
-        d += Data("RIFF".utf8) + le32(36 + dataSize) + Data("WAVE".utf8)
-        d += Data("fmt ".utf8) + le32(16) + le16(1) + le16(1) + le32(UInt32(sampleRate)) + le32(UInt32(sampleRate * 2)) + le16(2) + le16(16)
-        d += Data("data".utf8) + le32(dataSize)
+        // One piece per statement: a long chain of `+` takes older compilers too long to type-check.
+        let header: [Data] = [
+            Data("RIFF".utf8), le32(36 + dataSize), Data("WAVE".utf8),
+            Data("fmt ".utf8), le32(16), le16(1), le16(1), le32(UInt32(sampleRate)), le32(UInt32(sampleRate * 2)), le16(2), le16(16),
+            Data("data".utf8), le32(dataSize),
+        ]
+        header.forEach { d.append($0) }
         samples.withUnsafeBufferPointer { buf in
             for s in buf { d += le16(UInt16(bitPattern: s)) }
         }
