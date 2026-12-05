@@ -55,6 +55,9 @@ enum SpotifyError: Error, Equatable {
 
 enum SpotifyCommand: String {
     case playPause = "playpause"
+    /// COMMS pauses Spotify while you talk to Dax, and plays it again after.
+    case pause = "pause"
+    case play = "play"
     case next = "next track"
     case previous = "previous track"
 }
