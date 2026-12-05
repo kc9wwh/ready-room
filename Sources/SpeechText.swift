@@ -71,9 +71,27 @@ enum SpeechText {
     /// One sentence per chunk, a very short one joined to what follows; a sentence over `max` characters is
     /// split at a comma, semicolon or space near the limit.
     static func chunks(_ text: String, max: Int = maxChunk, min: Int = minChunk) -> [String] {
-        var out: [String] = []
-        var current = ""
-        for sentence in sentences(text) {
+        var joiner = ChunkJoiner(max: max, min: min)
+        var out = sentences(text).flatMap { joiner.add($0) }
+        if let last = joiner.finish() { out.append(last) }
+        return out
+    }
+
+    /// Joins sentences into chunks as `chunks` does, one sentence at a time, so a stream (SentenceStream) cuts
+    /// her reply exactly as the whole reply would be cut.
+    struct ChunkJoiner {
+        let max: Int
+        let min: Int
+        private var current = ""
+
+        init(max: Int = maxChunk, min: Int = minChunk) {
+            self.max = max
+            self.min = min
+        }
+
+        /// The chunks this sentence completes; a short one is held to join the next.
+        mutating func add(_ sentence: String) -> [String] {
+            var out: [String] = []
             for piece in split(sentence, max: max) {
                 if current.isEmpty {
                     current = piece
@@ -84,9 +102,19 @@ enum SpeechText {
                     current = piece
                 }
             }
+            // Only a short chunk is ever joined to the next, so a long one can go now.
+            if current.count >= min {
+                out.append(current)
+                current = ""
+            }
+            return out
         }
-        if !current.isEmpty { out.append(current) }
-        return out
+
+        /// Whatever is held.
+        mutating func finish() -> String? {
+            defer { current = "" }
+            return current.isEmpty ? nil : current
+        }
     }
 
     private static func split(_ sentence: String, max: Int) -> [String] {

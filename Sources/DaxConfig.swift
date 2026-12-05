@@ -47,6 +47,9 @@ struct DaxConfig: Equatable {
     /// Starts each message with what the panel shows (time, weather, calendar, tasks), so she can answer
     /// from it without looking anything up.
     var briefing = true
+    /// Loads the speech models in mlx-audio at launch, after wake and when it comes back, so the first turn
+    /// isn't slow.
+    var preload = true
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         workdir = Self.expand("~/repos/dax", home: home)
@@ -76,6 +79,7 @@ struct DaxConfig: Equatable {
         if let v = str(d["visualizer"])?.trimmingCharacters(in: .whitespaces).lowercased(), let x = DaxVisualizerKind(rawValue: v) { visualizer = x }
         visualizerInFlyout = (d["visualizerInFlyout"] as? Bool) ?? visualizerInFlyout
         briefing = (d["briefing"] as? Bool) ?? briefing
+        preload = (d["preload"] as? Bool) ?? preload
     }
 
     /// `~` and `~/…` become absolute, and a trailing slash goes.
