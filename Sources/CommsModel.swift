@@ -58,6 +58,8 @@ struct CommsExchange: Identifiable, Equatable {
     let you: String
     var dax: String?
     var status: MissionStatus = .active
+    /// The `CommsMission` it's a step of.
+    var mission = 0
 }
 
 enum CommsState: Equatable {
@@ -105,8 +107,12 @@ final class CommsModel: ObservableObject {
     /// Mic level while listening, 0–1.
     @Published private(set) var level: Float = 0
     @Published private(set) var exchanges: [CommsExchange] = []
+    /// One row per conversation, newest last, kept across NEW MISSION up to `historyLimit`.
+    @Published private(set) var missions: [CommsMission] = []
+    /// The mission the next turn joins; nil after NEW MISSION, so the next turn starts one.
+    @Published private(set) var openMission: Int?
     @Published private(set) var workingSince: Date?
-    /// The first exchange of this conversation; nil after `newConversation`.
+    /// The first exchange of this conversation; nil after `newMission`.
     @Published private(set) var channelOpened: Date?
     /// Every exchange this conversation, not capped by `historyLimit`.
     @Published private(set) var exchangeCount = 0
@@ -159,6 +165,7 @@ final class CommsModel: ObservableObject {
     private var revealWork: DispatchWorkItem?
     private var closeWork: DispatchWorkItem?
     private var nextExchangeID = 0
+    private var nextMissionID = 0
     /// The exchange of the turn in flight, once it exists.
     private var currentExchange: Int?
     private var hasFocus = false
@@ -266,10 +273,12 @@ final class CommsModel: ObservableObject {
         isOpen = false
     }
 
-    /// Forgets the conversation; the next turn starts a new one.
-    func newConversation() {
+    /// NEW MISSION: ends any turn, forgets the conversation and closes its mission (its row stays); the next
+    /// turn starts a new one.
+    func newMission() {
         if isPanelMode { endTurn() } else { close() }
         sessions.clear()
+        openMission = nil
         exchanges = []
         exchangeCount = 0
         channelOpened = nil
@@ -375,7 +384,8 @@ final class CommsModel: ObservableObject {
             guard !said.isEmpty else { return fail(CommsProblem(title: "DIDN'T CATCH THAT", fix: nil)) }
             nextExchangeID += 1
             let exchange = nextExchangeID
-            exchanges = Array((exchanges + [CommsExchange(id: exchange, you: said)]).suffix(Self.historyLimit))
+            let mission = joinMission(said)
+            exchanges = Array((exchanges + [CommsExchange(id: exchange, you: said, mission: mission)]).suffix(Self.historyLimit))
             currentExchange = exchange
             if exchangeCount == 0 { channelOpened = now() }
             exchangeCount += 1
@@ -417,6 +427,23 @@ final class CommsModel: ObservableObject {
             guard isCurrent(id) else { return }
             fail(Self.problem(for: error, config: config))
         }
+    }
+
+    /// The open mission, one step longer, or a new one when there's none open or, with `newSessionDaily`, it
+    /// began on another day (when the session store starts a new conversation too).
+    private func joinMission(_ said: String) -> Int {
+        let today = now()
+        if let id = openMission, let i = missions.firstIndex(where: { $0.id == id }),
+           !config.newSessionDaily || Calendar.current.isDate(missions[i].started, inSameDayAs: today) {
+            missions[i].steps += 1
+            missions[i].status = .active
+            return id
+        }
+        nextMissionID += 1
+        openMission = nextMissionID
+        let started = CommsMission(id: nextMissionID, title: missionTitle(said), started: today)
+        missions = Array((missions + [started]).suffix(Self.historyLimit))
+        return nextMissionID
     }
 
     /// What goes to Claude: the panel's briefing, when there is one, then what you said.
@@ -492,6 +519,7 @@ final class CommsModel: ObservableObject {
     private func setStatus(_ status: MissionStatus) {
         guard let id = currentExchange, let i = exchanges.firstIndex(where: { $0.id == id }) else { return }
         exchanges[i].status = status
+        if let m = missions.firstIndex(where: { $0.id == exchanges[i].mission }) { missions[m].status = status }
     }
 
     /// The turn is cut short: it counts as done if she had already answered, otherwise ended.
@@ -558,10 +586,13 @@ final class CommsModel: ObservableObject {
     /// `exchangeCount` defaults to `exchanges.count`.
     func stage(_ state: CommsState, exchanges: [CommsExchange], level: Float = 0, workingSince: Date? = nil,
                notice: String? = nil, open: Bool = true, waiting: Int = 0,
-               exchangeCount: Int? = nil, channelOpened: Date? = nil) {
+               exchangeCount: Int? = nil, channelOpened: Date? = nil,
+               missions: [CommsMission] = [], openMission: Int? = nil) {
         self.state = state
         approvalsWaiting = waiting
         self.exchanges = exchanges
+        self.missions = missions
+        self.openMission = openMission
         self.exchangeCount = exchangeCount ?? exchanges.count
         self.channelOpened = channelOpened
         self.level = level

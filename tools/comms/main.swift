@@ -389,8 +389,11 @@ MainActor.assumeIsolated {
     for scene in panelScenes {
         let comms = demoComms()
         comms.config.visualizer = scene.kind
+        // Each demo line stands for a conversation of its own in MISSIONS; the last is the open one.
+        let missions = scene.exchanges.map { CommsMission(id: $0.id, title: missionTitle($0.you), started: opened, status: $0.status) }
         comms.stage(scene.state, exchanges: scene.exchanges, level: scene.level, workingSince: Date().addingTimeInterval(-12),
-                    waiting: scene.waiting, exchangeCount: scene.count, channelOpened: scene.exchanges.isEmpty ? nil : opened)
+                    waiting: scene.waiting, exchangeCount: scene.count, channelOpened: scene.exchanges.isEmpty ? nil : opened,
+                    missions: missions, openMission: missions.last?.id)
         comms.standbyNote = scene.standbyNote
         comms.muted = scene.muted
         let viz = VizDriver(comms: comms, spectrum: spectrum)
