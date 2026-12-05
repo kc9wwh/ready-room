@@ -101,3 +101,50 @@ enum MissionFolder {
         return trimmed.isEmpty ? "mission" : trimmed
     }
 }
+
+extension MissionResult {
+    static let blockTag = "mission-result"
+
+    /// The last fenced block tagged `mission-result` in her final reply. Without one, or when its JSON won't
+    /// read, the summary is the reply's last line (any result block left out) and there are no links.
+    static func parse(_ reply: String) -> MissionResult {
+        let (blocks, rest) = split(reply)
+        if let json = blocks.last, let r = decode(json) { return r }
+        let last = rest.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .last { !$0.isEmpty }
+        return MissionResult(summary: last ?? "Finished.", links: [], assumptions: [])
+    }
+
+    /// The bodies of the result blocks, and the reply without them. An unclosed block runs to the end.
+    private static func split(_ reply: String) -> (blocks: [String], rest: String) {
+        var blocks: [String] = []
+        var rest: [Substring] = []
+        var current: [Substring]?
+        for line in reply.split(separator: "\n", omittingEmptySubsequences: false) {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if current == nil, t == "```" + blockTag {
+                current = []
+            } else if let body = current, t == "```" {
+                blocks.append(body.joined(separator: "\n"))
+                current = nil
+            } else if current != nil {
+                current?.append(line)
+            } else {
+                rest.append(line)
+            }
+        }
+        return (blocks, rest.joined(separator: "\n"))
+    }
+
+    private struct Wire: Decodable {
+        let summary: String
+        let links: [MissionLink]?
+        let assumptions: [String]?
+    }
+
+    private static func decode(_ json: String) -> MissionResult? {
+        guard let w = try? JSONDecoder().decode(Wire.self, from: Data(json.utf8)) else { return nil }
+        return MissionResult(summary: w.summary, links: w.links ?? [], assumptions: w.assumptions ?? [])
+    }
+}
