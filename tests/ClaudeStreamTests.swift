@@ -36,8 +36,10 @@ func testDecodesPlainTurn() throws {
 
 func testDecodesDeniedTool() throws {
     let events = try fixtureEvents("claude-denied")
-    let tools = events.flatMap { if case .toolUse(let names) = $0 { return names }; return [] }
-    check(tools == ["Write"], "tool uses \(tools)")
+    let tools = events.flatMap { if case .toolUse(let calls) = $0 { return calls }; return [] }
+    check(tools.map(\.name) == ["Write"], "tool uses \(tools)")
+    // The input comes with it, for the status line.
+    check(tools.first?.input?["file_path"]?.string == "/tmp/probe.txt", "tool input \(String(describing: tools.first?.input))")
     guard case .result(let r)? = events.last(where: { if case .result = $0 { return true }; return false }) else {
         return check(false, "no result event")
     }
@@ -46,6 +48,9 @@ func testDecodesDeniedTool() throws {
           "denials \(r.denials)")
     check(r.denials.first?.label == "WRITE · /tmp/probe.txt", "label \(r.denials.first?.label ?? "")")
     check(r.text.hasPrefix("The write didn't go through"), "result text \(r.text)")
+    // The finished text block is announced before the result; thinking blocks aren't.
+    let done = events.filter { $0 == .textDone }.count
+    check(done == 1, "text blocks done \(done)")
     // Thinking deltas are not part of the spoken reply.
     let text = events.compactMap { if case .textDelta(let t) = $0 { return t }; return nil }.joined()
     check(text == r.text, "deltas \(text.debugDescription) differ from the result")
@@ -66,12 +71,16 @@ func testUnknownEventsAreOther() {
         #"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hm"}}}"#,
         // A subagent's text (parent_tool_use_id set) is not her reply.
         #"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"sub"}},"parent_tool_use_id":"toolu_1"}"#,
-        #"{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}"#,
+        #"{"type":"assistant","message":{"content":[{"type":"text","text":"sub"}]},"parent_tool_use_id":"toolu_1"}"#,
+        #"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"hm"}]}}"#,
     ]
     for line in lines {
         let e = ClaudeEvent.decode(Data(line.utf8))
         check(e == .other, "\(line) decoded as \(String(describing: e))")
     }
+    // Her own finished text block.
+    let done = ClaudeEvent.decode(Data(#"{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}"#.utf8))
+    check(done == .textDone, "text block decoded as \(String(describing: done))")
     check(ClaudeEvent.decode(Data("not json".utf8)) == nil, "garbage decoded")
     check(ClaudeEvent.decode(Data()) == nil, "empty line decoded")
 }

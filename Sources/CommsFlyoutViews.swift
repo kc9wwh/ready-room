@@ -1,8 +1,8 @@
 import SwiftUI
 
 // The COMMS flyout's drawing: an LCARS panel whose rail takes the state's color, the conversation so far,
-// and a strip that shows the mic level, a working sweep, her voice's spectrum, a tool waiting for your
-// APPROVE or DENY, or what went wrong.
+// and a strip that shows the mic level, a working sweep with what she's doing, her voice's spectrum, a tool
+// waiting for your APPROVE or DENY, or what went wrong.
 
 struct CommsFlyoutRoot: View {
     @ObservedObject var model: Model
@@ -165,12 +165,14 @@ struct CommsStrip: View {
                 label("TRANSCRIBING", t("info"))
             case .working:
                 if !wordsOnly { WorkingSweep(color: t("info"), off: t("dim").opacity(0.28)) }
+                // What she's doing, when a tool call says: "SEARCHING SLACK… · 0:12".
+                let doing = comms.activity ?? "WORKING"
                 if let since = comms.workingSince {
                     TimelineView(.periodic(from: since, by: 1)) { ctx in
-                        label("WORKING · \(elapsedText(ctx.date.timeIntervalSince(since)))", t("info"))
+                        label("\(doing) · \(elapsedText(ctx.date.timeIntervalSince(since)))", t("info"))
                     }
                 } else {
-                    label("WORKING", t("info"))
+                    label(doing, t("info"))
                 }
             case .speaking:
                 let speaking = label("\(comms.config.name) SPEAKING", t("info"))

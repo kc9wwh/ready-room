@@ -69,18 +69,30 @@ let commsModelTests: [(String, () throws -> Void)] = [
     var cancelled = false
     /// When set, `send` waits until cancelled, like a slow turn.
     var hang = false
+    /// When set, `send` waits until `release()` (which returns the next turn) or a cancel.
+    var hold = false
+    /// Streamed at the start of the next `send`, before any question.
+    var streams: [TurnProgress] = []
     /// Asked all at once at the start of the next `send`, which then waits until each is answered or withdrawn.
     var asks: [PermissionRequest] = []
     private(set) var answers: [(id: String, allow: Bool)] = []
     private var outstanding: Set<String> = []
     private var emit: ((PermissionEvent) -> Void)?
+    private var progress: ((TurnProgress) -> Void)?
     private var waiting: CheckedContinuation<Void, Never>?
+    private var released = false
 
-    func send(_ prompt: String, resume: String?, permissions: @escaping @MainActor (PermissionEvent) -> Void) async throws -> ClaudeTurn {
+    func send(_ prompt: String, resume: String?, permissions: @escaping @MainActor (PermissionEvent) -> Void,
+              progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn {
         calls.append((prompt, resume))
         // Like the runner, cancel() reaches only the turn running now.
         cancelled = false
+        released = false
         emit = permissions
+        self.progress = progress
+        let toStream = streams
+        streams = []
+        toStream.forEach { progress($0) }
         let toAsk = asks
         asks = []
         outstanding = Set(toAsk.map(\.requestID))
@@ -91,7 +103,18 @@ let commsModelTests: [(String, () throws -> Void)] = [
             await withCheckedContinuation { waiting = $0 }
             throw ClaudeRunError.cancelled
         }
+        if hold {
+            while !released && !cancelled { await withCheckedContinuation { waiting = $0 } }
+            if cancelled { throw ClaudeRunError.cancelled }
+        }
         return turns.isEmpty ? turn("Nothing on the books.") : turns.removeFirst()
+    }
+    /// More of the turn running now, as Claude Code would stream it.
+    func stream(_ p: TurnProgress) { progress?(p) }
+    /// A held turn ends with the next of `turns`.
+    func release() {
+        released = true
+        wake()
     }
     func answer(_ request: PermissionRequest, allow: Bool) {
         answers.append((request.requestID, allow))
@@ -148,6 +171,12 @@ func ask(_ id: String, _ tool: String = "Write", _ detail: String? = "/tmp/probe
     }
     func stop() {
         stopped += 1
+        let done = held
+        held = nil
+        done?()
+    }
+    /// Everything queued has played (with `holdFinish`).
+    func playOut() {
         let done = held
         held = nil
         done?()
@@ -331,13 +360,13 @@ func testHotkeyTapStartsNothing() {
         rig.model.hotkeyReleased()
         check(spin { rig.model.state == .standby && rig.agent.calls.count == 1 }, "hold didn't send: \(rig.model.state)")
 
-        // Busy: a press while she's working does nothing.
+        // Busy: a press while she's working cuts her off and listens (CommsStreamingTests has the rest).
         rig.agent.hang = true
         rig.talk()
         check(spin { rig.model.state == .working }, "not working")
         let started = rig.recorder.started
         rig.model.hotkeyPressed()
-        check(rig.recorder.started == started && rig.model.state == .working, "press while busy started the mic")
+        check(rig.recorder.started == started + 1 && rig.model.state == .listening, "press while busy didn't cut in: \(rig.model.state)")
         rig.model.close()
     }
 }

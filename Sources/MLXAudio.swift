@@ -40,11 +40,15 @@ final class MLXAudio: CommsSpeech {
         return data
     }
 
-    /// Whether the service answers at all; for the panel's status at launch.
-    func isUp() async -> Bool {
-        var req = URLRequest(url: Self.url(config, "/models"))
-        req.timeoutInterval = 3
-        return (try? await send(req)) != nil
+    /// The models mlx-audio has loaded, or nil if it doesn't answer (SpeechWarmup).
+    func loadedModels() async -> Set<String>? {
+        guard let data = try? await send(SpeechWarmup.listRequest(config: config)) else { return nil }
+        return SpeechWarmup.loadedModels(from: data) ?? []
+    }
+
+    /// Loads a model ahead of the first turn; false if mlx-audio couldn't.
+    func preload(_ model: String) async -> Bool {
+        (try? await send(SpeechWarmup.preloadRequest(model: model, config: config))) != nil
     }
 
     private func send(_ req: URLRequest) async throws -> Data {

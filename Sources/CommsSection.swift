@@ -85,20 +85,22 @@ struct CommsRow: View {
 
     private func talkButton(_ t: Theme) -> some View {
         let listening = comms.state == .listening
-        let busy = comms.state.isBusy
+        // While she's busy, TALK cuts her off and listens; only a question waiting for APPROVE or DENY blocks it.
+        let blocked = !listening && !comms.canTalk
         let shape = UnevenRoundedRectangle(topLeadingRadius: 11, bottomLeadingRadius: 11, bottomTrailingRadius: 4, topTrailingRadius: 4)
-        let hex = listening ? t.hexValue("accent") : t.hexValue(busy ? "pill" : "pillNext")
+        let hex = listening ? t.hexValue("accent") : t.hexValue(blocked ? "pill" : "pillNext")
+        let name = comms.config.name.capitalized
         return Button { comms.toggle() } label: {
             Text(listening ? "SEND" : "TALK")
                 .font(lfont(13, 600)).tracking(1)
                 .frame(width: CommsMetrics.talkWidth, height: 21)
                 .surface(t, hex, shape, solid: listening)
                 .contentShape(shape)
-                .opacity(busy ? 0.55 : 1)
+                .opacity(blocked ? 0.55 : 1)
         }
         .buttonStyle(PressDim())
-        .disabled(busy)
-        .help(listening ? "Send" : "Talk to \(comms.config.name.capitalized)")
+        .disabled(blocked)
+        .help(listening ? "Send" : comms.state.isBusy ? "Cut in: stop \(name) and talk" : "Talk to \(name)")
     }
 
     @ViewBuilder
@@ -116,12 +118,13 @@ struct CommsRow: View {
         case .listening: line("LISTENING", t("accent"))
         case .transcribing: line("TRANSCRIBING", t("info"))
         case .working:
+            let doing = comms.activity ?? "WORKING"
             if let since = comms.workingSince {
                 TimelineView(.periodic(from: since, by: 1)) { ctx in
-                    line("WORKING \(elapsedText(ctx.date.timeIntervalSince(since)))", t("info"))
+                    line("\(doing) \(elapsedText(ctx.date.timeIntervalSince(since)))", t("info"))
                 }
             } else {
-                line("WORKING", t("info"))
+                line(doing, t("info"))
             }
         case .speaking: line("\(name) SPEAKING", t("info"))
         case .awaitingApproval: line("AWAITING APPROVAL", t("warn"))

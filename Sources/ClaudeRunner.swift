@@ -61,7 +61,8 @@ final class ClaudeRunner: CommsAgent {
         self.config = config
     }
 
-    func send(_ prompt: String, resume: String?, permissions: @escaping @MainActor (PermissionEvent) -> Void) async throws -> ClaudeTurn {
+    func send(_ prompt: String, resume: String?, permissions: @escaping @MainActor (PermissionEvent) -> Void,
+              progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn {
         let cfg = config
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: cfg.workdir, isDirectory: &isDir), isDir.boolValue else {
@@ -76,9 +77,9 @@ final class ClaudeRunner: CommsAgent {
         // Closed meanwhile: don't start a turn nobody wants.
         guard !Task.isCancelled else { throw ClaudeRunError.cancelled }
         let run = ClaudeProcess(executable: path, arguments: Self.arguments(resume: resume, spokenStyle: Self.spokenStyle),
-                                workdir: cfg.workdir, prompt: prompt, timeout: cfg.turnTimeoutSeconds) { event in
-            DispatchQueue.main.async { MainActor.assumeIsolated { permissions(event) } }
-        }
+                                workdir: cfg.workdir, prompt: prompt, timeout: cfg.turnTimeoutSeconds,
+                                permissions: { event in DispatchQueue.main.async { MainActor.assumeIsolated { permissions(event) } } },
+                                progress: { event in DispatchQueue.main.async { MainActor.assumeIsolated { progress(event) } } })
         current = run
         saving = run
         defer { if current === run { current = nil } }

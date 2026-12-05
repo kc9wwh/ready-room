@@ -35,6 +35,13 @@ final class CommsController {
     private var applied: DaxConfig?
     /// Spotify was playing when you started talking, so it plays again after.
     private var resumeSpotify = false
+    /// mlx-audio's state and her models' warm-up (SpeechWarmup).
+    private var serverWatch = SpeechServerWatch()
+    private var nextLook: DispatchWorkItem?
+    private var nextLookDue: Date?
+    private var looking = false
+    private var wakeObserver: NSObjectProtocol?
+    private var noteWatch: AnyCancellable?
 
     init(app: Model) {
         self.app = app
@@ -103,7 +110,25 @@ final class CommsController {
         stateWatch = comms.$state.removeDuplicates().sink { [weak self] state in
             DispatchQueue.main.async { self?.refloat(state: state) }
         }
+        // A turn that found mlx-audio down: look again soon, so the note clears when it's back.
+        noteWatch = comms.$standbyNote.removeDuplicates().sink { [weak self] note in
+            guard note == CommsModel.offlineNote else { return }
+            DispatchQueue.main.async { self?.scheduleLook(after: SpeechServerWatch.downInterval) }
+        }
+        // mlx-audio may have restarted, or dropped her models, while the Mac slept.
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.serverWatch.woke()
+                self.scheduleLook(after: Self.wakeDelay)
+            }
+        }
     }
+
+    /// After wake, mlx-audio gets a moment to come back before the look.
+    private static let wakeDelay: TimeInterval = 5
 
     func place() { slot.place() }
 
@@ -113,6 +138,8 @@ final class CommsController {
     private func apply(_ cfg: DaxConfig) {
         guard cfg != applied else { return }
         let wasEnabled = applied?.enabled ?? false
+        let speechChanged = applied.map { $0.mlxAudioURL != cfg.mlxAudioURL || SpeechWarmup.wanted($0) != SpeechWarmup.wanted(cfg)
+            || $0.preload != cfg.preload } ?? true
         applied = cfg
         // `config` isn't @Published: the views that read it (the row, the strip, VOICE) look again.
         comms.objectWillChange.send()
@@ -124,6 +151,8 @@ final class CommsController {
         flyoutWindow?.sync()
         syncSurfaces(open: comms.isOpen)
         guard cfg.enabled else {
+            nextLook?.cancel()
+            nextLook = nil
             hotkey.unregister()
             comms.close()
             comms.hotkeyHint = nil
@@ -131,7 +160,7 @@ final class CommsController {
             return
         }
         registerHotkey(cfg.hotkey)
-        if !wasEnabled { checkSpeechServer() }
+        if !wasEnabled || speechChanged { lookAtSpeechServer() }
     }
 
     /// Shows the surface that matches `open` and `dax.display`, hides the other, and keeps the viz driver
@@ -227,13 +256,51 @@ final class CommsController {
         }
     }
 
-    /// A word on the panel at launch if mlx-audio isn't running, rather than at the first failed turn.
-    private func checkSpeechServer() {
+    // MARK: mlx-audio and warm-up
+
+    /// Looks at mlx-audio now: shows or clears MLX-AUDIO OFFLINE, loads any of her models it hasn't loaded
+    /// (SpeechWarmup), then schedules the next look. At launch, so the first turn isn't slow; and on a poll,
+    /// so it notices mlx-audio coming back or restarting.
+    private func lookAtSpeechServer() {
+        guard comms.config.enabled, !looking else { return }
+        nextLook?.cancel()
+        nextLook = nil
+        looking = true
         Task { [weak self] in
             guard let self else { return }
-            let up = await speech.isUp()
-            if !up, comms.standbyNote == nil { comms.standbyNote = CommsModel.offlineNote }
+            let cfg = self.comms.config
+            let loaded = await self.speech.loadedModels()
+            let step = self.serverWatch.saw(loaded, wanted: SpeechWarmup.wanted(cfg), preload: cfg.preload)
+            if step.offline {
+                if self.comms.standbyNote == nil { self.comms.standbyNote = CommsModel.offlineNote }
+            } else if self.comms.standbyNote == CommsModel.offlineNote {
+                self.comms.standbyNote = nil
+            }
+            for model in step.load {
+                let ok = await self.speech.preload(model)
+                self.serverWatch.loaded(model, ok: ok)
+                if !ok { NSLog("Ready Room: mlx-audio couldn't load \(model)") }
+            }
+            self.looking = false
+            self.scheduleLook(after: step.next)
         }
+    }
+
+    /// The next look, unless one is due sooner.
+    private func scheduleLook(after seconds: TimeInterval) {
+        guard comms.config.enabled, !looking else { return }
+        let due = Date().addingTimeInterval(seconds)
+        if let next = nextLookDue, next <= due, nextLook != nil { return }
+        nextLook?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                self?.nextLook = nil
+                self?.lookAtSpeechServer()
+            }
+        }
+        nextLook = work
+        nextLookDue = due
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
     /// Spotify pauses while you talk and she answers, and plays again after, if it was playing.
