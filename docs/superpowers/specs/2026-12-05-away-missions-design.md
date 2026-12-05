@@ -156,8 +156,8 @@ A sketch, newest at the bottom as MISSIONS is today:
        Bash script and a Fleet policy for Globex
        WRITE · ~/repos/fleet-gitops/…   [APPROVE] [DENY]
 [DONE] Initech TODO: macOS 26 support                  ×
-       Research from Monday's call
-       FINDINGS ↗   2 ASSUMPTIONS
+       Found two open issues and wrote up what's missing…
+       FINDINGS ↗   2 TO CHECK
 ```
 
 - **Row 1:** a status chip, the title, and either the elapsed time while it runs or × once it's finished. The chips:
@@ -168,11 +168,11 @@ A sketch, newest at the bottom as MISSIONS is today:
   - FAULT
   - ENDED, cancelled
   - INT, interrupted by a restart
-- **Row 2:** the description.
+- **Row 2:** the description, or once it's done, the result's summary. (Changed after Josh's first voice test, when a done card's summary showed nowhere.)
 - **Row 3:**
   - Running: the status line with phase 1's working sweep.
   - Waiting: the tool, with APPROVE and DENY.
-  - Done: the result links (URLs open in the browser, paths in Finder) and the number of assumptions, which shows them when clicked.
+  - Done: the result links, each its label's first word (URLs open in the browser, paths in Finder), and "N TO CHECK", the assumptions, which shows them when clicked. Missions list at most three, only guesses Josh should check before using the result.
   - Fault: the error, with RESUME.
   - Interrupted: RESUME.
 - **Blinking:**

@@ -65,8 +65,10 @@ struct MissionCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 corner(t)
             }
-            Text(mission.description)
-                .font(lfont(13)).foregroundColor(t("dim")).lineLimit(1).truncationMode(.tail)
+            // What was asked, or once it's done, what came back.
+            Text(mission.secondLine)
+                .font(lfont(13)).foregroundColor(t(mission.status == .done ? "labelHi" : "dim")).lineLimit(1).truncationMode(.tail)
+                .help(mission.secondLine)
                 .padding(.leading, Self.codeWidth + Self.gap)
             detail(t)
                 .padding(.leading, Self.codeWidth + Self.gap)
@@ -163,30 +165,31 @@ struct MissionCard: View {
         }
     }
 
-    /// Link pills and the assumptions pill. When they don't fit, the assumptions label shortens, then the links give way.
+    /// Link pills, each its label's first word, and the pill for what to check. When they don't fit, the arrows go,
+    /// then "N TO CHECK" becomes "N"; a label is never cut.
     @ViewBuilder
     private func results(_ t: Theme) -> some View {
         let r = mission.result
         let n = r?.assumptions.count ?? 0
         if r?.links.isEmpty != false && n == 0 {
-            line((r?.summary ?? "FINISHED").uppercased(), t("dim")).help(r?.summary ?? "")
+            line("FINISHED", t("dim"))
         } else {
             ViewThatFits(in: .horizontal) {
-                resultRow(t, assumptions: "\(n) \(n == 1 ? "ASSUMPTION" : "ASSUMPTIONS")", fixedLinks: true)
-                resultRow(t, assumptions: "\(n) ASSUMED", fixedLinks: true)
-                resultRow(t, assumptions: "+\(n)", fixedLinks: false)
+                resultRow(t, assumptions: AwayMission.checkLabel(n), arrows: true)
+                resultRow(t, assumptions: AwayMission.checkLabel(n), arrows: false)
+                resultRow(t, assumptions: "\(n)", arrows: false)
             }
         }
     }
 
-    private func resultRow(_ t: Theme, assumptions label: String, fixedLinks: Bool) -> some View {
+    private func resultRow(_ t: Theme, assumptions label: String, arrows: Bool) -> some View {
         let r = mission.result
         let assumptions = r?.assumptions ?? []
         return HStack(spacing: 6) {
             ForEach(Array((r?.links ?? []).enumerated()), id: \.offset) { _, link in
-                TodoPill(theme: t, label: "\(link.label.uppercased()) ↗", hex: t.hexValue("info"), on: true) { open(link) }
-                    .fixedSize(horizontal: fixedLinks, vertical: false)
-                    .help(link.target)
+                TodoPill(theme: t, label: arrows ? "\(link.shortLabel) ↗" : link.shortLabel, hex: t.hexValue("info"), on: true) { open(link) }
+                    .fixedSize()
+                    .help("\(link.label): \(link.target)")
             }
             if !assumptions.isEmpty {
                 TodoPill(theme: t, label: label, on: showAssumptions) {

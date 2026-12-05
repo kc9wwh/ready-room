@@ -7,6 +7,7 @@ let missionRunTests: [(String, () throws -> Void)] = [
     ("testResultBadJSONFallsBack", testResultBadJSONFallsBack),
     ("testRulesNameTheFolder", testRulesNameTheFolder),
     ("testRulesAskForPlainReads", testRulesAskForPlainReads),
+    ("testRulesAskForAShortResult", testRulesAskForAShortResult),
     ("testArgumentsShape", testArgumentsShape),
     ("testArgumentsResume", testArgumentsResume),
     ("testFirstPromptHasFolder", testFirstPromptHasFolder),
@@ -62,6 +63,12 @@ func testRulesNameTheFolder() {
 func testRulesAskForPlainReads() {
     let text = MissionRules.text(folder: "/r/m1")
     check(text.contains("one plain command per call"), "rules \(text)")
+}
+
+/// A live result had long link labels and seven assumptions, mostly notes on how it worked.
+func testRulesAskForAShortResult() {
+    let text = MissionRules.text(folder: "/r/m1")
+    check(text.contains("one word") && text.contains("at most three") && text.contains("before using"), "rules \(text)")
 }
 
 func testArgumentsShape() {

@@ -3,6 +3,9 @@ import Foundation
 let awayMissionTests: [(String, () throws -> Void)] = [
     ("testStoreRoundTrips", testStoreRoundTrips),
     ("testCardRanks", testCardRanks),
+    ("testDoneCardShowsSummary", testDoneCardShowsSummary),
+    ("testLinkShortLabel", testLinkShortLabel),
+    ("testCheckLabel", testCheckLabel),
     ("testCardFitKeepsCardsThatWantJosh", testCardFitKeepsCardsThatWantJosh),
     ("testCardFitNewestWhenRanksTie", testCardFitNewestWhenRanksTie),
     ("testStoreMissingIsEmpty", testStoreMissingIsEmpty),
@@ -85,6 +88,30 @@ func testFolderEmptySlug() {
 func testStatusCodes() {
     check(AwayStatus.allCases.map(\.code) == ["QUEUED", "ACT", "WAIT", "DONE", "FAULT", "ENDED", "INT"],
           "codes \(AwayStatus.allCases.map(\.code))")
+}
+
+/// Once done, the card's second row says what came back instead of what was asked.
+func testDoneCardShowsSummary() {
+    check(sampleMission("M1", .done).secondLine == "FR drafted", "done \(sampleMission("M1", .done).secondLine)")
+    check(sampleMission("M1", .running).secondLine == "FR from Tuesday's Acme call", "running")
+    var blank = sampleMission("M1", .done)
+    blank.result = MissionResult(summary: "  ", links: [], assumptions: [])
+    check(blank.secondLine == "FR from Tuesday's Acme call", "blank summary \(blank.secondLine)")
+}
+
+/// "Draft markdown", "Pre-filled GitHub issue" and "Source Gong call (11-30)" were cut to "DRAFT…", "PRE-FILL…"
+/// and "SOURCE…": a pill shows the label's first word, whole.
+func testLinkShortLabel() {
+    let cases = ["Draft markdown": "DRAFT", "Pre-filled GitHub issue": "PRE-FILLED", "Source Gong call (11-30)": "SOURCE",
+                 "ISSUE": "ISSUE", "(Gong) call": "GONG", "  ": "LINK"]
+    for (label, want) in cases {
+        let got = MissionLink(label: label, target: "x").shortLabel
+        check(got == want, "\(label) → \(got), want \(want)")
+    }
+}
+
+func testCheckLabel() {
+    check(AwayMission.checkLabel(1) == "1 TO CHECK" && AwayMission.checkLabel(3) == "3 TO CHECK", "check label")
 }
 
 func testCardRanks() {

@@ -11,7 +11,7 @@ enum MissionRules {
         - Read with your MCP tools when you can. For a shell read, run one plain command per call, with no loops or pipes, so it doesn't wait for approval.
         - Never send, post, file, schedule or push anything. Prepare drafts and links instead.
         - To build a pre-filled GitHub issue link, call the issue_link tool. Don't run code to encode it.
-        - When you're done, end your reply with a fenced block tagged mission-result holding JSON: {"summary": "<one line>", "links": [{"label": "<short>", "target": "<URL or absolute path>"}], "assumptions": ["<each call you made>"]}
+        - When you're done, end your reply with a fenced block tagged mission-result holding JSON: {"summary": "<one short sentence: what you made or found>", "links": [{"label": "<one word, like Draft, Issue or Call>", "target": "<URL or absolute path>"}], "assumptions": ["<a guess Josh should check before using the result>"]}. List at most three assumptions, most important first, and leave out notes on how you worked.
         """
     }
 }

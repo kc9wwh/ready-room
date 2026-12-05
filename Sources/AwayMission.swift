@@ -34,6 +34,16 @@ struct MissionLink: Codable, Equatable {
     let target: String
 }
 
+extension MissionLink {
+    /// A pill's text: the label's first word, whole, in capitals. "Pre-filled GitHub issue" is "PRE-FILLED".
+    var shortLabel: String {
+        let word = label.split(whereSeparator: \.isWhitespace)
+            .map { $0.filter { $0.isLetter || $0.isNumber || $0 == "-" } }
+            .first { !$0.isEmpty }
+        return word.map { String($0).uppercased() } ?? "LINK"
+    }
+}
+
 /// What a mission reports when it's done: a one-line summary, its links, and the calls it made on its own.
 struct MissionResult: Codable, Equatable {
     let summary: String
@@ -72,6 +82,16 @@ extension AwayMission {
 
     /// Which cards MISSIONS keeps when they don't all fit: ones that want Josh, then live ones, then the rest.
     var keepRank: Int { wantsJosh ? 2 : status.isLive ? 1 : 0 }
+
+    /// The card's second row: what was asked, or once it's done, what came back.
+    var secondLine: String {
+        guard status == .done, let summary = result?.summary.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty
+        else { return description }
+        return summary
+    }
+
+    /// The pill that opens a done card's assumptions.
+    static func checkLabel(_ count: Int) -> String { "\(count) TO CHECK" }
 }
 
 /// Which cards fit in MISSIONS.

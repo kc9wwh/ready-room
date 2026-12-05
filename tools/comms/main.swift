@@ -465,10 +465,13 @@ MainActor.assumeIsolated {
 /// The MISSIONS cards: every state, five at once, and assumptions open; and the COMMS row's light.
 @MainActor
 func renderMissionScenes(model: Model, spectrum: SpectrumMonitor, opened: Date, out: String) {
-    let fr = MissionResult(summary: "FR drafted for SCIM group sync",
-                           links: [MissionLink(label: "Create issue", target: "https://github.com/fleetdm/fleet/issues/new?title=x"),
-                                   MissionLink(label: "Draft", target: "/tmp/M1/fr.md")],
-                           assumptions: ["No Gong snippet for that part of the call", "Labeled it customer-acme from Salesforce"])
+    // Three links, as a feature request mission returns them; a longer label shows its first word.
+    let fr = MissionResult(summary: "Drafted an FR for SCIM group sync from Tuesday's Acme call. The draft is saved and the issue link is ready.",
+                           links: [MissionLink(label: "Draft", target: "/tmp/M1/fr.md"),
+                                   MissionLink(label: "Issue", target: "https://github.com/fleetdm/fleet/issues/new?title=x"),
+                                   MissionLink(label: "Gong call (12-01)", target: "https://app.gong.io/call?id=1")],
+                           assumptions: ["No Gong snippet for that part of the call", "Labeled it customer-acme from Salesforce",
+                                         "Treated SCIM groups as the ask, not SCIM users"])
     let finished = [
         card("M1", "Acme SSO feature request", "FR from Tuesday's Acme call: SCIM group sync", .done, minutes: 14, result: fr),
         card("M2", "Globex FileVault key rotation", "Bash script and a Fleet policy for Globex", .fault, minutes: 30,
