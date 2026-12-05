@@ -166,9 +166,9 @@ struct CommsVoiceSection: View {
     private func buttons(_ t: Theme) -> some View {
         let listening = comms.state == .listening
         return HStack(spacing: 6) {
-            // The column's TALK: SEND while listening, and nothing to do while she's busy.
+            // The column's TALK: SEND while listening, and a cut-in while she's busy, unless a question waits.
             TodoPill(theme: t, label: listening ? "SEND" : "TALK", hex: t.hexValue(listening ? "accent" : "pillNext"), on: true,
-                     enabled: !comms.state.isBusy, width: 64) { comms.toggle() }
+                     enabled: listening || comms.canTalk, width: 64) { comms.toggle() }
             TodoPill(theme: t, label: "MUTE", on: comms.muted) { comms.muted.toggle() }
                 .help(comms.muted ? "Muted: replies show as text. Click to hear them" : "Mute: show replies as text, unspoken")
             TodoPill(theme: t, label: "NEW MISSION") { comms.newMission() }

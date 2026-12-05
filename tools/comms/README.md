@@ -1,6 +1,6 @@
 # COMMS renders
 
-Renders the COMMS row and its flyout in every state (standby, the first-run mic prompt, listening, transcribing, working, speaking, a tool awaiting approval (alone and with more queued), needs approval, a fault, a long history, and speaking over a pale wallpaper) with stub services, so nothing listens, speaks or runs `claude`. Tasks and the session go to a scratch folder in the temp directory, never `~/.config/ready-room/`.
+Renders the COMMS row and its flyout in every state (standby, the first-run mic prompt, listening, transcribing, working, working with a tool status line (before and after she says what she's doing), speaking, a tool awaiting approval (alone and with more queued), needs approval, a fault, a long history, and speaking over a pale wallpaper) with stub services, so nothing listens, speaks or runs `claude`. Tasks and the session go to a scratch folder in the temp directory, never `~/.config/ready-room/`.
 
 ```bash
 swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name ReadyRoom \

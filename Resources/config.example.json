@@ -54,6 +54,7 @@
     "display": "flyout",
     "visualizer": "ring",
     "visualizerInFlyout": true,
-    "briefing": true
+    "briefing": true,
+    "preload": true
   }
 }

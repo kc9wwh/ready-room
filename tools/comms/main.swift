@@ -104,6 +104,8 @@ let earlier = [
                   dax: "Launch readiness review at four, then family dinner at six. You've a clear hour and a half before the first."),
 ]
 let pending = earlier + [CommsExchange(id: 1, you: "Draft a reply to Sam saying I'll have the RFC notes by Monday.", dax: nil)]
+/// Mid-turn in phase 2: she said what she's about to do, and the tool is running.
+let preamble = earlier + [CommsExchange(id: 1, you: "Anything from Sam in Slack today?", dax: "Let me check Slack.")]
 let answered = earlier + [CommsExchange(id: 1, you: "Draft a reply to Sam saying I'll have the RFC notes by Monday.",
                                         dax: "Drafted. It says you'll send the RFC notes Monday morning and thanks Sam for the patience. Want me to send it?")]
 
@@ -284,6 +286,7 @@ struct PanelScene {
     var standbyNote: String? = nil
     var muted = false
     var kind = DaxVisualizerKind.ring
+    var activity: String? = nil
 }
 
 let calendarDone = CommsExchange(id: 0, you: "What's next on my calendar?",
@@ -351,6 +354,15 @@ MainActor.assumeIsolated {
         render(CommsScene(model: model, comms: comms, flyout: flyout, spectrum: spectrum, light: light),
                width: CommsScene.width, height: CommsScene.height, crop: 400, scale: 2, to: "\(out)/comms-\(name).png")
     }
+    // Working with a status line from her tool call, before and after she says what she's doing.
+    for (name, exchanges) in [("working-tool", pending), ("working-preamble", preamble)] {
+        let comms = demoComms()
+        comms.stage(.working, exchanges: exchanges, workingSince: Date().addingTimeInterval(-12), activity: "SEARCHING SLACK")
+        let flyout = CommsFlyoutState()
+        flyout.phase = .open
+        render(CommsScene(model: model, comms: comms, flyout: flyout, spectrum: spectrum),
+               width: CommsScene.width, height: CommsScene.height, crop: 400, scale: 2, to: "\(out)/comms-\(name).png")
+    }
     // The flyout as the app draws it: DOCK ▸ before PIN, and the chosen visualizer at 58 pt while she speaks.
     let docked = demoComms(), ringing = demoComms()
     docked.stage(.standby, exchanges: earlier)
@@ -375,6 +387,9 @@ MainActor.assumeIsolated {
         PanelScene(name: "standby", state: .standby, exchanges: []),
         PanelScene(name: "listening", state: .listening, exchanges: [calendarDone, ciDone], level: 0.62),
         PanelScene(name: "working", state: .working, exchanges: [calendarDone, ciDone, CommsExchange(id: 2, you: summaryAsk, dax: nil)]),
+        PanelScene(name: "working-tool", state: .working,
+                   exchanges: [calendarDone, ciDone, CommsExchange(id: 2, you: summaryAsk, dax: "Let me pull the thread up.")],
+                   activity: "READING SLACK"),
         PanelScene(name: "speaking", state: .speaking, exchanges: speakingRows),
         PanelScene(name: "approval", state: .awaitingApproval(write),
                    exchanges: [calendarDone, ciDone, CommsExchange(id: 2, you: summaryAsk, dax: summaryReply, status: .done),
@@ -394,7 +409,7 @@ MainActor.assumeIsolated {
         let missions = scene.exchanges.map { CommsMission(id: $0.id, title: missionTitle($0.you), started: opened, status: $0.status) }
         comms.stage(scene.state, exchanges: scene.exchanges, level: scene.level, workingSince: Date().addingTimeInterval(-12),
                     waiting: scene.waiting, exchangeCount: scene.count, channelOpened: scene.exchanges.isEmpty ? nil : opened,
-                    missions: missions, openMission: missions.last?.id)
+                    missions: missions, openMission: missions.last?.id, activity: scene.activity)
         comms.standbyNote = scene.standbyNote
         comms.muted = scene.muted
         let viz = VizDriver(comms: comms, spectrum: spectrum)
