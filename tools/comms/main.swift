@@ -194,27 +194,29 @@ func render(_ view: some View, width: CGFloat, height: CGFloat, crop: CGFloat, s
 
 /// The visualizer sheet: the ring at 260 pt and 58 pt in each mode, over the stand-in wallpaper.
 struct VizSheet: View {
+    let kind: DaxVisualizerKind
     let frames: [VizFrame]
     let theme: Theme
-    static let cell: CGFloat = 290
-    static let width = cell * 6
+    /// Wide visualizers need a wider cell than the 290 pt the ring fits in.
+    static func cell(_ kind: DaxVisualizerKind) -> CGFloat { max(290, VizSignal.size(of: kind, height: VizSignal.panelHeight(kind)).width + 14) }
+    static func width(_ kind: DaxVisualizerKind) -> CGFloat { cell(kind) * 6 }
     static let height: CGFloat = 260 + 58 + 70
 
     var body: some View {
         VStack(spacing: 20) {
             HStack(spacing: 0) {
                 ForEach(0..<frames.count, id: \.self) { i in
-                    DaxVisualizer(kind: .ring, frame: frames[i], theme: theme, height: 260).frame(width: Self.cell)
+                    DaxVisualizer(kind: kind, frame: frames[i], theme: theme, height: VizSignal.panelHeight(kind)).frame(width: Self.cell(kind))
                 }
             }
             HStack(spacing: 0) {
                 ForEach(0..<frames.count, id: \.self) { i in
-                    DaxVisualizer(kind: .ring, frame: frames[i], theme: theme, height: VizSignal.miniHeight).frame(width: Self.cell)
+                    DaxVisualizer(kind: kind, frame: frames[i], theme: theme, height: VizSignal.miniHeight).frame(width: Self.cell(kind))
                 }
             }
         }
         .padding(.top, 25)
-        .frame(width: Self.width, height: Self.height, alignment: .top)
+        .frame(width: Self.width(kind), height: Self.height, alignment: .top)
         .background(LinearGradient(colors: [Color(hex: "#101828"), Color(hex: "#1E3A4C")], startPoint: .topLeading, endPoint: .bottomTrailing))
     }
 }
@@ -275,7 +277,10 @@ MainActor.assumeIsolated {
         render(CommsScene(model: model, comms: comms, flyout: flyout, spectrum: spectrum, light: light),
                width: CommsScene.width, height: CommsScene.height, crop: 400, scale: 2, to: "\(out)/comms-\(name).png")
     }
-    render(VizSheet(frames: vizFrames(), theme: model.theme), width: VizSheet.width, height: VizSheet.height,
-           crop: VizSheet.height, scale: 2, to: "\(out)/viz-ring.png")
+    let vizStates = vizFrames()
+    for (kind, name) in [(DaxVisualizerKind.ring, "ring"), (.bloom, "bloom"), (.mesh, "mesh"), (.scope, "scope")] {
+        render(VizSheet(kind: kind, frames: vizStates, theme: model.theme), width: VizSheet.width(kind), height: VizSheet.height,
+               crop: VizSheet.height, scale: 2, to: "\(out)/viz-\(name).png")
+    }
     try? FileManager.default.removeItem(at: scratch)
 }

@@ -78,7 +78,7 @@ final class VizDriver: ObservableObject {
     }
 }
 
-/// Picks the visualizer for a kind and sizes it. The other kinds draw the ring until they exist.
+/// Picks the visualizer for a kind and sizes it.
 struct DaxVisualizer: View {
     let kind: DaxVisualizerKind
     let frame: VizFrame
@@ -88,7 +88,15 @@ struct DaxVisualizer: View {
 
     var body: some View {
         let size = VizSignal.size(of: kind, height: height)
-        VizRing(frame: frame, theme: theme, size: size.height, label: label ?? frame.mode.label)
-            .frame(width: size.width, height: size.height)
+        let text = label ?? frame.mode.label
+        Group {
+            switch kind {
+            case .ring: VizRing(frame: frame, theme: theme, size: size.height, label: text)
+            case .bloom: VizBloom(frame: frame, theme: theme, size: size.height, label: text)
+            case .mesh: VizMesh(frame: frame, theme: theme, size: size.height)
+            case .scope: VizScope(frame: frame, theme: theme, size: size.height)
+            }
+        }
+        .frame(width: size.width, height: size.height)
     }
 }
