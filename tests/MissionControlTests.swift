@@ -3,6 +3,7 @@ import Foundation
 let missionControlTests: [(String, () throws -> Void)] = [
     ("testStartRunsAndCreatesFolder", testStartRunsAndCreatesFolder),
     ("testSessionKeptWhenItStarts", testSessionKeptWhenItStarts),
+    ("testStaleResumeStartsOver", testStaleResumeStartsOver),
     ("testSixthIsQueued", testSixthIsQueued),
     ("testWaitingCountsTowardFive", testWaitingCountsTowardFive),
     ("testDoneWithResult", testDoneWithResult),
@@ -382,6 +383,30 @@ func testSessionKeptWhenItStarts() {
         check(spin { rig.agent.calls.count == 2 }, "no resumed run")
         check(rig.agent.calls.last?.resume == "s-early" && rig.agent.calls.last?.prompt == MissionPrompt.restarted,
               "call \(String(describing: rig.agent.calls.last))")
+    }
+}
+
+/// Claude Code deletes old transcripts, so a month-old card can name a conversation that's gone. It starts over
+/// from the brief, carrying what was said, instead of showing a fake DONE and failing the same way every time.
+func testStaleResumeStartsOver() {
+    onMain {
+        let rig = MissionRig(preload: MissionFile(nextNumber: 3, missions: [sampleMission("M1", .done), sampleMission("M2", .fault)]))
+        defer { rig.agent.drain() }
+        let gone = ClaudeTurn(sessionID: nil, result: nil, streamedText: "", stderr: "No conversation found with session ID: s-M1")
+        let brief = MissionPrompt.first(brief: "Draft the FR", folder: "/r/2026-12-05-acme")
+        check(rig.control.message(id: "M1", text: "Add the Gong link") == .sent, "not sent")
+        check(spin { rig.agent.calls.count == 1 } && rig.agent.calls[0].resume == "s-M1", "no resumed run")
+        rig.agent.finish("M1", gone)
+        guard (spin { rig.agent.calls.count == 2 }) else { return check(false, "didn't start over: \(rig.status("M1").map { "\($0)" } ?? "")") }
+        check(rig.agent.calls[1].resume == nil && rig.agent.calls[1].prompt == brief + "\n\nAdd the Gong link",
+              "call \(rig.agent.calls[1])")
+        check(rig.status("M1") == .running && rig.mission("M1")?.sessionID == nil, "M1 \(String(describing: rig.mission("M1")))")
+        // RESUME's "carry on" means nothing in a new conversation: just the brief.
+        rig.control.resume(id: "M2")
+        guard (spin { rig.agent.calls.count == 3 }) else { return check(false, "no M2 run") }
+        rig.agent.finish("M2", ClaudeTurn(sessionID: nil, result: nil, streamedText: "", stderr: "No conversation found with session ID: s-M2"))
+        check(spin { rig.agent.calls.count == 4 } && rig.agent.calls[3].prompt == brief && rig.agent.calls[3].resume == nil,
+              "M2 call \(rig.agent.calls.last.map { "\($0)" } ?? "none")")
     }
 }
 

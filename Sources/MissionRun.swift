@@ -51,6 +51,8 @@ final class MissionRunner: MissionAgent {
     /// The path of a run's MCP config, or nil while Ready Room's mission server is down.
     private let missionConfig: (_ folder: String) -> String?
     private var runs: [String: ClaudeProcess] = [:]
+    /// Each mission's last CLI: its run ended at the result, but it saves the conversation before it exits.
+    private var saving: [String: ClaudeProcess] = [:]
     private var resolved: (configured: String, path: String)?
 
     init(config: DaxConfig, missionConfig: @escaping (_ folder: String) -> String?) {
@@ -68,6 +70,11 @@ final class MissionRunner: MissionAgent {
         }
         guard let mcp = missionConfig(folder) else { throw ClaudeRunError.failed("Mission tools are offline") }
         let path = try await claudePath(cfg)
+        // Two CLIs on one conversation at once could garble it: the last run finishes saving first.
+        if let last = saving[id] {
+            await last.exited(within: ClaudeRunner.saveGrace)
+            if saving[id] === last { saving[id] = nil }
+        }
         guard !Task.isCancelled else { throw ClaudeRunError.cancelled }
         let args = MissionArguments.make(resume: resume, model: cfg.missionModel, rules: MissionRules.text(folder: folder),
                                          allow: cfg.missionAllow, mcpConfig: mcp)
@@ -76,6 +83,7 @@ final class MissionRunner: MissionAgent {
                                 permissions: { event in DispatchQueue.main.async { MainActor.assumeIsolated { permissions(event) } } },
                                 progress: { event in DispatchQueue.main.async { MainActor.assumeIsolated { progress(event) } } })
         runs[id] = run
+        saving[id] = run
         defer { if runs[id] === run { runs[id] = nil } }
         return try await withTaskCancellationHandler {
             try await run.result()

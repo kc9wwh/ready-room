@@ -66,6 +66,32 @@ struct AwayMission: Codable, Equatable, Identifiable {
 }
 
 /// `<root>/<yyyy-MM-dd>-<slug>`, with `-2`, `-3`, … when that's taken.
+extension AwayMission {
+    /// Waiting for Josh's approval, or finished or failed and not clicked yet: its chip blinks.
+    var wantsJosh: Bool { status == .waiting || ((status == .done || status == .fault) && !seen) }
+
+    /// Which cards MISSIONS keeps when they don't all fit: ones that want Josh, then live ones, then the rest.
+    var keepRank: Int { wantsJosh ? 2 : status.isLive ? 1 : 0 }
+}
+
+/// Which cards fit in MISSIONS.
+enum CardFit {
+    /// Rows to show in `height`: the highest rank first and the newest first within a rank, as many as fit.
+    /// Shown rows keep their order on screen.
+    static func shown(heights: [CGFloat], ranks: [Int], in height: CGFloat, spacing: CGFloat) -> [Bool] {
+        var shown = Array(repeating: false, count: heights.count)
+        var used: CGFloat = 0
+        let order = heights.indices.sorted { ranks[$0] != ranks[$1] ? ranks[$0] > ranks[$1] : $0 > $1 }
+        for i in order {
+            let next = used + heights[i] + (used > 0 ? spacing : 0)
+            guard next <= height + 0.5 else { continue }
+            shown[i] = true
+            used = next
+        }
+        return shown
+    }
+}
+
 enum MissionFolder {
     static let slugLimit = 40
 

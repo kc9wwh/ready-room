@@ -63,7 +63,7 @@ struct DaxBriefing {
 
     private var missionLines: [String] {
         guard let missions, !missions.isEmpty else { return [] }
-        return ["Away missions:"] + missions.map { "- \($0)" }
+        return ["Away missions:"] + missions.map { "- \(Self.oneLine($0))" }
     }
 
     // MARK: Weather

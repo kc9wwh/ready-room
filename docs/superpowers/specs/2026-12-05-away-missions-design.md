@@ -188,7 +188,7 @@ A sketch, newest at the bottom as MISSIONS is today:
 Josh's call: the cards replace them.
 - MISSIONS shows only away-mission cards. Its header counts them: "N RUNNING · M FINISHED".
 - Dax's own conversation lives in VOICE and LOG. Her own approvals keep showing in VOICE, as they do now.
-- The VOICE button goes back to **NEW CONVO**, and the menu item to **New Conversation**. They start a new conversation with Dax and leave mission cards alone.
+- The VOICE button stays **NEW MISSION**, and the menu item **New Mission** (Josh, after trying the build; this design had sent them back to NEW CONVO). They start a new conversation with Dax and leave mission cards alone.
 - #8's per-conversation model (`CommsMission`, `missions`, `openMission`, `joinMission`) and its tests are removed or reused for the cards. That's the builder's call.
 
 ### Dax hears about missions
@@ -246,5 +246,5 @@ Check these while reading. Each is easy to change:
 - The review step is the result link. Josh files the issue himself.
 - Mission tools over a local MCP server.
 - Missions read freely and ask before changing anything (Permissions).
-- Cards replace the per-conversation MISSIONS rows, and NEW MISSION goes back to NEW CONVO.
+- Cards replace the per-conversation MISSIONS rows. NEW MISSION keeps its label (decided after the first install; it had gone back to NEW CONVO with the cards).
 - Missions run on Sonnet by default.

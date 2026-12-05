@@ -7,7 +7,16 @@ let missionToolsTests: [(String, () throws -> Void)] = [
     ("testMissingArgTool", testMissingArgTool),
     ("testIssueLinkEncodes", testIssueLinkEncodes),
     ("testIssueLinkTooLong", testIssueLinkTooLong),
+    ("testIssueLinkBodiesDontOverwrite", testIssueLinkBodiesDontOverwrite),
+    ("testFullDetail", testFullDetail),
+    ("testListShowsWhatItWaitsOn", testListShowsWhatItWaitsOn),
 ]
+
+private let longCommand = "gh issue list -R fleetdm/fleet --label customer-acme --state open --json number,title,labels,assignees --limit 200 | jq '.[] | .number'"
+
+private func asking(_ id: String, _ tool: String, _ input: JSONValue) -> PermissionRequest {
+    PermissionRequest(requestID: id, toolName: tool, toolUseID: "t-\(id)", detail: input.toolDetail, input: input)
+}
 
 private func object(_ text: String) -> Any? { try? JSONSerialization.jsonObject(with: Data(text.utf8)) }
 
@@ -88,6 +97,39 @@ func testIssueLinkTooLong() throws {
     let body = String(repeating: "x", count: 10_000)
     let link = IssueLink.make(repo: "fleetdm/fleet", title: "Long", body: body, labels: [], folder: folder)
     check(!link.url.contains("body=") && link.url.count <= IssueLink.maxURL, "url \(link.url.prefix(120))")
-    check(link.bodyFile == "\(folder)/issue-body.md", "file \(String(describing: link.bodyFile))")
-    check((try? String(contentsOfFile: "\(folder)/issue-body.md", encoding: .utf8)) == body, "body not saved")
+    check(link.bodyFile == "\(folder)/issue-body-long.md", "file \(String(describing: link.bodyFile))")
+    check((try? String(contentsOfFile: "\(folder)/issue-body-long.md", encoding: .utf8)) == body, "body not saved")
+}
+
+/// A call often yields more than one FR, and each link tells Josh which file to paste from.
+func testIssueLinkBodiesDontOverwrite() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("issue-\(UUID().uuidString)").path
+    let first = String(repeating: "a", count: 10_000), second = String(repeating: "b", count: 10_000)
+    let a = IssueLink.make(repo: "fleetdm/fleet", title: "SCIM group sync", body: first, labels: [], folder: folder)
+    let b = IssueLink.make(repo: "fleetdm/fleet", title: "Okta SSO for iOS", body: second, labels: [], folder: folder)
+    let c = IssueLink.make(repo: "fleetdm/fleet", title: "SCIM group sync", body: second, labels: [], folder: folder)
+    check(a.bodyFile == "\(folder)/issue-body-scim-group-sync.md" && b.bodyFile == "\(folder)/issue-body-okta-sso-for-ios.md"
+          && c.bodyFile == "\(folder)/issue-body-scim-group-sync-2.md", "files \([a.bodyFile, b.bodyFile, c.bodyFile])")
+    check((try? String(contentsOfFile: "\(folder)/issue-body-scim-group-sync.md", encoding: .utf8)) == first, "first body overwritten")
+}
+
+/// APPROVE shouldn't be blind: the card's one line is cut short, so the whole call is there to read.
+func testFullDetail() {
+    check(asking("r1", "Bash", .object(["command": .string(longCommand)])).fullDetail == "Bash: \(longCommand)", "bash")
+    check(asking("r2", "Write", .object(["file_path": .string("/Users/j/repos/x/teams/globex.yml"), "content": .string("a")])).fullDetail
+          == "Write: /Users/j/repos/x/teams/globex.yml", "write")
+    let other = asking("r3", "mcp__claude_ai_Slack__slack_send_message", .object(["channel": .string("C1"), "text": .string("hi")])).fullDetail
+    check(other == "mcp__claude_ai_Slack__slack_send_message: {\"channel\":\"C1\",\"text\":\"hi\"}", "other \(other)")
+}
+
+func testListShowsWhatItWaitsOn() {
+    onMain {
+        let rig = MissionRig()
+        defer { rig.agent.drain() }
+        rig.launch()
+        rig.agent.emit("M1", .asked(asking("r1", "Bash", .object(["command": .string(longCommand)]))))
+        check(spin { rig.status("M1") == .waiting }, "not waiting")
+        let list = object(MissionTools.callDax("list_missions", [:], control: rig.control).text) as? [[String: Any]] ?? []
+        check(list.first?["waitingDetail"] as? String == "Bash: \(longCommand)", "list \(list)")
+    }
 }

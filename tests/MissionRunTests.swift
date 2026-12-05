@@ -10,6 +10,7 @@ let missionRunTests: [(String, () throws -> Void)] = [
     ("testArgumentsShape", testArgumentsShape),
     ("testArgumentsResume", testArgumentsResume),
     ("testFirstPromptHasFolder", testFirstPromptHasFolder),
+    ("testRunnerWaitsForTheLastSave", testRunnerWaitsForTheLastSave),
 ]
 
 private let tagged = """
@@ -79,4 +80,50 @@ func testArgumentsResume() {
 
 func testFirstPromptHasFolder() {
     check(MissionPrompt.first(brief: "Draft the FR", folder: "/r/m1") == "Draft the FR\n\nYour folder: /r/m1", "first prompt")
+}
+
+/// A turn ends at Claude Code's result, but the CLI saves the conversation before it exits. A held message
+/// resumes straight away, and two CLIs on one conversation could garble it, so the next run waits for the save.
+func testRunnerWaitsForTheLastSave() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rr-mission-runner-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let mark = dir.appendingPathComponent("saving").path, log = dir.appendingPathComponent("log").path
+    let script = dir.appendingPathComponent("claude")
+    let body = """
+        #!/bin/bash
+        read -r said
+        [ -e "\(mark)" ] && echo overlap >> "\(log)"
+        touch "\(mark)"
+        echo '{"type":"system","subtype":"init","session_id":"s-run"}'
+        echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_ms":5,"result":"done","session_id":"s-run","permission_denials":[]}'
+        cat >/dev/null
+        sleep 1
+        rm -f "\(mark)"
+        echo saved >> "\(log)"
+
+        """
+    try body.write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    onMain {
+        var cfg = DaxConfig(json: [:], home: dir)
+        cfg.claudePath = script.path
+        cfg.workdir = dir.path
+        let runner = MissionRunner(config: cfg, missionConfig: { _ in "/dev/null" })
+        let done = Box(0)
+        func go(_ resume: String?) {
+            Task { @MainActor in
+                _ = try? await runner.run(id: "M1", prompt: "go", resume: resume, folder: dir.path,
+                                          permissions: { _ in }, progress: { _ in })
+                done.value += 1
+            }
+        }
+        go(nil)
+        check(spin(8) { done.value == 1 }, "first run didn't finish")
+        go("s-run")
+        check(spin(10) { done.value == 2 }, "second run didn't finish")
+        check(spin(5) { ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").components(separatedBy: "saved").count == 3 },
+              "saves didn't finish")
+        let text = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
+        check(!text.contains("overlap"), "second run started while the first was saving: \(text)")
+    }
 }

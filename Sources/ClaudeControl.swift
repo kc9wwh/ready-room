@@ -79,6 +79,17 @@ struct PermissionRequest: Equatable, Sendable {
     let input: JSONValue
 
     var label: String { ToolLabel.label(toolName, detail: detail) }
+
+    /// The whole call, for a look before APPROVE: the command, path or URL in full, or else its input as JSON.
+    var fullDetail: String {
+        for key in ["command", "file_path", "notebook_path", "url", "path"] {
+            if let v = input[key]?.string, !v.isEmpty { return "\(toolName): \(v)" }
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: input.foundation, options: [.sortedKeys, .withoutEscapingSlashes, .fragmentsAllowed]) else {
+            return toolName
+        }
+        return "\(toolName): \(String(decoding: data, as: UTF8.self))"
+    }
 }
 
 /// What the runner tells COMMS while a turn runs.

@@ -2,6 +2,9 @@ import Foundation
 
 let awayMissionTests: [(String, () throws -> Void)] = [
     ("testStoreRoundTrips", testStoreRoundTrips),
+    ("testCardRanks", testCardRanks),
+    ("testCardFitKeepsCardsThatWantJosh", testCardFitKeepsCardsThatWantJosh),
+    ("testCardFitNewestWhenRanksTie", testCardFitNewestWhenRanksTie),
     ("testStoreMissingIsEmpty", testStoreMissingIsEmpty),
     ("testStoreCorruptMovesAside", testStoreCorruptMovesAside),
     ("testRestartInterruptsLive", testRestartInterruptsLive),
@@ -82,4 +85,26 @@ func testFolderEmptySlug() {
 func testStatusCodes() {
     check(AwayStatus.allCases.map(\.code) == ["QUEUED", "ACT", "WAIT", "DONE", "FAULT", "ENDED", "INT"],
           "codes \(AwayStatus.allCases.map(\.code))")
+}
+
+func testCardRanks() {
+    var seenDone = sampleMission("M1", .done)
+    seenDone.seen = true
+    check(sampleMission("M1", .waiting).keepRank == 2 && sampleMission("M1", .done).keepRank == 2
+          && sampleMission("M1", .fault).keepRank == 2, "cards that want Josh")
+    check(sampleMission("M1", .running).keepRank == 1 && sampleMission("M1", .queued).keepRank == 1, "live cards")
+    check(seenDone.keepRank == 0 && sampleMission("M1", .ended).keepRank == 0, "seen and cancelled cards")
+}
+
+/// Finished cards stay until ×, so six or more is a normal day. An old mission that then asks for approval
+/// must not be the card that falls off: the light would blink with nothing to approve.
+func testCardFitKeepsCardsThatWantJosh() {
+    let shown = CardFit.shown(heights: Array(repeating: 60, count: 7), ranks: [2, 0, 0, 0, 1, 0, 0], in: 5 * 60 + 4 * 8, spacing: 8)
+    check(shown == [true, false, false, true, true, true, true], "shown \(shown)")
+}
+
+func testCardFitNewestWhenRanksTie() {
+    let shown = CardFit.shown(heights: Array(repeating: 60, count: 7), ranks: Array(repeating: 0, count: 7), in: 5 * 60 + 4 * 8, spacing: 8)
+    check(shown == [false, false, true, true, true, true, true], "shown \(shown)")
+    check(CardFit.shown(heights: [60, 60], ranks: [0, 2], in: 50, spacing: 8) == [false, false], "nothing fits")
 }

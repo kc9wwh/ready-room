@@ -63,7 +63,7 @@ enum MessageOutcome: Equatable {
 
     /// A card is blinking: a question waits, or a result or fault Josh hasn't looked at.
     var needsAttention: Bool {
-        missions.contains { $0.status == .waiting || (($0.status == .done || $0.status == .fault) && !$0.seen) }
+        missions.contains(where: \.wantsJosh)
     }
 
     var headerLabel: String {
@@ -239,7 +239,7 @@ enum MessageOutcome: Equatable {
             } catch {
                 outcome = .failure(error)
             }
-            self?.ended(id, token, outcome)
+            self?.ended(id, token, outcome, prompt: prompt, resume: resume)
         }
     }
 
@@ -252,12 +252,20 @@ enum MessageOutcome: Equatable {
         save()
     }
 
-    private func ended(_ id: String, _ token: UUID, _ outcome: Result<ClaudeTurn, Error>) {
+    private func ended(_ id: String, _ token: UUID, _ outcome: Result<ClaudeTurn, Error>, prompt: String, resume: String?) {
         guard runs[id] == token, !shuttingDown else { return }
         runs[id] = nil
         activity[id] = nil
         questions[id] = nil
         guard let m = mission(id), m.status == .running || m.status == .waiting else { return startQueued() }
+        if resume != nil, case .success(let turn) = outcome, turn.isStaleResume {
+            // Claude Code no longer has the conversation (old transcripts get cleaned up): start over from the
+            // brief, with whatever was being said. RESUME's "carry on" means nothing in a new conversation.
+            update(id) { $0.sessionID = nil }
+            let brief = MissionPrompt.first(brief: m.brief, folder: m.folder)
+            launch(id, prompt: prompt == MissionPrompt.restarted ? brief : brief + "\n\n" + prompt, resume: nil)
+            return save()
+        }
         switch outcome {
         case .success(let turn):
             if let session = turn.sessionID ?? turn.result?.sessionID { update(id) { $0.sessionID = session } }

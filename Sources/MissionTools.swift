@@ -30,7 +30,7 @@ enum MissionTools {
 
     static let mission: [MCPTool] = [
         MCPTool(name: "issue_link",
-                description: "Build a pre-filled GitHub create-issue link for Josh to review and submit. A body too long for a link is saved to issue-body.md in your folder.",
+                description: "Build a pre-filled GitHub create-issue link for Josh to review and submit. A body too long for a link is saved to its own issue-body-<title>.md in your folder.",
                 schema: schema(["repo": "owner/name, like fleetdm/fleet", "title": "Issue title", "body": "Issue body, in Markdown"],
                                arrays: ["labels": "Label names"], required: ["repo", "title", "body", "labels"])),
     ]
@@ -75,7 +75,10 @@ enum MissionTools {
         var out: [String: Any] = ["id": m.id, "title": m.title, "description": m.description, "status": m.status.code,
                                   "minutes": max(0, Int((m.finished ?? now).timeIntervalSince(m.started) / 60))]
         if let doing = control.activity[m.id] { out["activity"] = doing }
-        if let asking = control.questions[m.id]?.first { out["waitingOn"] = asking.label }
+        if let asking = control.questions[m.id]?.first {
+            out["waitingOn"] = asking.label
+            out["waitingDetail"] = asking.fullDetail
+        }
         if let r = m.result {
             out["summary"] = r.summary
             out["links"] = r.links.map { ["label": $0.label, "target": $0.target] }
@@ -155,7 +158,7 @@ enum IssueLink {
             + (labels.isEmpty ? "" : "&labels=\(encode(labels.joined(separator: ",")))")
         let full = base + "&body=\(encode(body))"
         guard full.count > maxURL else { return (full, nil) }
-        let file = "\(folder)/issue-body.md"
+        let file = bodyFile(title: title, folder: folder)
         do {
             try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
             try body.write(toFile: file, atomically: true, encoding: .utf8)
@@ -165,6 +168,19 @@ enum IssueLink {
             NSLog("Ready Room: couldn't save %@: %@", file, error.localizedDescription)
             return (full, nil)
         }
+    }
+
+    /// `issue-body-<title>.md`, with -2, -3… when that name is taken, so one mission's several issues keep their bodies.
+    private static func bodyFile(title: String, folder: String) -> String {
+        let slug = MissionFolder.slug(title)
+        let base = "\(folder)/issue-body" + (slug.isEmpty ? "" : "-\(slug)")
+        var file = base + ".md"
+        var n = 2
+        while FileManager.default.fileExists(atPath: file) {
+            file = "\(base)-\(n).md"
+            n += 1
+        }
+        return file
     }
 
     /// Everything but RFC 3986's unreserved characters is percent-encoded.

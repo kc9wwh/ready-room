@@ -28,10 +28,11 @@ struct CommsMissionsSection: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(missions.headerLabel)
                     .font(lfont(12, 600)).tracking(1).foregroundColor(t("labelHi")).lineLimit(1)
-                NewestRowsLayout(spacing: 8) {
+                MissionRowsLayout(spacing: 8) {
                     ForEach(missions.missions) { m in
                         MissionCard(theme: t, mission: m, activity: missions.activity[m.id], question: missions.questions[m.id]?.first,
                                     showAssumptions: state.openAssumptions == m.id, missions: missions, state: state)
+                            .layoutValue(key: CardRank.self, value: m.keepRank)
                     }
                 }
             }
@@ -82,9 +83,7 @@ struct MissionCard: View {
 
     // MARK: Row 1
 
-    private var blinks: Bool {
-        mission.status == .waiting || ((mission.status == .done || mission.status == .fault) && !mission.seen)
-    }
+    private var blinks: Bool { mission.wantsJosh }
 
     private func chip(_ t: Theme) -> some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10, bottomTrailingRadius: 4, topTrailingRadius: 4)
@@ -141,7 +140,11 @@ struct MissionCard: View {
             }
         case .waiting:
             HStack(spacing: 6) {
-                line(question?.label.uppercased() ?? "A TOOL", t("warn"))
+                // In its own case and cut in the middle, so the end of a path shows; the whole call is in the tooltip.
+                Text(question.map { q in q.detail.map { "\(ToolLabel.name(q.toolName)) · \($0)" } ?? ToolLabel.name(q.toolName) } ?? "A TOOL")
+                    .font(lfont(13)).tracking(0.4).foregroundColor(t("warn"))
+                    .lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+                    .help(question?.fullDetail ?? "")
                 TodoPill(theme: t, label: "APPROVE", hex: t.hexValue("warn"), on: true) { missions.approve(id: mission.id) }.fixedSize()
                 TodoPill(theme: t, label: "DENY", hex: t.hexValue("pill"), on: true) { missions.deny(id: mission.id) }.fixedSize()
             }
@@ -217,24 +220,26 @@ struct MissionCard: View {
     }
 }
 
-/// Rows top to bottom, keeping as many of the last (newest) rows as fit the height it's offered; older rows drop
-/// off the top and are placed out of sight.
-struct NewestRowsLayout: Layout {
+/// Rows stacked top to bottom. When they don't all fit, it keeps the highest-ranked rows (`CardRank`), newest
+/// first within a rank, and hides the rest, so a card that wants Josh never falls off.
+struct MissionRowsLayout: Layout {
     var spacing: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
         let heights = rowHeights(subviews, width: width)
-        let shown = Self.fittingCount(heights, in: proposal.height ?? .infinity, spacing: spacing)
-        return CGSize(width: width, height: Self.stackHeight(heights.suffix(shown), spacing: spacing))
+        let shown = CardFit.shown(heights: heights, ranks: subviews.map { $0[CardRank.self] }, in: proposal.height ?? .infinity,
+                                  spacing: spacing)
+        let kept = heights.indices.filter { shown[$0] }.map { heights[$0] }
+        return CGSize(width: width, height: kept.reduce(0, +) + spacing * CGFloat(max(0, kept.count - 1)))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let heights = rowHeights(subviews, width: bounds.width)
-        let first = subviews.count - Self.fittingCount(heights, in: bounds.height, spacing: spacing)
+        let shown = CardFit.shown(heights: heights, ranks: subviews.map { $0[CardRank.self] }, in: bounds.height, spacing: spacing)
         var y = bounds.minY
         for (i, row) in subviews.enumerated() {
-            guard i >= first else {
+            guard shown[i] else {
                 row.place(at: CGPoint(x: bounds.minX, y: bounds.minY - 10_000), proposal: .zero)
                 continue
             }
@@ -246,17 +251,11 @@ struct NewestRowsLayout: Layout {
     private func rowHeights(_ subviews: Subviews, width: CGFloat) -> [CGFloat] {
         subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
     }
+}
 
-    /// How many rows, counted from the last, fit in `height`.
-    static func fittingCount(_ heights: [CGFloat], in height: CGFloat, spacing: CGFloat) -> Int {
-        var count = 0
-        while count < heights.count, stackHeight(heights.suffix(count + 1), spacing: spacing) <= height + 0.5 { count += 1 }
-        return count
-    }
-
-    static func stackHeight(_ heights: ArraySlice<CGFloat>, spacing: CGFloat) -> CGFloat {
-        heights.reduce(0, +) + spacing * CGFloat(max(0, heights.count - 1))
-    }
+/// A row's `AwayMission.keepRank`, for `MissionRowsLayout`.
+struct CardRank: LayoutValueKey {
+    static let defaultValue = 0
 }
 
 /// mlx-audio online or offline, closing the panel with the bottom elbow and the stardate bar.
