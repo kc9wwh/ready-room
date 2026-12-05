@@ -6,13 +6,6 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testMissionDeniedAndFault", testMissionDeniedAndFault),
     ("testMissionEndedOrDoneOnClose", testMissionEndedOrDoneOnClose),
     ("testNoMissionBeforeTranscript", testNoMissionBeforeTranscript),
-    ("testTurnsOfOneConversationShareAMission", testTurnsOfOneConversationShareAMission),
-    ("testNewMissionKeepsThePastOne", testNewMissionKeepsThePastOne),
-    ("testNewMissionMidTurnEndsIt", testNewMissionMidTurnEndsIt),
-    ("testMissionFollowsItsLatestStep", testMissionFollowsItsLatestStep),
-    ("testNewDayStartsANewMission", testNewDayStartsANewMission),
-    ("testOneMissionAcrossDaysWhenNotDaily", testOneMissionAcrossDaysWhenNotDaily),
-    ("testMissionsKeepTheNewest", testMissionsKeepTheNewest),
     ("testMissionTitleIsOneLine", testMissionTitleIsOneLine),
     ("testTurnSpeaksReplyAndSavesSession", testTurnSpeaksReplyAndSavesSession),
     ("testEmptyTranscriptSkipsClaude", testEmptyTranscriptSkipsClaude),
@@ -27,7 +20,7 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testPanelToggleHidesAndTurnCarriesOn", testPanelToggleHidesAndTurnCarriesOn),
     ("testEndTurnKeepsSurfaceOut", testEndTurnKeepsSurfaceOut),
     ("testMutedReplyIsNotSpoken", testMutedReplyIsNotSpoken),
-    ("testNewMissionInPanelModeStaysOpen", testNewMissionInPanelModeStaysOpen),
+    ("testNewConversationInPanelModeStaysOpen", testNewConversationInPanelModeStaysOpen),
     ("testSwitchingDisplayMidApprovalKeepsQuestion", testSwitchingDisplayMidApprovalKeepsQuestion),
     ("testSwitchDisplayAsksTheApp", testSwitchDisplayAsksTheApp),
     ("testTogglePanelShowsHistory", testTogglePanelShowsHistory),
@@ -41,7 +34,6 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testFloatsAboveAppsWhileLive", testFloatsAboveAppsWhileLive),
     ("testMuteResetsInTheFlyout", testMuteResetsInTheFlyout),
     ("testCanEndWhileListeningOrBusy", testCanEndWhileListeningOrBusy),
-    ("testMissionCounts", testMissionCounts),
     ("testBriefingLeadsTheMessage", testBriefingLeadsTheMessage),
 ]
 
@@ -551,8 +543,8 @@ func testMissionDoneAndCounts() {
         check(spin { rig.model.state == .standby && !rig.speech.spoken.isEmpty }, "turn \(rig.model.state)")
         check(rig.model.exchanges.last?.status == .done, "status \(String(describing: rig.model.exchanges.last?.status))")
         check(rig.model.exchangeCount == 1 && rig.model.channelOpened == at(2026, 12, 4, 14, 22), "stats")
-        rig.model.newMission()
-        check(rig.model.exchangeCount == 0 && rig.model.channelOpened == nil, "stats survived a new mission")
+        rig.model.newConversation()
+        check(rig.model.exchangeCount == 0 && rig.model.channelOpened == nil, "stats survived a new conversation")
     }
 }
 
@@ -613,107 +605,6 @@ func testNoMissionBeforeTranscript() {
     }
 }
 
-func testTurnsOfOneConversationShareAMission() {
-    onMain {
-        let rig = CommsRig()
-        rig.talk()
-        check(spin { rig.model.state == .standby && rig.model.exchanges.count == 1 }, "first turn \(rig.model.state)")
-        rig.speech.transcript = "And tomorrow?"
-        rig.talk()
-        check(spin { rig.model.state == .standby && rig.model.exchanges.count == 2 }, "second turn \(rig.model.state)")
-        check(rig.model.missions.count == 1, "one row per turn: \(rig.model.missions.map(\.title))")
-        check(rig.model.missions.first?.title == "What's on my calendar today?", "title \(String(describing: rig.model.missions.first?.title))")
-        check(rig.model.missions.first?.steps == 2 && rig.model.missions.first?.status == .done, "mission \(rig.model.missions)")
-        check(rig.model.openMission == rig.model.missions.first?.id, "not the open mission")
-    }
-}
-
-func testNewMissionKeepsThePastOne() {
-    onMain {
-        let rig = CommsRig()
-        rig.talk()
-        check(spin { rig.model.state == .standby && rig.model.exchanges.count == 1 }, "first turn \(rig.model.state)")
-        rig.model.newMission()
-        check(rig.model.openMission == nil && rig.model.missions.count == 1, "NEW MISSION dropped the row or left it open")
-        rig.speech.transcript = "Draft a reply to Sam."
-        rig.talk()
-        check(spin { rig.model.state == .standby && rig.model.exchanges.count == 1 && rig.model.missions.count == 2 }, "second mission \(rig.model.state)")
-        check(rig.model.missions.map(\.title) == ["What's on my calendar today?", "Draft a reply to Sam."], "titles \(rig.model.missions.map(\.title))")
-        check(rig.model.missions.first?.status == .done && rig.model.openMission == rig.model.missions.last?.id, "statuses \(rig.model.missions)")
-        check(rig.model.exchanges.map(\.you) == ["Draft a reply to Sam."], "LOG kept the last mission's turns")
-    }
-}
-
-func testNewMissionMidTurnEndsIt() {
-    onMain {
-        let rig = CommsRig(display: .panel)
-        rig.agent.hang = true
-        rig.talk()
-        check(spin { rig.model.state == .working }, "turn \(rig.model.state)")
-        check(rig.model.missions.last?.status == .active, "mission not active while she works")
-        rig.model.newMission()
-        check(rig.model.missions.last?.status == .ended && rig.model.openMission == nil, "mission \(rig.model.missions)")
-    }
-}
-
-func testMissionFollowsItsLatestStep() {
-    onMain {
-        let rig = CommsRig()
-        rig.agent.turns = [turn("Three meetings."), turn("Written.")]
-        rig.talk()
-        check(spin { rig.model.state == .standby && rig.model.exchanges.count == 1 }, "first turn \(rig.model.state)")
-        rig.agent.asks = [ask("r1")]
-        rig.talk()
-        check(spin { awaiting(rig.model) != nil }, "not awaiting \(rig.model.state)")
-        check(rig.model.missions.count == 1 && rig.model.missions.last?.status == .waiting, "mission not waiting \(rig.model.missions)")
-        rig.model.approve()
-        check(spin { rig.model.state == .standby }, "turn \(rig.model.state)")
-        check(rig.model.missions.last?.status == .done, "mission not done \(rig.model.missions)")
-    }
-}
-
-func testNewDayStartsANewMission() {
-    onMain {
-        let rig = CommsRig()
-        rig.talk()
-        check(spin { rig.model.state == .standby && rig.model.exchanges.count == 1 }, "first turn \(rig.model.state)")
-        rig.clock.value = at(2026, 12, 5, 8, 30)
-        rig.speech.transcript = "Good morning."
-        rig.talk()
-        check(spin { rig.model.state == .standby && rig.model.exchanges.count == 2 }, "second turn \(rig.model.state)")
-        check(rig.model.missions.map(\.title) == ["What's on my calendar today?", "Good morning."], "titles \(rig.model.missions.map(\.title))")
-    }
-}
-
-func testOneMissionAcrossDaysWhenNotDaily() {
-    onMain {
-        let rig = CommsRig()
-        var cfg = rig.model.config
-        cfg.newSessionDaily = false
-        rig.model.config = cfg
-        rig.talk()
-        check(spin { rig.model.state == .standby && rig.model.exchanges.count == 1 }, "first turn \(rig.model.state)")
-        rig.clock.value = at(2026, 12, 5, 8, 30)
-        rig.talk()
-        check(spin { rig.model.state == .standby && rig.model.exchanges.count == 2 }, "second turn \(rig.model.state)")
-        check(rig.model.missions.count == 1 && rig.model.missions.first?.steps == 2, "missions \(rig.model.missions)")
-    }
-}
-
-func testMissionsKeepTheNewest() {
-    onMain {
-        let rig = CommsRig()
-        for n in 1...(CommsModel.historyLimit + 2) {
-            rig.speech.transcript = "Mission \(n)"
-            rig.talk()
-            check(spin { rig.model.state == .standby && rig.model.missions.last?.title == "Mission \(n)" }, "turn \(n) \(rig.model.state)")
-            rig.model.newMission()
-        }
-        check(rig.model.missions.count == CommsModel.historyLimit, "kept \(rig.model.missions.count)")
-        check(rig.model.missions.last?.title == "Mission \(CommsModel.historyLimit + 2)" && rig.model.missions.first?.title == "Mission 3", "kept the wrong ones")
-    }
-}
-
 func testMissionTitleIsOneLine() {
     check(missionTitle("  Draft a reply\n\nto Sam\t about   the RFC  ") == "Draft a reply to Sam about the RFC", "title")
 }
@@ -767,12 +658,12 @@ func testMutedReplyIsNotSpoken() {
     }
 }
 
-func testNewMissionInPanelModeStaysOpen() {
+func testNewConversationInPanelModeStaysOpen() {
     onMain {
         let rig = CommsRig(display: .panel)
         rig.talk()
         check(spin { rig.model.state == .standby && !rig.model.exchanges.isEmpty }, "turn \(rig.model.state)")
-        rig.model.newMission()
+        rig.model.newConversation()
         check(rig.model.isOpen && rig.model.exchanges.isEmpty, "panel closed or history kept")
     }
 }
@@ -866,14 +757,6 @@ func testCanEndWhileListeningOrBusy() {
     }
 }
 
-func testMissionCounts() {
-    check(MissionCounts([]) == MissionCounts(active: 0, finished: 0), "empty list")
-    check(MissionCounts([]).label == "0 ACTIVE · 0 FINISHED", "empty label \(MissionCounts([]).label)")
-    // Waiting on a yes or no is still going; denied, faulted and ended rows are finished, not done.
-    let rows: [MissionStatus] = [.done, .denied, .fault, .ended, .active, .waiting]
-    check(MissionCounts(rows) == MissionCounts(active: 2, finished: 4), "counts \(MissionCounts(rows))")
-    check(MissionCounts(rows).label == "2 ACTIVE · 4 FINISHED", "label \(MissionCounts(rows).label)")
-}
 func testBriefingLeadsTheMessage() {
     onMain {
         let rig = CommsRig()

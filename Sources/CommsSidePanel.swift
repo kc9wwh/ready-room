@@ -17,6 +17,8 @@ final class CommsSidePanelState: ObservableObject {
     @Published var scale: CGFloat = 1
     /// The window is ordered in, its close included. Off, VOICE stops observing the visualizer driver.
     @Published var onScreen = false
+    /// The away mission card whose assumptions are showing.
+    @Published var openAssumptions: String?
 }
 
 @MainActor

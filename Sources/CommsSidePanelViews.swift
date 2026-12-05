@@ -10,6 +10,8 @@ struct CommsSidePanelRoot: View {
     @ObservedObject var state: CommsSidePanelState
     /// Not observed here: only VOICE's visualizer redraws as it publishes frames.
     let viz: VizDriver
+    /// Observed by MISSIONS, which is all that draws it.
+    let missions: MissionControl
 
     var body: some View {
         let t = model.theme
@@ -21,7 +23,7 @@ struct CommsSidePanelRoot: View {
                     .modifier(SidePanelReveal(section: 0, revealed: state.revealed))
                 CommsVoiceSection(theme: t, comms: comms, viz: viz, onScreen: state.onScreen, rail: rail)
                     .modifier(SidePanelReveal(section: 1, revealed: state.revealed))
-                CommsMissionsSection(theme: t, comms: comms, rail: rail)
+                CommsMissionsSection(theme: t, missions: missions, state: state, rail: rail)
                     .modifier(SidePanelReveal(section: 2, revealed: state.revealed))
                 RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "LOG") {
                     CommsLog(theme: t, exchanges: comms.exchanges, name: comms.config.name, hint: comms.hotkeyHint)
@@ -133,7 +135,7 @@ struct CommsPanelHeader: View {
     }
 }
 
-/// The visualizer, what's happening now in words, and the TALK, MUTE, NEW MISSION and END buttons.
+/// The visualizer, what's happening now in words, and the TALK, MUTE, NEW CONVO and END buttons.
 struct CommsVoiceSection: View {
     let theme: Theme
     @ObservedObject var comms: CommsModel
@@ -171,8 +173,8 @@ struct CommsVoiceSection: View {
                      enabled: listening || comms.canTalk, width: 64) { comms.toggle() }
             TodoPill(theme: t, label: "MUTE", on: comms.muted) { comms.muted.toggle() }
                 .help(comms.muted ? "Muted: replies show as text. Click to hear them" : "Mute: show replies as text, unspoken")
-            TodoPill(theme: t, label: "NEW MISSION") { comms.newMission() }
-                .help("End this conversation and start a new one; it stays in MISSIONS")
+            TodoPill(theme: t, label: "NEW CONVO") { comms.newConversation() }
+                .help("End this conversation and start a new one. Away missions keep going")
             if comms.canEnd {
                 TodoPill(theme: t, label: "END", hex: t.hexValue("pill"), on: true) { comms.endTurn() }
                     .help("End this turn and keep the panel open")

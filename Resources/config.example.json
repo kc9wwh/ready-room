@@ -57,6 +57,8 @@
     "visualizer": "ring",
     "visualizerInFlyout": true,
     "briefing": true,
-    "preload": true
+    "preload": true,
+    "missionModel": "sonnet",
+    "missionTimeoutMinutes": 30
   }
 }

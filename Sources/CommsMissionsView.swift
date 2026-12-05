@@ -1,69 +1,219 @@
+import AppKit
 import SwiftUI
 
-// The side panel's MISSIONS section, one row per conversation with the newest at the bottom, and
-// its SYS section, which closes the panel with the bottom elbow and the stardate bar.
+// The side panel's MISSIONS section, one card per away mission with the newest at the bottom, and its SYS section,
+// which closes the panel with the bottom elbow and the stardate bar.
 
-/// Each status's theme role, from the spec's MISSIONS table.
-func missionHex(_ status: MissionStatus, _ t: Theme) -> String {
+/// Each status's chip color.
+func awayHex(_ status: AwayStatus, _ t: Theme) -> String {
     switch status {
-    case .active: return t.hexValue("pillNext")
-    case .waiting, .denied: return t.hexValue("warn")
+    case .running: return t.hexValue("pillNext")
+    case .waiting: return t.hexValue("warn")
     case .done, .ended: return t.hexValue("dim")
     case .fault: return t.hexValue("alert")
+    case .queued, .interrupted: return t.hexValue("labelHi")
     }
 }
 
 struct CommsMissionsSection: View {
     let theme: Theme
-    @ObservedObject var comms: CommsModel
+    @ObservedObject var missions: MissionControl
+    /// Which card has its assumptions open.
+    @ObservedObject var state: CommsSidePanelState
     let rail: CGFloat
-
-    private static let codeWidth: CGFloat = 54
-    private static let gap: CGFloat = 8
 
     var body: some View {
         let t = theme
-        let counts = MissionCounts(comms.missions.map(\.status))
         RSection(theme: t, railWidth: rail, railHex: t.hexValue("railCore"), code: "MISSIONS") {
             VStack(alignment: .leading, spacing: 6) {
-                Text(counts.label)
+                Text(missions.headerLabel)
                     .font(lfont(12, 600)).tracking(1).foregroundColor(t("labelHi")).lineLimit(1)
-                NewestRowsLayout(spacing: 4) {
-                    ForEach(comms.missions) { row($0, open: $0.id == comms.openMission, t) }
+                NewestRowsLayout(spacing: 8) {
+                    ForEach(missions.missions) { m in
+                        MissionCard(theme: t, mission: m, activity: missions.activity[m.id], question: missions.questions[m.id]?.first,
+                                    showAssumptions: state.openAssumptions == m.id, missions: missions, state: state)
+                    }
                 }
             }
         }
     }
+}
 
-    /// The status of its latest step, what he asked first on one line, APPROVE and DENY while it waits, and a
-    /// sweep while it runs. The open mission's title stays bright between steps.
-    private func row(_ e: CommsMission, open: Bool, _ t: Theme) -> some View {
-        let code = UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10, bottomTrailingRadius: 4, topTrailingRadius: 4)
-        return VStack(alignment: .leading, spacing: 3) {
+/// One away mission in three rows: its chip, title and age (or × once finished); its description; and what it's
+/// doing, asking, or handing back.
+struct MissionCard: View {
+    let theme: Theme
+    let mission: AwayMission
+    let activity: String?
+    let question: PermissionRequest?
+    let showAssumptions: Bool
+    let missions: MissionControl
+    let state: CommsSidePanelState
+
+    static let codeWidth: CGFloat = 54
+    static let gap: CGFloat = 8
+    static let blinkPeriod = 0.6
+
+    var body: some View {
+        let t = theme
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: Self.gap) {
-                Text(e.status.code)
-                    .font(lfont(12, 600)).tracking(1).lineLimit(1)
-                    .frame(width: Self.codeWidth, height: 20)
-                    .surface(t, missionHex(e.status, t), code, solid: true)
-                Text(e.title)
-                    .font(lfont(15)).foregroundColor(titleColor(e.status, open: open, t)).lineLimit(1).truncationMode(.tail)
+                chip(t)
+                Text(mission.title)
+                    .font(lfont(15)).foregroundColor(t(mission.status.isLive ? "text" : "dim")).lineLimit(1).truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if e.status == .waiting {
-                    TodoPill(theme: t, label: "APPROVE", hex: t.hexValue("warn"), on: true) { comms.approve() }.fixedSize()
-                    TodoPill(theme: t, label: "DENY", hex: t.hexValue("pill"), on: true) { comms.deny() }.fixedSize()
+                corner(t)
+            }
+            Text(mission.description)
+                .font(lfont(13)).foregroundColor(t("dim")).lineLimit(1).truncationMode(.tail)
+                .padding(.leading, Self.codeWidth + Self.gap)
+            detail(t)
+                .padding(.leading, Self.codeWidth + Self.gap)
+            if showAssumptions, let r = mission.result {
+                ForEach(Array(r.assumptions.enumerated()), id: \.offset) { _, a in
+                    Text("· \(a)").font(lfont(12)).foregroundColor(t("labelHi")).fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, Self.codeWidth + Self.gap)
                 }
             }
-            if e.status == .active {
-                WorkingSweep(color: t("info"), off: t("dim").opacity(0.28), segments: 12)
-                    .frame(width: 96)
-                    .padding(.leading, Self.codeWidth + Self.gap)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { missions.acknowledge(id: mission.id) }
+    }
+
+    // MARK: Row 1
+
+    private var blinks: Bool {
+        mission.status == .waiting || ((mission.status == .done || mission.status == .fault) && !mission.seen)
+    }
+
+    private func chip(_ t: Theme) -> some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10, bottomTrailingRadius: 4, topTrailingRadius: 4)
+        let label = Text(mission.status.code)
+            .font(lfont(12, 600)).tracking(1).lineLimit(1)
+            .frame(width: Self.codeWidth, height: 20)
+            .surface(t, awayHex(mission.status, t), shape, solid: true)
+        return Group {
+            if blinks {
+                TimelineView(.periodic(from: .now, by: Self.blinkPeriod)) { ctx in
+                    label.opacity(Int(ctx.date.timeIntervalSinceReferenceDate / Self.blinkPeriod) % 2 == 0 ? 1 : 0.35)
+                }
+            } else {
+                label
             }
         }
     }
 
-    private func titleColor(_ status: MissionStatus, open: Bool, _ t: Theme) -> Color {
-        if status == .waiting { return t("warn") }
-        return status.isFinished && !open ? t("dim") : t("text")
+    /// The age while it's live, × once it's finished.
+    @ViewBuilder
+    private func corner(_ t: Theme) -> some View {
+        if mission.status.isLive {
+            TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                Text(age(ctx.date)).font(lfont(13)).tracking(0.8).foregroundColor(t("dim")).fixedSize()
+            }
+        } else {
+            Button {
+                if state.openAssumptions == mission.id { state.openAssumptions = nil }
+                missions.close(id: mission.id)
+            } label: {
+                Text("×").font(lfont(17, 600)).foregroundColor(t("dim")).frame(width: 20, height: 20).contentShape(Rectangle())
+            }
+            .buttonStyle(PressDim())
+            .help("Close this card. Its folder stays.")
+        }
+    }
+
+    private func age(_ now: Date) -> String {
+        let minutes = max(0, Int(now.timeIntervalSince(mission.started) / 60))
+        return minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h \(minutes % 60)m"
+    }
+
+    // MARK: Row 3
+
+    @ViewBuilder
+    private func detail(_ t: Theme) -> some View {
+        switch mission.status {
+        case .queued:
+            line("WAITING FOR A FREE BAY", t("labelHi"))
+        case .running:
+            HStack(spacing: 8) {
+                line(activity ?? "WORKING", t("info"))
+                WorkingSweep(color: t("info"), off: t("dim").opacity(0.28), segments: 8).frame(width: 64)
+            }
+        case .waiting:
+            HStack(spacing: 6) {
+                line(question?.label.uppercased() ?? "A TOOL", t("warn"))
+                TodoPill(theme: t, label: "APPROVE", hex: t.hexValue("warn"), on: true) { missions.approve(id: mission.id) }.fixedSize()
+                TodoPill(theme: t, label: "DENY", hex: t.hexValue("pill"), on: true) { missions.deny(id: mission.id) }.fixedSize()
+            }
+        case .done:
+            results(t)
+        case .fault:
+            HStack(spacing: 6) {
+                line((mission.error ?? "FAULT").uppercased(), t("alert")).help(mission.error ?? "")
+                resume(t)
+            }
+        case .ended, .interrupted:
+            HStack(spacing: 6) {
+                line(mission.status == .ended ? "CANCELLED" : "INTERRUPTED BY A RESTART", t("dim"))
+                resume(t)
+            }
+        }
+    }
+
+    /// Link pills and the assumptions pill. When they don't fit, the assumptions label shortens, then the links give way.
+    @ViewBuilder
+    private func results(_ t: Theme) -> some View {
+        let r = mission.result
+        let n = r?.assumptions.count ?? 0
+        if r?.links.isEmpty != false && n == 0 {
+            line((r?.summary ?? "FINISHED").uppercased(), t("dim")).help(r?.summary ?? "")
+        } else {
+            ViewThatFits(in: .horizontal) {
+                resultRow(t, assumptions: "\(n) \(n == 1 ? "ASSUMPTION" : "ASSUMPTIONS")", fixedLinks: true)
+                resultRow(t, assumptions: "\(n) ASSUMED", fixedLinks: true)
+                resultRow(t, assumptions: "+\(n)", fixedLinks: false)
+            }
+        }
+    }
+
+    private func resultRow(_ t: Theme, assumptions label: String, fixedLinks: Bool) -> some View {
+        let r = mission.result
+        let assumptions = r?.assumptions ?? []
+        return HStack(spacing: 6) {
+            ForEach(Array((r?.links ?? []).enumerated()), id: \.offset) { _, link in
+                TodoPill(theme: t, label: "\(link.label.uppercased()) ↗", hex: t.hexValue("info"), on: true) { open(link) }
+                    .fixedSize(horizontal: fixedLinks, vertical: false)
+                    .help(link.target)
+            }
+            if !assumptions.isEmpty {
+                TodoPill(theme: t, label: label, on: showAssumptions) {
+                    missions.acknowledge(id: mission.id)
+                    state.openAssumptions = showAssumptions ? nil : mission.id
+                }
+                .fixedSize()
+                .help(assumptions.map { "· \($0)" }.joined(separator: "\n"))
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func resume(_ t: Theme) -> some View {
+        TodoPill(theme: t, label: "RESUME", hex: t.hexValue("pillNext"), on: true) { missions.resume(id: mission.id) }.fixedSize()
+    }
+
+    private func line(_ text: String, _ color: Color) -> some View {
+        Text(text).font(lfont(13)).tracking(0.8).foregroundColor(color).lineLimit(1).truncationMode(.tail)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A URL opens in the browser; a path shows in Finder.
+    private func open(_ link: MissionLink) {
+        missions.acknowledge(id: mission.id)
+        if link.target.hasPrefix("/") {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: link.target)])
+        } else if let url = URL(string: link.target), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) {
+            NSWorkspace.shared.open(url)
+        }
     }
 }
 

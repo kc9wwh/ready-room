@@ -148,7 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let talk = action("Talk to \(model.cfg.dax.name.capitalized)", #selector(talkToDax))
             if let hint = comms.hotkeyDisplay { talk.title += "  (hold \(hint))" }
             menu.addItem(talk)
-            menu.addItem(action("New Mission", #selector(newMission)))
+            menu.addItem(action("New Conversation", #selector(newConversation)))
             addDaxChoices(to: menu)
             menu.addItem(.separator())
         }
@@ -400,7 +400,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func talkToDax() { comms.comms.toggle() }
-    @objc private func newMission() { comms.comms.newMission() }
+    @objc private func newConversation() { comms.comms.newConversation() }
     @objc private func newTask() { todoFlyout.open(.new) }
     @objc private func openBacklog() { todoFlyout.open(.backlog) }
 
