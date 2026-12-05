@@ -23,6 +23,24 @@ enum MissionStatus: Equatable {
     }
 }
 
+/// The MISSIONS header: rows still going (active, or waiting on a yes or no) and rows finished, however they ended.
+struct MissionCounts: Equatable {
+    let active: Int
+    let finished: Int
+
+    init(active: Int, finished: Int) {
+        self.active = active
+        self.finished = finished
+    }
+
+    init(_ statuses: [MissionStatus]) {
+        let finished = statuses.filter(\.isFinished).count
+        self.init(active: statuses.count - finished, finished: finished)
+    }
+
+    var label: String { "\(active) ACTIVE · \(finished) FINISHED" }
+}
+
 /// One line: runs of whitespace (newlines included) become one space, trimmed.
 func missionTitle(_ said: String) -> String {
     said.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")

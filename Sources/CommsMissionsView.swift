@@ -23,10 +23,10 @@ struct CommsMissionsSection: View {
 
     var body: some View {
         let t = theme
-        let finished = comms.exchanges.filter { $0.status.isFinished }.count
+        let counts = MissionCounts(comms.exchanges.map(\.status))
         RSection(theme: t, railWidth: rail, railHex: t.hexValue("railCore"), code: "MISSIONS") {
             VStack(alignment: .leading, spacing: 6) {
-                Text("\(comms.exchanges.count - finished) ACTIVE · \(finished) DONE")
+                Text(counts.label)
                     .font(lfont(12, 600)).tracking(1).foregroundColor(t("labelHi")).lineLimit(1)
                 NewestRowsLayout(spacing: 4) {
                     ForEach(comms.exchanges) { row($0, t) }

@@ -34,6 +34,7 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testFloatsAboveAppsWhileLive", testFloatsAboveAppsWhileLive),
     ("testMuteResetsInTheFlyout", testMuteResetsInTheFlyout),
     ("testCanEndWhileListeningOrBusy", testCanEndWhileListeningOrBusy),
+    ("testMissionCounts", testMissionCounts),
 ]
 
 // MARK: Fakes
@@ -725,4 +726,13 @@ func testCanEndWhileListeningOrBusy() {
         check(spin { if case .error = rig.model.state { return true }; return false }, "state \(rig.model.state)")
         check(!rig.model.canEnd, "END on a fault")
     }
+}
+
+func testMissionCounts() {
+    check(MissionCounts([]) == MissionCounts(active: 0, finished: 0), "empty list")
+    check(MissionCounts([]).label == "0 ACTIVE · 0 FINISHED", "empty label \(MissionCounts([]).label)")
+    // Waiting on a yes or no is still going; denied, faulted and ended rows are finished, not done.
+    let rows: [MissionStatus] = [.done, .denied, .fault, .ended, .active, .waiting]
+    check(MissionCounts(rows) == MissionCounts(active: 2, finished: 4), "counts \(MissionCounts(rows))")
+    check(MissionCounts(rows).label == "2 ACTIVE · 4 FINISHED", "label \(MissionCounts(rows).label)")
 }

@@ -178,7 +178,7 @@ From top to bottom, at scale 1:
 │  reply caption / approval line   ▐▐│
 │  [TALK] [MUTE] [NEW CONVO] [END] ▐▐│
 ├────────────────────────────────────┤
-│ 1 ACTIVE · 3 DONE       MISSIONS ▐▐│  MISSIONS    rail: railCore
+│ 1 ACTIVE · 3 FINISHED   MISSIONS ▐▐│  MISSIONS    rail: railCore
 │ ACT  summarize #help-customers   ▐▐│
 │ WAIT post the recap APPROVE DENY ▐▐│
 │ DONE check CI                    ▐▐│
