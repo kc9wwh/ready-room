@@ -126,7 +126,7 @@ final class CommsModel: ObservableObject {
         didSet { pinned ? cancelAutoClose() : scheduleAutoClose() }
     }
 
-    /// Replies are shown, not spoken. Resets at launch.
+    /// Replies are shown, not spoken. Resets at launch, and on moving to the flyout, which has no MUTE to show it.
     @Published var muted = false
     /// DOCK / POP OUT: the app writes dax.display; the model doesn't write config itself.
     var onSwitchDisplay: ((DaxDisplay) -> Void)?
@@ -134,7 +134,9 @@ final class CommsModel: ObservableObject {
     /// Switching surface while it's out keeps the turn and the questions; only the auto-close rule changes.
     var config: DaxConfig {
         didSet {
-            guard config.display != oldValue.display, isOpen else { return }
+            guard config.display != oldValue.display else { return }
+            if config.display == .flyout { muted = false }
+            guard isOpen else { return }
             if config.display == .flyout { scheduleAutoClose() } else { cancelAutoClose() }
         }
     }

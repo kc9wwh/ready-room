@@ -32,6 +32,7 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testHotkeyTapKeepsClickRecording", testHotkeyTapKeepsClickRecording),
     ("testOtherZeroTurnErrorKeepsSession", testOtherZeroTurnErrorKeepsSession),
     ("testFloatsAboveAppsWhileLive", testFloatsAboveAppsWhileLive),
+    ("testMuteResetsInTheFlyout", testMuteResetsInTheFlyout),
 ]
 
 // MARK: Fakes
@@ -681,5 +682,24 @@ func testFloatsAboveAppsWhileLive() {
         let rig = CommsRig()
         rig.model.toggle()
         check(rig.model.floatsAboveApps, "listening panel not in front")
+    }
+}
+
+func testMuteResetsInTheFlyout() {
+    onMain {
+        // MUTE is only on the side panel: the flyout can't show it or turn it off, so it never carries over.
+        let rig = CommsRig(display: .panel)
+        rig.model.muted = true
+        var cfg = rig.model.config
+        cfg.visualizer = .bloom
+        rig.model.config = cfg
+        check(rig.model.muted, "another setting reset MUTE")
+        cfg.display = .flyout
+        rig.model.config = cfg
+        check(!rig.model.muted, "MUTE carried into the flyout")
+        rig.model.muted = true
+        cfg.display = .panel
+        rig.model.config = cfg
+        check(rig.model.muted, "moving to the panel reset MUTE")
     }
 }
