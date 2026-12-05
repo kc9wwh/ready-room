@@ -1,0 +1,172 @@
+import Foundation
+
+/// The tools Ready Room's MCP server offers: Dax's four for sending and checking away missions (server `ready-room`),
+/// and the missions' `issue_link` (server `ready-room-mission`). Handlers answer in JSON text, or a plain sentence
+/// when something's wrong.
+enum MissionTools {
+    static let titleLimit = 40
+
+    static let dax: [MCPTool] = [
+        MCPTool(name: "start_mission",
+                description: "Send an away mission: a background Claude Code run that works on its own and shows as a card in Ready Room. Use it for anything that takes more than about a minute.",
+                schema: schema(["title": "Card title, \(titleLimit) characters at most",
+                                "description": "One line for the card: what it's for",
+                                "brief": "Everything the away team needs: the customer, which call or thread, and what to produce"],
+                               required: ["title", "description", "brief"])),
+        MCPTool(name: "list_missions",
+                description: "List the away mission cards: status, what each is doing, and finished results.",
+                schema: schema([:], required: [])),
+        MCPTool(name: "message_mission",
+                description: "Tell an away mission something. A finished one runs again with the message; a running one gets it when its current run ends.",
+                schema: schema(["id": "The mission's id, like M3", "message": "What to tell it"], required: ["id", "message"])),
+        MCPTool(name: "cancel_mission",
+                description: "Stop an away mission that's queued or running.",
+                schema: schema(["id": "The mission's id, like M3"], required: ["id"])),
+    ]
+
+    static let mission: [MCPTool] = [
+        MCPTool(name: "issue_link",
+                description: "Build a pre-filled GitHub create-issue link for Josh to review and submit. A body too long for a link is saved to issue-body.md in your folder.",
+                schema: schema(["repo": "owner/name, like fleetdm/fleet", "title": "Issue title", "body": "Issue body, in Markdown"],
+                               arrays: ["labels": "Label names"], required: ["repo", "title", "body", "labels"])),
+    ]
+
+    // MARK: Dax's tools
+
+    @MainActor
+    static func callDax(_ name: String, _ args: [String: Any], control: MissionControl, now: Date = Date()) -> (text: String, isError: Bool) {
+        switch name {
+        case "start_mission":
+            let fields = strings(args, ["title", "description", "brief"])
+            guard fields.missing.isEmpty else { return missing(fields.missing) }
+            let title = String(fields.values["title"]!.prefix(titleLimit)).trimmingCharacters(in: .whitespaces)
+            switch control.start(title: title, description: fields.values["description"]!, brief: fields.values["brief"]!) {
+            case .running(let id): return (json(["id": id, "status": "running"]), false)
+            case .queued(let id, let ahead): return (json(["id": id, "status": "queued", "ahead": ahead]), false)
+            }
+        case "list_missions":
+            return (json(control.missions.map { listing($0, control: control, now: now) }), false)
+        case "message_mission":
+            let fields = strings(args, ["id", "message"])
+            guard fields.missing.isEmpty else { return missing(fields.missing) }
+            let id = fields.values["id"]!.uppercased()
+            switch control.message(id: id, text: fields.values["message"]!) {
+            case .sent: return (json(["id": id, "status": "sent"]), false)
+            case .held: return (json(["id": id, "status": "held until its current run ends"]), false)
+            case .unknown: return (noMission(id, control), true)
+            }
+        case "cancel_mission":
+            let fields = strings(args, ["id"])
+            guard fields.missing.isEmpty else { return missing(fields.missing) }
+            let id = fields.values["id"]!.uppercased()
+            guard control.missions.contains(where: { $0.id == id }) else { return (noMission(id, control), true) }
+            return control.cancel(id: id) ? (json(["id": id, "status": "cancelled"]), false) : ("\(id) has already finished.", true)
+        default:
+            return ("Unknown tool \(name).", true)
+        }
+    }
+
+    @MainActor
+    private static func listing(_ m: AwayMission, control: MissionControl, now: Date) -> [String: Any] {
+        var out: [String: Any] = ["id": m.id, "title": m.title, "description": m.description, "status": m.status.code,
+                                  "minutes": max(0, Int((m.finished ?? now).timeIntervalSince(m.started) / 60))]
+        if let doing = control.activity[m.id] { out["activity"] = doing }
+        if let asking = control.questions[m.id]?.first { out["waitingOn"] = asking.label }
+        if let r = m.result {
+            out["summary"] = r.summary
+            out["links"] = r.links.map { ["label": $0.label, "target": $0.target] }
+            out["assumptions"] = r.assumptions
+        }
+        if let e = m.error { out["error"] = e }
+        return out
+    }
+
+    @MainActor
+    private static func noMission(_ id: String, _ control: MissionControl) -> String {
+        let ids = control.missions.map(\.id)
+        return ids.isEmpty ? "No mission \(id). There are none." : "No mission \(id). Current: \(ids.joined(separator: ", "))."
+    }
+
+    // MARK: The missions' tool
+
+    /// `folder` is the calling mission's, from its run's token.
+    static func callMission(_ name: String, _ args: [String: Any], folder: String) -> (text: String, isError: Bool) {
+        guard name == "issue_link" else { return ("Unknown tool \(name).", true) }
+        let fields = strings(args, ["repo", "title", "body"])
+        guard fields.missing.isEmpty else { return missing(fields.missing) }
+        guard let labels = args["labels"] as? [Any], labels.allSatisfy({ $0 is String }) else { return missing(["labels"]) }
+        let repo = fields.values["repo"]!
+        guard repo.range(of: #"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"#, options: .regularExpression) != nil else {
+            return ("repo must be owner/name, like fleetdm/fleet.", true)
+        }
+        let link = IssueLink.make(repo: repo, title: fields.values["title"]!, body: fields.values["body"]!,
+                                  labels: labels.compactMap { $0 as? String }, folder: folder)
+        var out: [String: Any] = ["url": link.url]
+        if let file = link.bodyFile {
+            out["bodyFile"] = file
+            out["note"] = "The body was too long for a link. It's saved in bodyFile; Josh pastes it in after opening the link."
+        }
+        return (json(out), false)
+    }
+
+    // MARK: Helpers
+
+    private static func schema(_ strings: [String: String], arrays: [String: String] = [:], required: [String]) -> [String: Any] {
+        var properties: [String: Any] = strings.mapValues { ["type": "string", "description": $0] }
+        for (key, about) in arrays { properties[key] = ["type": "array", "items": ["type": "string"], "description": about] }
+        return ["type": "object", "properties": properties, "required": required]
+    }
+
+    /// The named arguments as non-empty strings, and which ones are missing.
+    private static func strings(_ args: [String: Any], _ keys: [String]) -> (values: [String: String], missing: [String]) {
+        var values: [String: String] = [:]
+        var missing: [String] = []
+        for key in keys {
+            if let v = args[key] as? String, !v.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                values[key] = v
+            } else {
+                missing.append(key)
+            }
+        }
+        return (values, missing)
+    }
+
+    private static func missing(_ keys: [String]) -> (text: String, isError: Bool) {
+        ("Missing \(keys.joined(separator: ", ")).", true)
+    }
+
+    private static func json(_ value: Any) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes]) else { return "{}" }
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// A pre-filled GitHub create-issue link.
+enum IssueLink {
+    /// Longer links get cut off by browsers or refused by GitHub, so the body moves to a file.
+    static let maxURL = 8000
+
+    static func make(repo: String, title: String, body: String, labels: [String], folder: String) -> (url: String, bodyFile: String?) {
+        let base = "https://github.com/\(repo)/issues/new?title=\(encode(title))"
+            + (labels.isEmpty ? "" : "&labels=\(encode(labels.joined(separator: ",")))")
+        let full = base + "&body=\(encode(body))"
+        guard full.count > maxURL else { return (full, nil) }
+        let file = "\(folder)/issue-body.md"
+        do {
+            try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+            try body.write(toFile: file, atomically: true, encoding: .utf8)
+            return (base, file)
+        } catch {
+            // Without the file the body would be lost, so the long link it is.
+            NSLog("Ready Room: couldn't save %@: %@", file, error.localizedDescription)
+            return (full, nil)
+        }
+    }
+
+    /// Everything but RFC 3986's unreserved characters is percent-encoded.
+    private static let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+
+    private static func encode(_ s: String) -> String {
+        s.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
+    }
+}

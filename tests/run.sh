@@ -11,6 +11,6 @@ swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name TodoT
   Sources/HoldToTalk.swift Sources/DaxSession.swift Sources/SpeechText.swift Sources/SentenceStream.swift Sources/WAV.swift Sources/AudioResample.swift Sources/OutputLatency.swift Sources/MLXAudio.swift Sources/SpeechWarmup.swift \
   Sources/CommsMission.swift Sources/CommsModel.swift Sources/CommsVoice.swift Sources/VizSignal.swift Sources/CommsSidePanelGeometry.swift Sources/CommsSidePanelFloat.swift Sources/OverlayLevel.swift \
   Sources/Weather.swift Sources/Config.swift Sources/GlassStyle.swift Sources/DaxBriefing.swift \
-  Sources/AwayMission.swift Sources/MissionStore.swift Sources/MissionRun.swift Sources/MissionPaths.swift Sources/MissionControl.swift \
+  Sources/AwayMission.swift Sources/MissionStore.swift Sources/MissionRun.swift Sources/MissionPaths.swift Sources/MissionControl.swift Sources/MCPHTTP.swift Sources/MissionTools.swift \
   tests/*.swift -o build/todo-tests
 build/todo-tests
