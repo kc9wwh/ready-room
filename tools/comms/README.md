@@ -1,0 +1,11 @@
+# COMMS renders
+
+Renders the COMMS row and its flyout in every state (standby, the first-run mic prompt, listening, transcribing, working, speaking, needs approval, a fault, a long history, and speaking over a pale wallpaper) with stub services, so nothing listens, speaks or runs `claude`. Tasks and the session go to a scratch folder in the temp directory, never `~/.config/ready-room/`.
+
+```bash
+swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name ReadyRoom \
+  $(find Sources -name '*.swift' ! -name main.swift) tools/comms/main.swift -o build/comms
+mkdir -p build/comms-renders && build/comms Resources/Fonts build/comms-renders
+```
+
+Writes `comms-<state>.png` (1580×800): the top of the panel with the flyout out to the right.
