@@ -1,0 +1,68 @@
+import Foundation
+
+let vizSignalTests: [(String, () throws -> Void)] = [
+    ("testMirroredBands", testMirroredBands),
+    ("testSmoothingFallsSlowly", testSmoothingFallsSlowly),
+    ("testEnergiesSplit", testEnergiesSplit),
+    ("testTaperZeroAtEnds", testTaperZeroAtEnds),
+    ("testHistoryCapsAndIndexes", testHistoryCapsAndIndexes),
+    ("testMeshRipplesFromCentre", testMeshRipplesFromCentre),
+    ("testStillModesDontAnimate", testStillModesDontAnimate),
+    ("testVisualizerSizes", testVisualizerSizes),
+    ("testListeningShapeIsFlatter", testListeningShapeIsFlatter),
+]
+
+func testMirroredBands() {
+    check(VizSignal.mirroredBand(bar: 0, of: 112) == 0 && VizSignal.mirroredBand(bar: 56, of: 112) == 27, "bass at the top, highs at the bottom")
+    check((0..<56).allSatisfy { VizSignal.mirroredBand(bar: $0, of: 112) == VizSignal.mirroredBand(bar: 111 - $0, of: 112) }, "halves mirror")
+    check(VizSignal.mirroredBand(bar: 27, of: 112) == 13 && VizSignal.mirroredBand(bar: 20, of: 40) == 27, "spread over 28 bands, mini count")
+}
+
+func testSmoothingFallsSlowly() {
+    check(VizSignal.smooth([0.2, 0.9], previous: [1, 0.1], decay: 0.84) == [0.84, 0.9], "rise fast, fall at 0.84")
+}
+
+func testEnergiesSplit() {
+    var b = [Float](repeating: 0, count: 28)
+    for i in 0...6 { b[i] = 0.7 }
+    for i in 18...27 { b[i] = 0.2 }
+    let e = VizSignal.energies(b)
+    check(abs(e.low - 0.7) < 1e-5 && e.mid == 0 && abs(e.high - 0.2) < 1e-5, "energies \(e)")
+}
+
+func testTaperZeroAtEnds() {
+    check(abs(VizSignal.taper(0)) < 1e-9 && abs(VizSignal.taper(1)) < 1e-9 && abs(VizSignal.taper(0.5) - 1) < 1e-9, "taper")
+}
+
+func testHistoryCapsAndIndexes() {
+    let engine = VizEngine()
+    var f = engine.step(VizInput(mode: .speaking, bands: [Float](repeating: 1, count: 28), level: 0))
+    for _ in 0..<99 { f = engine.step(VizInput(mode: .speaking, bands: [Float](repeating: 0, count: 28), level: 0)) }
+    check(f.history.count == 80, "history \(f.history.count)")
+    check(VizSignal.historyIndex(distance: 0.39) == 1 && VizSignal.historyIndex(distance: 100) == 79, "index")
+}
+
+func testMeshRipplesFromCentre() {
+    let engine = VizEngine()
+    let f = engine.step(VizInput(mode: .speaking, bands: [Float](repeating: 0.9, count: 28), level: 0))
+    let h = VizSignal.meshHeights(f, noise: [Double](repeating: 1, count: 41 * 24))
+    let centre = 10 * 41 + 20, corner = 23 * 41 + 0   // z row 10 = 5.3 (d = 0.1), x column 20 = 0
+    check(h.count == 41 * 24 && h[centre] > h[corner] + 0.1, "centre \(h[centre]) corner \(h[corner])")
+}
+
+func testStillModesDontAnimate() {
+    check(!VizMode.standby.animates && !VizMode.approval.animates && !VizMode.error.animates, "still modes animate")
+    check(VizMode(.awaitingApproval(ask("r1"))) == .approval && VizMode(.transcribing) == .working, "mapping")
+    check(VizMode.approval.label == "APPROVAL" && VizMode.error.label == "FAULT", "labels")
+}
+
+func testVisualizerSizes() {
+    check(VizSignal.size(of: .ring, height: VizSignal.panelHeight(.ring)) == CGSize(width: 260, height: 260), "ring")
+    check(VizSignal.size(of: .mesh, height: VizSignal.panelHeight(.mesh)) == CGSize(width: 306, height: 204), "mesh")
+    check(VizSignal.size(of: .scope, height: VizSignal.panelHeight(.scope)) == CGSize(width: 306, height: 170), "scope")
+}
+
+func testListeningShapeIsFlatter() {
+    let b = VizSignal.listeningBands(level: 1)
+    check(b.count == 28 && b[13] > b[0] && abs(b[0] - 0.4) < 1e-5, "listening shape \(b[0]) \(b[13])")
+}
