@@ -15,6 +15,8 @@ final class CommsSidePanelState: ObservableObject {
     @Published var revealed = false
     @Published var focused = false
     @Published var scale: CGFloat = 1
+    /// The window is ordered in, its close included. Off, VOICE stops observing the visualizer driver.
+    @Published var onScreen = false
 }
 
 @MainActor
@@ -56,6 +58,7 @@ final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
         switch CommsSidePanelPlacement.step(visible: panel.isVisible, last: placed, next: next) {
         case .orderIn:
             place(next)
+            state.onScreen = true
             panel.orderFrontRegardless()
         case .reframe:
             place(next)
@@ -84,6 +87,7 @@ final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.panel.orderOut(nil)
+                self.state.onScreen = false
                 self.ordering = nil
                 self.updateLevel()
             }

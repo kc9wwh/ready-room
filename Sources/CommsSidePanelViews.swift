@@ -19,7 +19,7 @@ struct CommsSidePanelRoot: View {
             CommsSidePanelStack {
                 CommsPanelHeader(theme: t, comms: comms, hour24: model.cfg.hour24, rail: rail)
                     .modifier(SidePanelReveal(section: 0, revealed: state.revealed))
-                CommsVoiceSection(theme: t, comms: comms, viz: viz, rail: rail)
+                CommsVoiceSection(theme: t, comms: comms, viz: viz, onScreen: state.onScreen, rail: rail)
                     .modifier(SidePanelReveal(section: 1, revealed: state.revealed))
                 CommsMissionsSection(theme: t, comms: comms, rail: rail)
                     .modifier(SidePanelReveal(section: 2, revealed: state.revealed))
@@ -138,14 +138,24 @@ struct CommsVoiceSection: View {
     let theme: Theme
     @ObservedObject var comms: CommsModel
     let viz: VizDriver
+    /// While the window is ordered out, the visualizer is a still that doesn't observe the driver, so the flyout's
+    /// frames don't redraw a hidden panel. It goes still only after the close, so the clip-out still shows it.
+    let onScreen: Bool
     let rail: CGFloat
 
     var body: some View {
         let t = theme
+        let kind = comms.config.visualizer
         RSection(theme: t, railWidth: rail, railHex: commsHex(comms.state, t), code: "VOICE") {
             VStack(alignment: .leading, spacing: 10) {
-                PanelVisualizer(kind: comms.config.visualizer, driver: viz, theme: t)
-                    .frame(maxWidth: .infinity)
+                Group {
+                    if onScreen {
+                        PanelVisualizer(kind: kind, driver: viz, theme: t)
+                    } else {
+                        DaxVisualizer(kind: kind, frame: .still(VizMode(comms.state)), theme: t, height: VizSignal.panelHeight(kind))
+                    }
+                }
+                .frame(maxWidth: .infinity)
                 CommsStrip(theme: t, comms: comms, meters: .none)
                     .fixedSize(horizontal: false, vertical: true)
                 buttons(t)

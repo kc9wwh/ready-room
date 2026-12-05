@@ -399,6 +399,7 @@ MainActor.assumeIsolated {
         viz.showStill(panelFrame(VizMode(scene.state)))
         let state = CommsSidePanelState()
         state.revealed = true
+        state.onScreen = true
         render(SidePanelScene(model: model, comms: comms, state: state, viz: viz), width: SidePanelScene.width,
                height: SidePanelScene.height, crop: SidePanelScene.height, scale: 2, to: "\(out)/comms-panel-\(scene.name).png")
     }
