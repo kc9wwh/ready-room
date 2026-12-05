@@ -163,6 +163,8 @@ final class CommsController {
         openWatch = comms.$isOpen.removeDuplicates().sink { [weak self] open in
             DispatchQueue.main.async { self?.syncSurfaces(open: open) }
         }
+        // Every install relaunches the app: a docked panel that was out comes back.
+        comms.restorePanel()
         // The side panel's float rule follows her state as well as whether it's shown.
         stateWatch = comms.$state.removeDuplicates().sink { [weak self] state in
             DispatchQueue.main.async { self?.refloat(state: state) }

@@ -10,6 +10,7 @@ enum MissionRules {
         - Find the customer's label with the tools you have. For call evidence, use the gong-snippet skill.
         - Read with your MCP tools when you can. For a shell read, run one plain command per call, with no loops or pipes, so it doesn't wait for approval.
         - Never send, post, file, schedule or push anything. Prepare drafts and links instead.
+        - Before drafting a GitHub issue, get the repo's current template with the issue_template tool and follow it over any template a skill carries.
         - To build a pre-filled GitHub issue link, call the issue_link tool. Don't run code to encode it.
         - When you're done, end your reply with a fenced block tagged mission-result holding JSON: {"summary": "<one short sentence: what you made or found>", "links": [{"label": "<one word, like Draft, Issue or Call>", "target": "<URL or absolute path>"}], "assumptions": ["<a guess Josh should check before using the result>"]}. List at most three assumptions, most important first, and leave out notes on how you worked.
         """
@@ -44,7 +45,7 @@ enum MissionPrompt {
 }
 
 /// Runs each away mission as its own `claude -p` in Dax's folder, so it gets her skills, connectors and settings,
-/// with the mission rules appended and its own MCP config for `issue_link`.
+/// with the mission rules appended and its own MCP config for `issue_link` and `issue_template`.
 @MainActor
 final class MissionRunner: MissionAgent {
     var config: DaxConfig

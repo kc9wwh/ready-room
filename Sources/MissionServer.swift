@@ -153,7 +153,7 @@ final class MissionServer: @unchecked Sendable {
             let reply: Data?
             if let folder {
                 reply = await MCPRouter.reply(to: body, tools: MissionTools.mission, name: Self.missionName) { name, args in
-                    MissionTools.callMission(name, args, folder: folder)
+                    await MissionTools.callMission(name, args, folder: folder, fetch: IssueTemplate.live)
                 }
             } else {
                 reply = await MCPRouter.reply(to: body, tools: MissionTools.dax, name: Self.daxName) { name, args in

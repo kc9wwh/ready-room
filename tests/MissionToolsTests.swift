@@ -11,6 +11,11 @@ let missionToolsTests: [(String, () throws -> Void)] = [
     ("testIssueLinkBodiesDontOverwrite", testIssueLinkBodiesDontOverwrite),
     ("testFullDetail", testFullDetail),
     ("testListShowsWhatItWaitsOn", testListShowsWhatItWaitsOn),
+    ("testIssueTemplateURL", testIssueTemplateURL),
+    ("testIssueTemplateIsVerbatim", testIssueTemplateIsVerbatim),
+    ("testIssueTemplateNotFoundListsOthers", testIssueTemplateNotFoundListsOthers),
+    ("testIssueTemplateFailures", testIssueTemplateFailures),
+    ("testMissionToolsAreAllowed", testMissionToolsAreAllowed),
 ]
 
 private let longCommand = "gh issue list -R fleetdm/fleet --label customer-acme --state open --json number,title,labels,assignees --limit 200 | jq '.[] | .number'"
@@ -18,6 +23,25 @@ private let longCommand = "gh issue list -R fleetdm/fleet --label customer-acme 
 private func asking(_ id: String, _ tool: String, _ input: JSONValue) -> PermissionRequest {
     PermissionRequest(requestID: id, toolName: tool, toolUseID: "t-\(id)", detail: input.toolDetail, input: input)
 }
+
+/// A mission tool call, run to its end. `fetch` stands in for GitHub.
+private func callMission(_ name: String, _ args: [String: Any], folder: String = "/tmp/rr-mission",
+                         fetch: @escaping IssueTemplate.Fetch = { _ in throw URLError(.notConnectedToInternet) }) -> (text: String, isError: Bool) {
+    nonisolated(unsafe) let args = args
+    return blocking { await MissionTools.callMission(name, args, folder: folder, fetch: fetch) } ?? ("never answered", true)
+}
+
+/// Answers each URL from `pages` (status and body); anything else is a 404. Records what was asked for.
+private func github(_ pages: [String: (Int, String)], asked: Box<[String]> = Box([])) -> IssueTemplate.Fetch {
+    { url in
+        asked.value.append(url.absoluteString)
+        let page = pages[url.absoluteString] ?? (404, "404: Not Found")
+        return (Data(page.1.utf8), page.0)
+    }
+}
+
+private let rawFR = "https://raw.githubusercontent.com/fleetdm/fleet/HEAD/.github/ISSUE_TEMPLATE/feature-request.md"
+private let templateList = "https://api.github.com/repos/fleetdm/fleet/contents/.github/ISSUE_TEMPLATE"
 
 private func object(_ text: String) -> Any? { try? JSONSerialization.jsonObject(with: Data(text.utf8)) }
 
@@ -96,10 +120,10 @@ func testIssueLinkEncodes() throws {
     check(link.url == "https://github.com/fleetdm/fleet/issues/new?title=A%20%26%20B&labels=%3Aproduct%2Ccustomer-acme&body=Line%201%0ALine%202",
           "url \(link.url)")
     check(link.bodyFile == nil, "short body went to a file")
-    let r = MissionTools.callMission("issue_link", ["repo": "fleetdm/fleet", "title": "A & B", "body": "Line 1\nLine 2",
-                                                    "labels": [":product", "customer-acme"]], folder: folder)
+    let r = callMission("issue_link", ["repo": "fleetdm/fleet", "title": "A & B", "body": "Line 1\nLine 2",
+                                       "labels": [":product", "customer-acme"]], folder: folder)
     check(!r.isError && (object(r.text) as? [String: Any])?["url"] as? String == link.url, "tool \(r)")
-    let bad = MissionTools.callMission("issue_link", ["repo": "not a repo", "title": "t", "body": "b", "labels": []], folder: folder)
+    let bad = callMission("issue_link", ["repo": "not a repo", "title": "t", "body": "b", "labels": []], folder: folder)
     check(bad.isError, "bad repo accepted")
 }
 
@@ -142,5 +166,57 @@ func testListShowsWhatItWaitsOn() {
         check(spin { rig.status("M1") == .waiting }, "not waiting")
         let list = object(MissionTools.callDax("list_missions", [:], control: rig.control).text) as? [[String: Any]] ?? []
         check(list.first?["waitingDetail"] as? String == "Bash: \(longCommand)", "list \(list)")
+    }
+}
+
+func testIssueTemplateURL() {
+    check(IssueTemplate.url(repo: "fleetdm/fleet", name: "feature-request")?.absoluteString == rawFR, "plain name")
+    check(IssueTemplate.url(repo: "fleetdm/fleet", name: "feature-request.md")?.absoluteString == rawFR, "name with .md")
+    check(IssueTemplate.url(repo: "fleetdm/fleet", name: "bug.yml")?.absoluteString
+          == "https://raw.githubusercontent.com/fleetdm/fleet/HEAD/.github/ISSUE_TEMPLATE/bug.yml", "issue form")
+    check(IssueTemplate.url(repo: "fleetdm/.github", name: "bug-report") != nil, "an org's .github repo")
+    for (repo, name) in [("not a repo", "x"), ("../fleet", "x"), ("fleetdm/..", "x"), ("fleetdm", "x"), ("fleetdm/fleet/x", "y"),
+                         ("fleetdm/fleet", ""), ("fleetdm/fleet", "../x"), ("fleetdm/fleet", "a/b"), ("fleetdm/fleet", ".."),
+                         ("fleetdm/fleet", "a b"), ("fleetdm/fleet", "x?y=1")] {
+        check(IssueTemplate.url(repo: repo, name: name) == nil, "accepted \(repo) \(name)")
+    }
+}
+
+/// The skill's copy went stale; the template has to come back exactly as the repo has it.
+func testIssueTemplateIsVerbatim() {
+    let template = "---\nname: 🎁 Feature request\nabout: Request a new feature.\ntitle: ''\nlabels: ':product'\n---\n\n## Goal\n\n| User story  |\n|:---------------------------------------------------------------------------|\n| As a _________________________________________,\n"
+    let asked = Box<[String]>([])
+    let r = callMission("issue_template", ["repo": "fleetdm/fleet", "name": "feature-request"], fetch: github([rawFR: (200, template)], asked: asked))
+    check(!r.isError && r.text == template, "template \(r)")
+    check(asked.value == [rawFR], "asked \(asked.value)")
+}
+
+func testIssueTemplateNotFoundListsOthers() {
+    let listing = #"[{"name":"bug-report.md","type":"file"},{"name":"config.yml","type":"file"},{"name":"feature-request.md","type":"file"},{"name":"old","type":"dir"}]"#
+    let r = callMission("issue_template", ["repo": "fleetdm/fleet", "name": "fr"], fetch: github([templateList: (200, listing)]))
+    check(r.isError && r.text.contains("bug-report, feature-request") && !r.text.contains("config") && !r.text.contains("old"),
+          "not found \(r)")
+    let none = callMission("issue_template", ["repo": "fleetdm/fleet", "name": "fr"], fetch: github([:]))
+    check(none.isError && none.text.contains("fleetdm/fleet"), "no listing \(none)")
+}
+
+func testIssueTemplateFailures() {
+    check(callMission("issue_template", ["repo": "fleetdm/fleet"]).isError, "missing name")
+    let bad = callMission("issue_template", ["repo": "fleetdm/fleet", "name": "../../x"], fetch: github([:]))
+    check(bad.isError && bad.text.contains("name"), "bad name \(bad)")
+    let offline = callMission("issue_template", ["repo": "fleetdm/fleet", "name": "feature-request"])
+    check(offline.isError && offline.text.contains("assumption"), "offline \(offline)")
+    let busy = callMission("issue_template", ["repo": "fleetdm/fleet", "name": "feature-request"], fetch: github([rawFR: (503, "busy")]))
+    check(busy.isError && busy.text.contains("503"), "503 \(busy)")
+    let huge = String(repeating: "x", count: IssueTemplate.maxBytes + 1)
+    check(callMission("issue_template", ["repo": "fleetdm/fleet", "name": "feature-request"], fetch: github([rawFR: (200, huge)])).isError,
+          "huge template accepted")
+}
+
+/// A mission tool that isn't on the allow list waits on its card for APPROVE.
+func testMissionToolsAreAllowed() {
+    check(MissionTools.mission.map(\.name).contains("issue_template"), "no issue_template tool")
+    for tool in MissionTools.mission {
+        check(DaxConfig.defaultAllow.contains("mcp__\(MissionTools.missionServer)__\(tool.name)"), "\(tool.name) not allowed")
     }
 }

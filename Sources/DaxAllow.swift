@@ -4,13 +4,14 @@ extension DaxConfig {
     /// The read-only tools Dax and her missions use without asking: Gong, Meetings and Zoom calls and transcripts,
     /// GitHub issue and label reads (MCP and gh), Slack reads and search, Gmail, Calendar, Drive, Docs, Sheets and
     /// Slides reads, Claude Docs and Data reads, Salesforce, Pylon and Fleet reads, MacWhisper, skills, and
-    /// a mission's issue_link tool.
+    /// a mission's issue_link and issue_template tools.
     /// Nothing that sends, creates, updates, schedules or deletes. Names as Claude Code listed them on 2026-12-05,
     /// in a `claude -p` init event (claude.ai connectors) and in Dax's folder (github, fleet, mac-whisper). Built-in
     /// reads (Read, read-only Bash, WebFetch, WebSearch) are already allowed by Dax's settings.
     static let defaultAllow: [String] = [
         "Skill",
         "mcp__ready-room-mission__issue_link",
+        "mcp__ready-room-mission__issue_template",
         "mcp__claude_ai_Gong__get_transcript",
         "mcp__claude_ai_Gong__search_conversations",
         "mcp__claude_ai_Gong__research_conversations",

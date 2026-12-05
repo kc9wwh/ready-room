@@ -57,6 +57,8 @@ func testResultBadJSONFallsBack() {
 func testRulesNameTheFolder() {
     let text = MissionRules.text(folder: "/r/m1")
     check(text.contains("/r/m1") && text.contains("issue_link") && text.contains("mission-result"), "rules \(text)")
+    // A skill's own copy of an issue template goes stale; the repo's is the one to follow.
+    check(text.contains("issue_template") && text.contains("over any template a skill carries"), "rules don't ask for the live template")
 }
 
 /// A live mission read issues in a shell loop, which no allow rule matches, so a read waited on its card.

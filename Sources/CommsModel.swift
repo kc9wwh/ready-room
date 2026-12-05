@@ -114,8 +114,10 @@ final class CommsModel: ObservableObject {
     @Published private(set) var channelOpened: Date?
     /// Every exchange this conversation, not capped by `historyLimit`.
     @Published private(set) var exchangeCount = 0
-    /// Whether the COMMS panel should be out.
-    @Published private(set) var isOpen = false
+    /// Whether the COMMS panel should be out. Remembered, so a relaunch puts a docked panel back (`restorePanel`).
+    @Published private(set) var isOpen = false {
+        didSet { if isOpen != oldValue { panelMemory.wasOpen = isOpen } }
+    }
     /// A passing word that isn't a fault, like the first-run microphone prompt.
     @Published private(set) var notice: String?
     /// Something wrong outside a turn, for the COMMS section while it's idle: mlx-audio down at launch, or
@@ -165,6 +167,7 @@ final class CommsModel: ObservableObject {
     private let recorder: CommsRecorder
     private let player: CommsPlayer
     private let sessions: DaxSessionStore
+    private let panelMemory: PanelMemory
     private let now: () -> Date
 
     private var hold = HoldToTalk()
@@ -191,13 +194,14 @@ final class CommsModel: ObservableObject {
     private static let micPrompt = "ALLOW THE MICROPHONE WHEN MACOS ASKS"
 
     init(config: DaxConfig, speech: CommsSpeech, agent: CommsAgent, recorder: CommsRecorder, player: CommsPlayer,
-         sessions: DaxSessionStore = .standard, now: @escaping () -> Date = Date.init) {
+         sessions: DaxSessionStore = .standard, panelMemory: PanelMemory = .standard, now: @escaping () -> Date = Date.init) {
         self.config = config
         self.speech = speech
         self.agent = agent
         self.recorder = recorder
         self.player = player
         self.sessions = sessions
+        self.panelMemory = panelMemory
         self.now = now
     }
 
@@ -303,6 +307,12 @@ final class CommsModel: ObservableObject {
 
     nonisolated static func floatsAboveApps(isOpen: Bool, state: CommsState, pinned: Bool) -> Bool {
         isOpen && !(pinned && state == .standby)
+    }
+
+    /// At launch: a docked panel that was out when Ready Room last ran comes back out, idle. The flyout doesn't.
+    func restorePanel() {
+        guard config.enabled, isPanelMode, !isOpen, panelMemory.wasOpen else { return }
+        open()
     }
 
     /// Another flyout opened: put the panel away, but let the turn carry on.

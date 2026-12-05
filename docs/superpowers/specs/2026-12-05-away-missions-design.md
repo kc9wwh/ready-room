@@ -117,6 +117,7 @@ A short "Away missions" section goes in `~/repos/dax/CLAUDE.md`. It tells Dax:
   - Make the sensible call and record it as an assumption.
   - Find the customer's label in the tools, and use `gong-snippet` for call evidence.
   - Never send, post or file anything. Prepare drafts and links instead. `feature-request` and `bug-report` already produce a pre-filled create-issue link.
+  - Before drafting a GitHub issue, fetch the repo's current template with `issue_template` and follow it over any template a skill carries.
   - Finish with the result.
 - **Result:**
   - Structured final output through `--json-schema`:

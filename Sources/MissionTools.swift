@@ -1,7 +1,7 @@
 import Foundation
 
 /// The tools Ready Room's MCP server offers: Dax's four for sending and checking away missions (server `ready-room`),
-/// and the missions' `issue_link` (server `ready-room-mission`). Handlers answer in JSON text, or a plain sentence
+/// and the missions' `issue_link` and `issue_template` (server `ready-room-mission`). Handlers answer in JSON text, or a plain sentence
 /// when something's wrong.
 enum MissionTools {
     static let titleLimit = 40
@@ -33,6 +33,10 @@ enum MissionTools {
                 description: "Build a pre-filled GitHub create-issue link for Josh to review and submit. A body too long for a link is saved to its own issue-body-<title>.md in your folder.",
                 schema: schema(["repo": "owner/name, like fleetdm/fleet", "title": "Issue title", "body": "Issue body, in Markdown"],
                                arrays: ["labels": "Label names"], required: ["repo", "title", "body", "labels"])),
+        MCPTool(name: "issue_template",
+                description: "Get a GitHub repo's current issue template, exactly as written, from its .github/ISSUE_TEMPLATE folder. Use it before drafting an issue and follow it over any template a skill carries. Its front matter has the title and labels to pass to issue_link.",
+                schema: schema(["repo": "owner/name, like fleetdm/fleet", "name": "The template's file name, like feature-request or bug-report"],
+                               required: ["repo", "name"])),
     ]
 
     // MARK: Dax's tools
@@ -98,8 +102,16 @@ enum MissionTools {
     // MARK: The missions' tool
 
     /// `folder` is the calling mission's, from its run's token.
-    static func callMission(_ name: String, _ args: [String: Any], folder: String) -> (text: String, isError: Bool) {
-        guard name == "issue_link" else { return ("Unknown tool \(name).", true) }
+    static func callMission(_ name: String, _ args: [String: Any], folder: String,
+                            fetch: @escaping IssueTemplate.Fetch) async -> (text: String, isError: Bool) {
+        switch name {
+        case "issue_link": return issueLink(args, folder: folder)
+        case "issue_template": return await IssueTemplate.answer(args, fetch: fetch)
+        default: return ("Unknown tool \(name).", true)
+        }
+    }
+
+    private static func issueLink(_ args: [String: Any], folder: String) -> (text: String, isError: Bool) {
         let fields = strings(args, ["repo", "title", "body"])
         guard fields.missing.isEmpty else { return missing(fields.missing) }
         guard let labels = args["labels"] as? [Any], labels.allSatisfy({ $0 is String }) else { return missing(["labels"]) }

@@ -35,6 +35,9 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testMuteResetsInTheFlyout", testMuteResetsInTheFlyout),
     ("testCanEndWhileListeningOrBusy", testCanEndWhileListeningOrBusy),
     ("testBriefingLeadsTheMessage", testBriefingLeadsTheMessage),
+    ("testDockedPanelComesBack", testDockedPanelComesBack),
+    ("testPutAwayPanelStaysAway", testPutAwayPanelStaysAway),
+    ("testFlyoutDoesntReopen", testFlyoutDoesntReopen),
 ]
 
 // MARK: Fakes
@@ -195,13 +198,13 @@ struct CommsRig {
     private let focusLog = Box<[Bool]>([])
     let clock = Box(at(2026, 12, 4, 14, 22))
 
-    init(autoClose: Double = 0, display: DaxDisplay = .flyout) {
+    init(autoClose: Double = 0, display: DaxDisplay = .flyout, panelMemory: PanelMemory = tempPanelMemory()) {
         var cfg = DaxConfig(json: ["enabled": true, "workdir": "/Users/you/repos/dax"])
         cfg.autoCloseSeconds = autoClose
         cfg.display = display
         let clock = self.clock
         model = CommsModel(config: cfg, speech: speech, agent: agent, recorder: recorder, player: player,
-                           sessions: sessions, now: { clock.value })
+                           sessions: sessions, panelMemory: panelMemory, now: { clock.value })
         let log = focusLog
         model.onAudioFocus = { log.value.append($0) }
     }
@@ -211,6 +214,11 @@ struct CommsRig {
         model.toggle()
         model.toggle()
     }
+}
+
+/// Its own defaults suite, so a test never reads or writes Ready Room's.
+func tempPanelMemory() -> PanelMemory {
+    PanelMemory(defaults: UserDefaults(suiteName: "rr-panel-tests-\(UUID().uuidString)")!)
 }
 
 final class Box<T>: @unchecked Sendable {
@@ -773,5 +781,50 @@ func testBriefingLeadsTheMessage() {
         rig.talk()
         check(spin { rig.agent.calls.count == 2 && rig.model.state == .standby }, "second turn: \(rig.model.state)")
         check(rig.agent.calls.last?.prompt == "What's on my calendar today?", "message with the briefing off \(rig.agent.calls)")
+    }
+}
+
+/// Every install relaunches Ready Room: a docked panel that was out comes back out, idle.
+func testDockedPanelComesBack() {
+    onMain {
+        let memory = tempPanelMemory()
+        CommsRig(display: .panel, panelMemory: memory).model.togglePanel()
+        let relaunched = CommsRig(display: .panel, panelMemory: memory)
+        check(!relaunched.model.isOpen, "out before restorePanel")
+        relaunched.model.restorePanel()
+        check(relaunched.model.isOpen, "docked panel didn't come back after a relaunch")
+        check(relaunched.model.state == .standby && relaunched.recorder.started == 0 && relaunched.agent.calls.isEmpty,
+              "coming back started something")
+        let firstLaunch = CommsRig(display: .panel)
+        firstLaunch.model.restorePanel()
+        check(!firstLaunch.model.isOpen, "a first launch opened the panel")
+    }
+}
+
+func testPutAwayPanelStaysAway() {
+    onMain {
+        let memory = tempPanelMemory()
+        let first = CommsRig(display: .panel, panelMemory: memory)
+        first.model.togglePanel()
+        first.model.togglePanel()
+        let byToggle = CommsRig(display: .panel, panelMemory: memory)
+        byToggle.model.restorePanel()
+        check(!byToggle.model.isOpen, "panel put away with the status line came back")
+        byToggle.model.togglePanel()
+        byToggle.model.hide()
+        let byHide = CommsRig(display: .panel, panelMemory: memory)
+        byHide.model.restorePanel()
+        check(!byHide.model.isOpen, "panel put away with HIDE came back")
+    }
+}
+
+/// The flyout is a passing thing: it never comes back by itself.
+func testFlyoutDoesntReopen() {
+    onMain {
+        let memory = tempPanelMemory()
+        CommsRig(display: .flyout, panelMemory: memory).model.togglePanel()
+        let relaunched = CommsRig(display: .flyout, panelMemory: memory)
+        relaunched.model.restorePanel()
+        check(!relaunched.model.isOpen, "flyout came back after a relaunch")
     }
 }
