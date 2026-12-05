@@ -24,6 +24,9 @@ final class ClaudeProcess: @unchecked Sendable {
     private var text = ""
     private var stderr = Data()
     private var outputDone = false
+    private var errorDone = false
+    /// stdout and stderr, so their handlers can be let go if a child keeps the pipes open.
+    private var readers: [FileHandle] = []
     private var exited = false
     private var cancelled = false
     private var timedOut = false
@@ -98,9 +101,10 @@ final class ClaudeProcess: @unchecked Sendable {
         }
         err.fileHandleForReading.readabilityHandler = { [weak self] h in
             let data = h.availableData
-            if data.isEmpty { h.readabilityHandler = nil; return }
-            self?.queue.async { if (self?.stderr.count ?? 0) < 16_384 { self?.stderr.append(data) } }
+            if data.isEmpty { h.readabilityHandler = nil }
+            self?.queue.async { self?.consumeError(data) }
         }
+        readers = [out.fileHandleForReading, err.fileHandleForReading]
         process.terminationHandler = { [weak self] _ in
             self?.queue.async { self?.exitedNow() }
         }
@@ -115,11 +119,13 @@ final class ClaudeProcess: @unchecked Sendable {
         exited = true
         closeInput()
         complete()
-        // Finish with what was read if stdout doesn't close soon after.
+        // Finish with what was read if the pipes don't close soon after.
         queue.asyncAfter(deadline: .now() + Self.drainGrace) { [weak self] in
-            guard let self, !self.outputDone else { return }
-            self.lines.finish().forEach(self.handle)
+            guard let self, !(self.outputDone && self.errorDone) else { return }
+            self.readers.forEach { $0.readabilityHandler = nil }
+            if !self.outputDone { self.lines.finish().forEach(self.handle) }
             self.outputDone = true
+            self.errorDone = true
             self.complete()
         }
     }
@@ -160,6 +166,15 @@ final class ClaudeProcess: @unchecked Sendable {
         lines.append(data).forEach(handle)
     }
 
+    private func consumeError(_ data: Data) {
+        guard !errorDone else { return }
+        if data.isEmpty {
+            errorDone = true
+            return complete()
+        }
+        if stderr.count < 16_384 { stderr.append(data) }
+    }
+
     private func handle(_ line: Data) {
         switch ClaudeEvent.decode(line) {
         case .started(let id)?:
@@ -171,6 +186,8 @@ final class ClaudeProcess: @unchecked Sendable {
             // The turn is over; with stdin closed, claude exits.
             closeInput()
         case .permissionRequest(let r)?:
+            // After the result stdin is closed, so nothing could answer it.
+            guard final == nil, input != nil else { return }
             guard !cancelled, !timedOut else { return write(ClaudeInput.deny(r)) }
             asking.insert(r.requestID)
             pauseClock()
@@ -215,18 +232,20 @@ final class ClaudeProcess: @unchecked Sendable {
         guard continuation != nil else { return }
         // Never launched: only a cancel gets here, and the process has no exit status to read.
         guard process.processIdentifier != 0 else { return finish(.failure(ClaudeRunError.cancelled)) }
-        // Wait until it has both exited and been read to the end.
-        guard exited && outputDone else { return }
+        // Wait until it has exited and both pipes have been read to the end.
+        guard exited && outputDone && errorDone else { return }
         if cancelled { return finish(.failure(ClaudeRunError.cancelled)) }
         // Out of time before the result. After it, the limit only stops a CLI that won't exit; the turn stands.
         if timedOut && final == nil { return finish(.failure(ClaudeRunError.timedOut(Int(timeout)))) }
         let err = String(decoding: stderr, as: UTF8.self)
-        // No result: it crashed or quit early, even if it got as far as starting a session.
-        if final == nil && (process.terminationStatus != 0 || (sessionID == nil && text.isEmpty)) {
+        let turn = ClaudeTurn(sessionID: sessionID ?? final?.sessionID, result: final, streamedText: text, stderr: err)
+        // No result: it crashed or quit early, even if it got as far as starting a session. A stale --resume
+        // still comes back as a turn, so the caller can start a new conversation.
+        if final == nil && !turn.isStaleResume && (process.terminationStatus != 0 || (sessionID == nil && text.isEmpty)) {
             let first = err.components(separatedBy: .newlines).first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
             return finish(.failure(ClaudeRunError.failed(first ?? "claude exited with status \(process.terminationStatus)")))
         }
-        finish(.success(ClaudeTurn(sessionID: sessionID ?? final?.sessionID, result: final, streamedText: text, stderr: err)))
+        finish(.success(turn))
     }
 
     private func finish(_ r: Result<ClaudeTurn, Error>) {

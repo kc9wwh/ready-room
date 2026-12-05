@@ -5,6 +5,8 @@ let claudeProcessTests: [(String, () throws -> Void)] = [
     ("testProcessCrashIsAFailure", testProcessCrashIsAFailure),
     ("testProcessClockPausesWhileAsking", testProcessClockPausesWhileAsking),
     ("testProcessTimesOutAndDrainsAHeldPipe", testProcessTimesOutAndDrainsAHeldPipe),
+    ("testProcessStaleResumeOnlyOnStderr", testProcessStaleResumeOnlyOnStderr),
+    ("testProcessIgnoresQuestionsAfterTheResult", testProcessIgnoresQuestionsAfterTheResult),
 ]
 
 // ClaudeProcess against a stand-in `claude`: a bash script that speaks the same stream-json, so the stdin
@@ -118,5 +120,26 @@ func testProcessTimesOutAndDrainsAHeldPipe() throws {
         guard case .failure(let e)? = result else { return check(false, "no timeout: \(String(describing: result))") }
         check(e as? ClaudeRunError == .timedOut(0), "error \(e)")
         check(Date().timeIntervalSince(started) < 3.5, "waited for the held pipe: \(Date().timeIntervalSince(started))s")
+    }
+}
+
+func testProcessStaleResumeOnlyOnStderr() throws {
+    // No result event, just the message on stderr and a failed exit: still a stale resume, so COMMS retries fresh.
+    let path = try fakeClaude("read -r said\necho 'No conversation found with session ID: 6b0c7a43' >&2\nexit 1")
+    onMain {
+        let result = finish(process(path, timeout: 20) { _ in })
+        guard case .success(let turn)? = result else { return check(false, "stale resume read as \(String(describing: result))") }
+        check(turn.isStaleResume && turn.result == nil, "turn \(turn)")
+    }
+}
+
+func testProcessIgnoresQuestionsAfterTheResult() throws {
+    // Once the result is in, stdin is closed and nothing can answer, so a late question isn't shown.
+    let result = #"{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_ms":5,"result":"done","session_id":"s-fake","permission_denials":[]}"#
+    let path = try fakeClaude("read -r said\necho '\(fakeInit)'\necho '\(result)'\necho '\(fakeAsk)'\ncat >/dev/null")
+    onMain {
+        let asked = Asked()
+        guard case .success(let turn)? = finish(process(path, timeout: 20) { asked.add($0) }) else { return check(false, "turn failed") }
+        check(turn.result?.text == "done" && asked.all.isEmpty, "late question shown: \(asked.all)")
     }
 }

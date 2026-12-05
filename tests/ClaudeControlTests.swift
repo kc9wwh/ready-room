@@ -103,11 +103,15 @@ func testEncodesUnsupportedRequest() {
 func testJSONValueRoundTrip() throws {
     let text = #"{"a":[1,2.5,true,null,"x"],"b":{"c":"d"},"e":false}"#
     let v = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
-    check(v == .object(["a": .array([.number(1), .number(2.5), .bool(true), .null, .string("x")]),
+    check(v == .object(["a": .array([.integer(1), .number(2.5), .bool(true), .null, .string("x")]),
                         "b": .object(["c": .string("d")]), "e": .bool(false)]), "decoded \(v)")
     let back = try JSONSerialization.jsonObject(with: JSONSerialization.data(withJSONObject: v.foundation)) as? [String: Any]
     check((back?["a"] as? [Any])?.count == 5 && (back?["e"] as? Bool) == false, "foundation round trip \(String(describing: back))")
     check(v["b"]?["c"]?.string == "d" && v["a"]?.string == nil, "subscripts")
+    // An id past 2^53 goes back exactly as it came, or approving would change the tool call.
+    let big = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":9007199254740993,"x":-12,"y":1e3}"#.utf8))
+    let echoed = String(decoding: try JSONSerialization.data(withJSONObject: big.foundation), as: UTF8.self)
+    check(echoed.contains("9007199254740993") && echoed.contains("-12"), "integers changed: \(echoed)")
 }
 
 func testTurnDeadlinePauses() {

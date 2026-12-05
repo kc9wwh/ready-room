@@ -9,6 +9,8 @@ import Foundation
 /// Any JSON value, kept whole so a tool's input can be handed back unchanged when it's allowed.
 enum JSONValue: Equatable, Sendable, Decodable {
     case string(String)
+    /// Whole numbers stay exact, so an id past 2^53 goes back unchanged.
+    case integer(Int64)
     case number(Double)
     case bool(Bool)
     case null
@@ -21,6 +23,8 @@ enum JSONValue: Equatable, Sendable, Decodable {
             self = .null
         } else if let b = try? c.decode(Bool.self) {
             self = .bool(b)
+        } else if let i = try? c.decode(Int64.self) {
+            self = .integer(i)
         } else if let n = try? c.decode(Double.self) {
             self = .number(n)
         } else if let s = try? c.decode(String.self) {
@@ -46,7 +50,8 @@ enum JSONValue: Equatable, Sendable, Decodable {
     var foundation: Any {
         switch self {
         case .string(let s): return s
-        case .number(let n): return n.rounded() == n && abs(n) < 1e15 ? NSNumber(value: Int64(n)) : NSNumber(value: n)
+        case .integer(let i): return NSNumber(value: i)
+        case .number(let n): return NSNumber(value: n)
         case .bool(let b): return b
         case .null: return NSNull()
         case .array(let a): return a.map(\.foundation)
