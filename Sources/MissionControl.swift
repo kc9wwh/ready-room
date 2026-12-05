@@ -349,8 +349,17 @@ enum MessageOutcome: Equatable {
     }
 
     private func progressed(_ id: String, _ token: UUID, _ progress: TurnProgress) {
-        guard runs[id] == token, case .tools(let calls) = progress, let line = ToolStatus.line(calls) else { return }
-        activity[id] = line
+        guard runs[id] == token else { return }
+        switch progress {
+        case .session(let session):
+            // Kept straight away, so RESUME after a quit carries on in the same conversation.
+            update(id) { $0.sessionID = session }
+            save()
+        case .tools(let calls):
+            if let line = ToolStatus.line(calls) { activity[id] = line }
+        case .text, .textDone:
+            break
+        }
     }
 
     // MARK: Cards

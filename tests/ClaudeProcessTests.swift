@@ -226,7 +226,8 @@ func testProcessStreamsProgress() throws {
                                 prompt: "check", timeout: 20, permissions: { _ in }, progress: { seen.add($0) })
         guard case .success(let turn)? = finish(run) else { return check(false, "turn didn't finish") }
         let read = ToolCall(name: "Read", input: .object(["file_path": .string("/tmp/notes.md")]))
-        check(seen.all == [.text("Let me "), .text("check."), .tools([read]), .text("\n\nFound it."), .textDone], "progress \(seen.all)")
+        check(seen.all == [.session("s-fake"), .text("Let me "), .text("check."), .tools([read]), .text("\n\nFound it."), .textDone],
+              "progress \(seen.all)")
         check(turn.streamedText == "Let me check.\n\nFound it.", "streamed \(turn.streamedText.debugDescription)")
     }
 }

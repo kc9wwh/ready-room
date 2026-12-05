@@ -1,11 +1,12 @@
 import Foundation
 
 extension DaxConfig {
-    /// The read-only tools Josh's missions use: Gong transcripts and search, GitHub issue and label reads, Slack
-    /// reads and search, Salesforce, Pylon and Fleet reads, MacWhisper, skills, and the mission's issue_link tool.
-    /// Nothing that sends, creates, updates, schedules or deletes. Names as Claude Code showed them in Dax's folder
-    /// on 2026-12-05: connectors load after the init event, so the names come from the tool calls Claude Code
-    /// recorded. Built-in reads (Read, read-only Bash, WebFetch, WebSearch) are already allowed by Dax's settings.
+    /// The read-only tools Josh's missions use: Gong transcripts and search, GitHub issue and label reads (MCP and
+    /// gh), Slack reads and search, Salesforce, Pylon and Fleet reads, MacWhisper, skills, and the mission's
+    /// issue_link tool.
+    /// Nothing that sends, creates, updates, schedules or deletes. Names as Claude Code listed them on 2026-12-05,
+    /// in a `claude -p` init event (claude.ai connectors) and in Dax's folder (github, fleet, mac-whisper). Built-in
+    /// reads (Read, read-only Bash, WebFetch, WebSearch) are already allowed by Dax's settings.
     static let defaultMissionAllow: [String] = [
         "Skill",
         "mcp__ready-room-mission__issue_link",
@@ -22,11 +23,18 @@ extension DaxConfig {
         "mcp__github__search_issues",
         "mcp__github__get_label",
         "mcp__github__list_issue_types",
+        // Missions reach for the gh CLI too; these read and never change anything.
+        "Bash(gh issue list:*)",
+        "Bash(gh issue view:*)",
+        "Bash(gh search issues:*)",
+        "Bash(gh search prs:*)",
+        "Bash(gh label list:*)",
+        "Bash(gh pr list:*)",
+        "Bash(gh pr view:*)",
         "mcp__claude_ai_Slack__slack_read_channel",
         "mcp__claude_ai_Slack__slack_read_thread",
         "mcp__claude_ai_Slack__slack_read_canvas",
         "mcp__claude_ai_Slack__slack_read_user_profile",
-        "mcp__claude_ai_Slack__slack_search",
         "mcp__claude_ai_Slack__slack_search_channels",
         "mcp__claude_ai_Slack__slack_search_public",
         "mcp__claude_ai_Slack__slack_search_public_and_private",

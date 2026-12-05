@@ -502,6 +502,9 @@ final class CommsModel: ObservableObject {
         case .textDone:
             // The block's last sentence is over; the result is still a second or so away.
             say(sentences.flush())
+        case .session:
+            // Her session is saved from the turn's result.
+            break
         }
     }
 

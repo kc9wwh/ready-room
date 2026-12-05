@@ -205,6 +205,7 @@ final class ClaudeProcess: @unchecked Sendable {
         switch ClaudeEvent.decode(line) {
         case .started(let id)?:
             sessionID = id
+            progress(.session(id))
         case .textDelta(let t)?:
             guard final == nil, !t.isEmpty else { return }
             let piece = breakBeforeText && !text.isEmpty ? "\n\n" + t : t

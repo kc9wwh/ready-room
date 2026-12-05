@@ -2,6 +2,7 @@ import Foundation
 
 let missionControlTests: [(String, () throws -> Void)] = [
     ("testStartRunsAndCreatesFolder", testStartRunsAndCreatesFolder),
+    ("testSessionKeptWhenItStarts", testSessionKeptWhenItStarts),
     ("testSixthIsQueued", testSixthIsQueued),
     ("testWaitingCountsTowardFive", testWaitingCountsTowardFive),
     ("testDoneWithResult", testDoneWithResult),
@@ -362,6 +363,25 @@ func testResumeInterrupted() {
         check(rig.agent.calls[1].prompt == MissionPrompt.first(brief: "Draft the FR", folder: "/r/2026-12-05-acme")
               && rig.agent.calls[1].resume == nil, "call \(rig.agent.calls[1])")
         check(rig.launch("Next") == .running("M3"), "counter not kept")
+    }
+}
+
+/// Quitting mid-run (the live check) left no session to resume, so RESUME started over. The session is kept as
+/// soon as the run reports it.
+func testSessionKeptWhenItStarts() {
+    onMain {
+        let rig = MissionRig()
+        defer { rig.agent.drain() }
+        rig.launch()
+        rig.agent.stream("M1", .session("s-early"))
+        check(rig.mission("M1")?.sessionID == "s-early", "session \(String(describing: rig.mission("M1")?.sessionID))")
+        check(rig.store.load().missions.first?.sessionID == "s-early", "session not saved")
+        rig.control.shutdown()
+        let after = MissionControl(agent: rig.agent, store: rig.store, root: rig.root)
+        after.resume(id: "M1")
+        check(spin { rig.agent.calls.count == 2 }, "no resumed run")
+        check(rig.agent.calls.last?.resume == "s-early" && rig.agent.calls.last?.prompt == MissionPrompt.restarted,
+              "call \(String(describing: rig.agent.calls.last))")
     }
 }
 

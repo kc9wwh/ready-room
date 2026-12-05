@@ -6,6 +6,7 @@ let missionRunTests: [(String, () throws -> Void)] = [
     ("testResultFallsBack", testResultFallsBack),
     ("testResultBadJSONFallsBack", testResultBadJSONFallsBack),
     ("testRulesNameTheFolder", testRulesNameTheFolder),
+    ("testRulesAskForPlainReads", testRulesAskForPlainReads),
     ("testArgumentsShape", testArgumentsShape),
     ("testArgumentsResume", testArgumentsResume),
     ("testFirstPromptHasFolder", testFirstPromptHasFolder),
@@ -54,6 +55,12 @@ func testResultBadJSONFallsBack() {
 func testRulesNameTheFolder() {
     let text = MissionRules.text(folder: "/r/m1")
     check(text.contains("/r/m1") && text.contains("issue_link") && text.contains("mission-result"), "rules \(text)")
+}
+
+/// A live mission read issues in a shell loop, which no allow rule matches, so a read waited on its card.
+func testRulesAskForPlainReads() {
+    let text = MissionRules.text(folder: "/r/m1")
+    check(text.contains("one plain command per call"), "rules \(text)")
 }
 
 func testArgumentsShape() {

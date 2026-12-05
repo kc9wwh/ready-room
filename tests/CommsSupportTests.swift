@@ -4,6 +4,7 @@ let commsSupportTests: [(String, () throws -> Void)] = [
     ("testDaxConfigDefaults", testDaxConfigDefaults),
     ("testDaxConfigParses", testDaxConfigParses),
     ("testMissionDefaults", testMissionDefaults),
+    ("testMissionAllowReadsGitHubWithGh", testMissionAllowReadsGitHubWithGh),
     ("testMissionKeysParse", testMissionKeysParse),
     ("testMissionTimeoutCap", testMissionTimeoutCap),
     ("testMissionAllowFindsGongScript", testMissionAllowFindsGongScript),
@@ -39,6 +40,17 @@ func testMissionDefaults() {
     check(d.missionAllow == DaxConfig.defaultMissionAllow && !d.missionAllow.isEmpty, "allow \(d.missionAllow)")
     check(d.missionAllow.contains("mcp__ready-room-mission__issue_link") && d.missionAllow.contains("Skill"), "issue_link and Skill allowed")
     check(!d.missionAllow.contains { $0.contains("python3 -c") }, "python3 -c allowed")
+}
+
+/// A live mission reached for `gh issue list` rather than the GitHub MCP tools; that read shouldn't wait on a card.
+func testMissionAllowReadsGitHubWithGh() {
+    let allow = DaxConfig.defaultMissionAllow
+    for rule in ["Bash(gh issue list:*)", "Bash(gh issue view:*)", "Bash(gh search issues:*)", "Bash(gh label list:*)"] {
+        check(allow.contains(rule), "missing \(rule)")
+    }
+    let writes = ["create", "edit", "close", "comment", "delete", "merge", "api", "reopen", "transfer", "lock"]
+    let gh = allow.filter { $0.hasPrefix("Bash(gh ") }
+    check(!gh.contains { rule in writes.contains { rule.contains(" \($0)") } }, "gh write allowed: \(gh)")
 }
 
 func testMissionKeysParse() {
