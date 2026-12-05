@@ -41,8 +41,10 @@ final class CommsFlyoutWindow {
         self.comms = comms
         self.state = state
         self.slot = slot
-        window = FlyoutWindow(state: state, content: CommsFlyoutRoot(model: model, comms: comms, state: state, spectrum: spectrum,
-                                                                     viz: viz))
+        window = FlyoutWindow(state: state,
+                              content: CommsFlyoutRoot(model: model, comms: comms, state: state, spectrum: spectrum, viz: viz),
+                              glass: CommsFlyoutRoot(model: model, comms: comms, state: state, spectrum: spectrum, viz: viz,
+                                                     layer: .underlay))
         // Esc ends the turn, like the close cap.
         window.onCancel = { [weak comms] in comms?.close() }
         // TASKS opened: put the panel away; a turn in progress carries on.

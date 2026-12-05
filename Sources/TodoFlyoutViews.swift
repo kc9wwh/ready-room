@@ -60,6 +60,7 @@ struct TodoFlyoutRoot: View {
     @ObservedObject var model: Model
     @ObservedObject var store: TodoStore
     @ObservedObject var state: TodoFlyoutState
+    var layer = GlassLayer.content
 
     static let space = "todoFlyout"
 
@@ -88,7 +89,9 @@ struct TodoFlyoutRoot: View {
         }
         .coordinateSpace(name: Self.space)
         .environment(\.colorScheme, .dark)
-        .onPreferenceChange(TodoCascadeAnchor.self) { state.cascadeY = $0 }
+        .environment(\.glassLayer, layer)
+        // The underlay draws no rows, so it reports no anchor: only the content may set it.
+        .onPreferenceChange(TodoCascadeAnchor.self) { if layer != .underlay { state.cascadeY = $0 } }
     }
 
     @ViewBuilder
@@ -153,13 +156,25 @@ struct TodoPanelFrame<Content: View>: View {
     let close: () -> Void
     @ViewBuilder let content: Content
 
+    @Environment(\.glassLayer) private var layer
+
     private let rail: CGFloat = 26
     private let elbow: CGFloat = 28
     private let bar: CGFloat = 20
 
+    @ViewBuilder
     var body: some View {
+        if layer == .underlay {
+            // The glass alone, at the frame's size, for the unfocused window behind the flyout.
+            Color.clear.background { backdrop }
+        } else {
+            framed
+        }
+    }
+
+    private var framed: some View {
         let railHex = railOverride ?? theme.hexValue("railCore")
-        ZStack(alignment: .topLeading) {
+        return ZStack(alignment: .topLeading) {
             // Rail, elbows, bars and arm composited first, so they cast one shadow as one shape and
             // no piece shades another where they meet.
             shell(railHex).compositingGroup().modifier(Raised())
@@ -269,15 +284,8 @@ struct TodoPanelFrame<Content: View>: View {
         UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0, bottomTrailingRadius: 10, topTrailingRadius: 10)
     }
 
-    /// The same dark glass the panel uses when `layout.backdropOpacity` or `backdropBlur` is set.
-    @ViewBuilder private var backdrop: some View {
-        if cfg.backdropOpacity > 0 || cfg.backdropBlur > 0 {
-            ZStack {
-                if cfg.backdropBlur > 0 { BehindWindowBlur().clipShape(RoundedRectangle(cornerRadius: elbow)) }
-                RoundedRectangle(cornerRadius: elbow).fill(Color.black.opacity(cfg.backdropOpacity))
-            }
-        }
-    }
+    /// The same backdrop the panel uses: glass, or the blur and tint from `layout`.
+    private var backdrop: some View { PanelBackdrop(cfg: cfg, elbow: elbow) }
 }
 
 /// A small LCARS button pill.

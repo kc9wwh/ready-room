@@ -79,7 +79,8 @@ final class TodoFlyoutWindow {
         self.model = model
         self.state = state
         self.rows = rows
-        window = FlyoutWindow(state: state, content: TodoFlyoutRoot(model: model, store: model.todos, state: state))
+        window = FlyoutWindow(state: state, content: TodoFlyoutRoot(model: model, store: model.todos, state: state),
+                              glass: TodoFlyoutRoot(model: model, store: model.todos, state: state, layer: .underlay))
         window.onCancel = { [weak state] in state?.back() }
         // COMMS opened: TASKS closes, saving first.
         window.onDisplaced = { [weak state] in state?.close() }

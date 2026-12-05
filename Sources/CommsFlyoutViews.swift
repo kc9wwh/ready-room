@@ -11,6 +11,7 @@ struct CommsFlyoutRoot: View {
     let spectrum: SpectrumMonitor
     /// Not observed here: only the strip's small visualizer redraws as it publishes frames.
     let viz: VizDriver
+    var layer = GlassLayer.content
 
     var body: some View {
         GeometryReader { _ in
@@ -30,6 +31,7 @@ struct CommsFlyoutRoot: View {
             .animation(.easeInOut(duration: 0.25), value: state.panelRect)
         }
         .environment(\.colorScheme, .dark)
+        .environment(\.glassLayer, layer)
     }
 }
 
