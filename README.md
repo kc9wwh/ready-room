@@ -2,7 +2,7 @@
 
 ![Ready Room: an LCARS-inspired briefing panel for your Mac, showing the time, weather, Claude and Antigravity usage, a week of calendar events, five pinned tasks with one task's details open beside them, and Spotify with its spectrum analyzer](docs/images/header.png)
 
-The captain's morning briefing for your Mac. An LCARS-inspired panel on your desktop shows the time, your next engagement, a compact weather strip, Claude and Antigravity usage, a week of calendar events, and your top five tasks. It sits behind every window on a transparent background, so it floats on your wallpaper.
+The captain's morning briefing for your Mac. An LCARS-inspired panel on your desktop shows the time, your next engagement, a compact weather strip, Claude and Antigravity usage, a week of calendar events, and your top five tasks. Optionally, COMMS gives you a push-to-talk voice assistant backed by Claude Code. It sits behind every window on a transparent background, so it floats on your wallpaper.
 
 It's a small native app with no third-party code: SwiftUI, AppKit, EventKit and the Security framework, built from source on your Mac by `install.sh`. There's no signing, no package manager and no auto-updater; you run what's in this repo.
 
@@ -21,8 +21,9 @@ To update: `git fetch --tags && git checkout <new tag> && ./install.sh`. To remo
 
 ## Menu bar
 
-The panel ignores clicks so it never gets in your way. The exceptions are the TASKS section and the AUDIO section's previous / play-pause / next buttons, which take clicks and sit just above your desktop icons. Everything else interactive is in its menu bar item:
+The panel ignores clicks so it never gets in your way. The exceptions are the TASKS section, the COMMS row and the AUDIO section's previous / play-pause / next buttons, which take clicks and sit just above your desktop icons. Everything else interactive is in its menu bar item:
 
+- **Talk to Dax** and **New Conversation**, when COMMS is on (see [COMMS](#comms))
 - **New Task…** and **Backlog** open the task panel (see [Tasks](#tasks))
 - **Join** the meeting in progress, or the next one with a Zoom, Meet, Teams or Webex link
 - **Play/Pause**, **Next Track** and **Previous Track** for Spotify, while the Spotify app is open
@@ -79,6 +80,35 @@ When writing it:
 - Read the file, change it and write it back, rather than replacing it, or you'll drop edits made on the panel.
 - If you change the task that's open in the task panel at that moment, the panel's copy of that task wins.
 
+## COMMS
+
+COMMS is push-to-talk with a voice assistant: hold a hotkey, say something, let go, and she answers out loud. What you say goes to [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) (`claude -p`) running in a folder you choose, and the reply is spoken back in a cloned voice. Speech to text and text to speech run on your Mac through [mlx-audio](https://github.com/Blaizzy/mlx-audio), as [VoiceMode](https://github.com/mbailey/voicemode) sets it up. It's off until you set `dax.enabled`.
+
+- **Hold ⌃⌥D** (or click **TALK**), speak, and let go (or click **SEND**). A tap shorter than 0.3 seconds does nothing, so a slip doesn't start a turn.
+- The panel grows out of the TALK button with the conversation so far, a level meter while you talk, a sweep and a timer while she works, and the spectrum of her voice while she speaks. Its rail changes color with the state.
+- It never takes the keyboard from the app you're in. Click it to scroll or select text. **PIN** keeps it open; otherwise it goes away `dax.autoCloseSeconds` after she finishes. Click the status line to bring it back. Esc or the close cap stops everything: the mic, Claude and her voice.
+- One conversation carries on from turn to turn (`claude --resume`). By default a new one starts each day; **New Conversation** in the menu starts one now.
+- She can only use the tools that folder's `.claude/settings.json` allows. Anything else is refused, and the panel shows what she wanted to do (**NEEDS APPROVAL**) so you can allow it there or do it in Claude Code. Ready Room never passes `--dangerously-skip-permissions`.
+- Spotify pauses while you talk and she answers, and plays again after.
+
+The first time, macOS asks whether Ready Room may use the microphone. To change that later: System Settings › Privacy & Security › Microphone.
+
+| `dax` key | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | Shows the COMMS row and registers the hotkey. |
+| `name` | `"DAX"` | Her name on the panel. |
+| `workdir` | `~/repos/dax` | The folder `claude` runs in. Its `CLAUDE.md` is her persona; its `.claude/settings.json` says which tools she may use. |
+| `claudePath` | `""` | Where `claude` is. Empty tries `~/.local/bin/claude`, then your login shell's `PATH`. |
+| `hotkey` | `"ctrl+option+d"` | Hold to talk. One key plus at least one of `ctrl`, `option`, `cmd` (`shift` allowed too). |
+| `mlxAudioURL` | `http://127.0.0.1:8890/v1` | The mlx-audio server. |
+| `sttModel`, `ttsModel` | Parakeet v3, Qwen3-TTS 1.7B | The speech-to-text and text-to-speech models it loads. |
+| `voice` | `~/.voicemode/voices/dax` | A VoiceMode voice profile: `default.wav` plus `voice.md` with the clip's transcript. |
+| `maxRecordSeconds` | `60` | Longest you can talk in one turn. |
+| `turnTimeoutSeconds` | `300` | How long Claude gets before the turn is stopped. |
+| `autoCloseSeconds` | `8` | How long the panel stays after she finishes; `0` keeps it until you close it. |
+| `newSessionDaily` | `true` | Start a new conversation each day. `false` keeps one going until **New Conversation**. |
+| `pauseSpotify` | `true` | Pause Spotify while you talk to her. |
+
 ## Configure
 
 Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds of saving. Every key is optional.
@@ -98,6 +128,7 @@ Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds 
 | `antigravity` | `enabled`: show Antigravity's session and weekly quotas. The section appears once Antigravity has been seen running. |
 | `spotify` | `enabled`: show what the Spotify app is playing at the bottom of the panel, with previous, play/pause and next buttons there and in the menu bar. The section appears while Spotify is open with a track loaded. `analyzer` (default true): a spectrum analyzer under the track, drawn from Spotify's audio (macOS 14.2 or later). |
 | `tasks` | `enabled`: show the TASKS section. |
+| `dax` | COMMS, the push-to-talk voice assistant; see [COMMS](#comms). |
 | `pace` | Colors usage meters by burn rate. A tick on each meter marks where an even pace would be: under it is normal, within `warnWithin` points below or up to `alertOver` points past it is yellow, further past is red. `enabled: false` falls back to fixed 70% / 90% thresholds. |
 
 ## What it connects to
@@ -113,6 +144,12 @@ Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds 
 - **The Spotify app on your Mac**, if it's open and `spotify.enabled` is true. Track changes come from the notification Spotify broadcasts to other apps. Reading the current track at launch and sending play/pause/next/previous use Apple Events, so macOS asks once whether Ready Room may control Spotify; choose **OK**. To change that later: System Settings › Privacy & Security › Automation. Spotify's servers and web API aren't involved.
 
 - **Spotify's audio output**, for the spectrum analyzer, if `spotify.analyzer` is true and you're on macOS 14.2 or later. Ready Room hears Spotify alone, through a Core Audio process tap, never the microphone or other apps, and only while Spotify is playing. Nothing is recorded or saved: the sound is turned into bar heights in memory. macOS asks once whether Ready Room may record system audio, and shows its recording indicator in the menu bar while Spotify plays. To change that later: System Settings › Privacy & Security › Screen & System Audio Recording.
+
+- **The microphone**, only when COMMS is on and only while you hold the hotkey or after you click TALK. The sound is kept in memory, never written to disk, and sent to mlx-audio on your Mac.
+
+- **mlx-audio on 127.0.0.1:8890** (`dax.mlxAudioURL`), when COMMS is on, to turn what you said into text and her reply into speech. It runs on your Mac; VoiceMode installs and starts it.
+
+- **The `claude` CLI in `dax.workdir`**, when COMMS is on. Ready Room runs `claude -p` there with what you said, and it does whatever that folder's `CLAUDE.md` and `.claude/settings.json` allow, which can include Claude's own connectors. Claude Code talks to Anthropic as it always does. The current conversation's id is kept in `~/.config/ready-room/dax-session.json`.
 
 Nothing else, and nothing is sent anywhere except those requests.
 

@@ -26,7 +26,8 @@
   <string>Ready Room shows your upcoming events on the desktop panel.</string>
   <key>NSAppTransportSecurity</key>
   <dict>
-    <!-- Antigravity's quota server listens on 127.0.0.1 only, over plain HTTP or a self-signed certificate. -->
+    <!-- Antigravity's quota server and COMMS's mlx-audio speech server listen on 127.0.0.1 only, over plain
+         HTTP or a self-signed certificate. -->
     <key>NSAllowsLocalNetworking</key>
     <true/>
   </dict>
@@ -36,5 +37,7 @@
   <string>Ready Room listens to Spotify's output, and nothing else, to draw the spectrum analyzer in the AUDIO section. The audio never leaves your Mac.</string>
   <key>NSCalendarsUsageDescription</key>
   <string>Ready Room shows your upcoming events on the desktop panel.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Ready Room listens only while you hold the COMMS hotkey or after you click TALK, and sends what you say to the speech server on this Mac to turn it into text.</string>
 </dict>
 </plist>
