@@ -39,14 +39,19 @@ struct PanelBackdrop: View {
         }
     }
 
-    /// Liquid Glass on macOS 26 and later; the system blur before that.
+    /// Liquid Glass on macOS 26 and later; the system blur before that. The `#if` keeps it building with
+    /// command-line tools older than Xcode 26, whose SDK has no `glassEffect` (`#available` only checks at run time).
     @ViewBuilder
     private func glass(_ shape: UnevenRoundedRectangle) -> some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             Color.clear.glassEffect(.clear, in: shape)
         } else {
             BehindWindowBlur().clipShape(shape)
         }
+        #else
+        BehindWindowBlur().clipShape(shape)
+        #endif
     }
 }
 
