@@ -15,6 +15,7 @@ let commsStreamingTests: [(String, () throws -> Void)] = [
     ("testNoCutInWhileAwaitingApproval", testNoCutInWhileAwaitingApproval),
     ("testCutInMidTranscription", testCutInMidTranscription),
     ("testResultNotStreamedIsStillSpoken", testResultNotStreamedIsStillSpoken),
+    ("testFinishedBlockSpokenBeforeResult", testFinishedBlockSpokenBeforeResult),
 ]
 
 private let slack = ToolCall(name: "mcp__claude_ai_Slack__slack_search_public_and_private", input: nil)
@@ -52,12 +53,12 @@ func testPreambleAndStatusLine() {
         rig.talk()
         // The tool call ends what she said before it: spoken now, not after the tool.
         check(spin { rig.speech.spoken == ["Let me check Slack"] }, "preamble \(rig.speech.spoken)")
-        check(rig.model.activity == "SEARCHING SLACK", "status \(String(describing: rig.model.activity))")
+        check(rig.model.activity == "SEARCHING SLACK…", "status \(String(describing: rig.model.activity))")
         check(spin { rig.model.state == .speaking }, "not speaking the preamble: \(rig.model.state)")
         // Her voice runs out while the tool runs: back to working, status kept.
         rig.player.playOut()
         check(spin { rig.model.state == .working }, "not back to working: \(rig.model.state)")
-        check(rig.model.activity == "SEARCHING SLACK", "status lost")
+        check(rig.model.activity == "SEARCHING SLACK…", "status lost")
         check(rig.model.workingSince != nil, "working clock lost")
         // Her answer streams in: the status clears.
         rig.agent.stream(.text("\n\nSam wants the renewal numbers by Friday."))
@@ -246,5 +247,23 @@ func testResultNotStreamedIsStillSpoken() {
         check(rig.speech.spoken == ["Let me look that up for you.", "Sam wants the renewal numbers by Friday."], "spoken \(rig.speech.spoken)")
         check(rig.model.exchanges.last?.dax == "Let me look that up for you.\n\nSam wants the renewal numbers by Friday.",
               "line \(String(describing: rig.model.exchanges.last?.dax))")
+    }
+}
+
+func testFinishedBlockSpokenBeforeResult() {
+    onMain {
+        // Claude Code says her text block is complete a second or so before the result: the last sentence goes then.
+        let rig = CommsRig()
+        rig.agent.hold = true
+        rig.agent.streams = [.text("Hello, Josh. Good to hear you, what are we working on?")]
+        rig.agent.turns = [turn("Hello, Josh. Good to hear you, what are we working on?")]
+        rig.talk()
+        spin(0.05) { false }
+        check(rig.speech.spoken.isEmpty, "spoke a sentence that might not be over")
+        rig.agent.stream(.textDone)
+        check(spin { rig.speech.spoken == ["Hello, Josh. Good to hear you, what are we working on?"] }, "block not spoken at its end: \(rig.speech.spoken)")
+        rig.agent.release()
+        check(spin { rig.model.state == .standby }, "didn't finish: \(rig.model.state)")
+        check(rig.speech.spoken.count == 1, "spoken twice: \(rig.speech.spoken)")
     }
 }

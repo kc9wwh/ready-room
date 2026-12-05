@@ -520,6 +520,9 @@ final class CommsModel: ObservableObject {
             activity = ToolStatus.line(calls)
             // What she said before the call is all she'll say until it's done.
             say(sentences.flush())
+        case .textDone:
+            // The block's last sentence is over; the result is still a second or so away.
+            say(sentences.flush())
         }
     }
 

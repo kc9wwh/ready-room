@@ -118,7 +118,7 @@ struct CommsRow: View {
         case .listening: line("LISTENING", t("accent"))
         case .transcribing: line("TRANSCRIBING", t("info"))
         case .working:
-            let doing = comms.activity.map { "\($0)…" } ?? "WORKING"
+            let doing = comms.activity ?? "WORKING"
             if let since = comms.workingSince {
                 TimelineView(.periodic(from: since, by: 1)) { ctx in
                     line("\(doing) \(elapsedText(ctx.date.timeIntervalSince(since)))", t("info"))

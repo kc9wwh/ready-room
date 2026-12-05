@@ -8,12 +8,12 @@ struct ToolCall: Equatable, Sendable {
 
 /// What she's doing while she works, for the COMMS status line: "READING SLACK", "SEARCHING MAIL",
 /// "CHECKING CALENDAR", "READING CLAUDE.MD". Built-in tools by name; connector tools by the verb and service in
-/// their name, the service guessed from the action when the server is only an id. Uppercase, at most
-/// `maxLength` characters; the views add the "…".
+/// their name, the service guessed from the action when the server is only an id. Uppercase, ending in "…", at
+/// most `maxLength` characters.
 enum ToolStatus {
     static let maxLength = 40
 
-    /// The first call's line, and how many more there are: "READING NOTES.MD +2".
+    /// The first call's line, and how many more there are: "READING NOTES.MD… +2".
     static func line(_ calls: [ToolCall]) -> String? {
         guard let first = calls.first else { return nil }
         let main = line(first.name, input: first.input)
@@ -24,7 +24,7 @@ enum ToolStatus {
         let parts = tool.components(separatedBy: "__")
         let text = parts.count >= 3 && parts[0] == "mcp" ? connector(server: parts[1], action: parts.dropFirst(2).joined(separator: "_"))
                                                           : builtIn(tool, input)
-        return clip(text)
+        return clip(text.uppercased()) + "…"
     }
 
     // MARK: Built-in tools
@@ -36,7 +36,7 @@ enum ToolStatus {
         }
         func file(_ verb: String) -> String {
             guard let path = field("file_path") ?? field("notebook_path") else { return "\(verb) A FILE" }
-            return "\(verb) \(fit((path as NSString).lastPathComponent, after: verb))"
+            return "\(verb) \((path as NSString).lastPathComponent)"
         }
         switch tool {
         case "Read": return file("READING")
@@ -140,14 +140,14 @@ enum ToolStatus {
 
     // MARK: Length
 
-    /// `detail` cut so that "<verb> <detail>" fits.
-    private static func fit(_ detail: String, after verb: String) -> String {
-        let room = maxLength - verb.count - 1
-        return detail.count > room ? String(detail.prefix(room - 1)) + "…" : detail
-    }
-
+    /// Short enough to take the "…": cut at a word if one ends past halfway, otherwise mid-word (a long file name).
     private static func clip(_ text: String) -> String {
-        let up = text.uppercased()
-        return up.count > maxLength ? String(up.prefix(maxLength - 1)) + "…" : up
+        let room = maxLength - 1
+        guard text.count > room else { return text }
+        let cut = text.prefix(room)
+        if let space = cut.lastIndex(of: " "), cut.distance(from: cut.startIndex, to: space) > room / 2 {
+            return String(cut[..<space])
+        }
+        return String(cut)
     }
 }

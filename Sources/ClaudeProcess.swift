@@ -26,7 +26,7 @@ final class ClaudeProcess: @unchecked Sendable {
     private var sessionID: String?
     private var final: ClaudeResult?
     private var text = ""
-    /// A tool call came after the last text: the next text block starts with a blank line.
+    /// A tool call or the end of a text block came after the last text: the next text starts with a blank line.
     private var breakBeforeText = false
     private var stderr = Data()
     private var outputDone = false
@@ -215,6 +215,10 @@ final class ClaudeProcess: @unchecked Sendable {
             guard final == nil else { return }
             breakBeforeText = true
             progress(.tools(calls))
+        case .textDone?:
+            guard final == nil else { return }
+            breakBeforeText = true
+            progress(.textDone)
         case .result(let r)?:
             final = r
             // The turn is over; with stdin closed, claude exits.

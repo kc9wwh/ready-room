@@ -166,7 +166,7 @@ struct CommsStrip: View {
             case .working:
                 if !wordsOnly { WorkingSweep(color: t("info"), off: t("dim").opacity(0.28)) }
                 // What she's doing, when a tool call says: "SEARCHING SLACK… · 0:12".
-                let doing = comms.activity.map { "\($0)…" } ?? "WORKING"
+                let doing = comms.activity ?? "WORKING"
                 if let since = comms.workingSince {
                     TimelineView(.periodic(from: since, by: 1)) { ctx in
                         label("\(doing) · \(elapsedText(ctx.date.timeIntervalSince(since)))", t("info"))

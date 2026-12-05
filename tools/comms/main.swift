@@ -357,7 +357,7 @@ MainActor.assumeIsolated {
     // Working with a status line from her tool call, before and after she says what she's doing.
     for (name, exchanges) in [("working-tool", pending), ("working-preamble", preamble)] {
         let comms = demoComms()
-        comms.stage(.working, exchanges: exchanges, workingSince: Date().addingTimeInterval(-12), activity: "SEARCHING SLACK")
+        comms.stage(.working, exchanges: exchanges, workingSince: Date().addingTimeInterval(-12), activity: "SEARCHING SLACK…")
         let flyout = CommsFlyoutState()
         flyout.phase = .open
         render(CommsScene(model: model, comms: comms, flyout: flyout, spectrum: spectrum),
@@ -389,7 +389,7 @@ MainActor.assumeIsolated {
         PanelScene(name: "working", state: .working, exchanges: [calendarDone, ciDone, CommsExchange(id: 2, you: summaryAsk, dax: nil)]),
         PanelScene(name: "working-tool", state: .working,
                    exchanges: [calendarDone, ciDone, CommsExchange(id: 2, you: summaryAsk, dax: "Let me pull the thread up.")],
-                   activity: "READING SLACK"),
+                   activity: "READING SLACK…"),
         PanelScene(name: "speaking", state: .speaking, exchanges: speakingRows),
         PanelScene(name: "approval", state: .awaitingApproval(write),
                    exchanges: [calendarDone, ciDone, CommsExchange(id: 2, you: summaryAsk, dax: summaryReply, status: .done),

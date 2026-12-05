@@ -215,8 +215,10 @@ func testProcessStreamsProgress() throws {
         #"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\#(t)"}}}"#
     }
     let tool = #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tu1","name":"Read","input":{"file_path":"/tmp/notes.md"}}]}}"#
+    let textDone = #"{"type":"assistant","message":{"content":[{"type":"text","text":"Found it."}]}}"#
     let script = ["read -r said", "echo '\(fakeInit)'", "echo '\(delta("Let me "))'", "echo '\(delta("check."))'",
-                  "echo '\(tool)'", "echo '\(delta("Found it."))'", "echo '\(fakeResult)'", "cat >/dev/null"].joined(separator: "\n")
+                  "echo '\(tool)'", "echo '\(delta("Found it."))'", "echo '\(textDone)'", "echo '\(fakeResult)'",
+                  "cat >/dev/null"].joined(separator: "\n")
     let path = try fakeClaude(script)
     onMain {
         let seen = Progressed()
@@ -224,7 +226,7 @@ func testProcessStreamsProgress() throws {
                                 prompt: "check", timeout: 20, permissions: { _ in }, progress: { seen.add($0) })
         guard case .success(let turn)? = finish(run) else { return check(false, "turn didn't finish") }
         let read = ToolCall(name: "Read", input: .object(["file_path": .string("/tmp/notes.md")]))
-        check(seen.all == [.text("Let me "), .text("check."), .tools([read]), .text("\n\nFound it.")], "progress \(seen.all)")
+        check(seen.all == [.text("Let me "), .text("check."), .tools([read]), .text("\n\nFound it."), .textDone], "progress \(seen.all)")
         check(turn.streamedText == "Let me check.\n\nFound it.", "streamed \(turn.streamedText.debugDescription)")
     }
 }
