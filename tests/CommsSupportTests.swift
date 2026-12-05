@@ -17,6 +17,7 @@ let commsSupportTests: [(String, () throws -> Void)] = [
     ("testArgumentsWithoutMissions", testArgumentsWithoutMissions),
     ("testDaxTurnsReadFreely", testDaxTurnsReadFreely),
     ("testAllowReadsGoogle", testAllowReadsGoogle),
+    ("testAllowReadsEveryConnector", testAllowReadsEveryConnector),
     ("testAllowHasNoWrites", testAllowHasNoWrites),
     ("testRunnerPassesAllowToDax", testRunnerPassesAllowToDax),
     ("testClaudePathOrder", testClaudePathOrder),
@@ -208,6 +209,18 @@ func testAllowReadsGoogle() {
                  "Google_Calendar__list_events", "Google_Calendar__get_event", "Google_Drive__search_files",
                  "Google_Drive__read_file_content", "Google_Docs__read_doc", "Google_Sheets__get_values",
                  "Google_Slides__read_presentation"]
+    for tool in tools {
+        check(DaxConfig.defaultAllow.contains("mcp__claude_ai_\(tool)"), "missing \(tool)")
+    }
+}
+
+/// A live mission's first step, a Meetings search, waited on APPROVE: every connector's reads belong on the list.
+func testAllowReadsEveryConnector() {
+    let tools = ["Meetings__list_meetings", "Meetings__get_meeting", "Meetings__get_meeting_transcript", "Gong__generate_brief",
+                 "Zoom_for_Claude__search_meetings", "Zoom_for_Claude__get_meeting_assets", "Zoom_for_Claude__recordings_list",
+                 "Unthread__list_conversations", "Unthread__list_messages", "Unthread__search_knowledge_base",
+                 "Pylon__get_issue_message", "Pylon__search_tasks", "Pylon__get_account_files",
+                 "Claude_Docs__read", "Claude_Data__get_live_results", "Google_Drive__list_file_revisions"]
     for tool in tools {
         check(DaxConfig.defaultAllow.contains("mcp__claude_ai_\(tool)"), "missing \(tool)")
     }
