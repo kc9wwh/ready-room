@@ -58,5 +58,5 @@
 ### Task 4: Live check and PR
 
 - [x] Live: warm-up against mlx-audio on 8890; a streamed `claude -p` turn through `ClaudeRunner` in `~/repos/dax` with a tool call, checking the progress events.
-- [ ] `bash tests/run.sh`, the CI compile and macro grep, `./install.sh </dev/null`.
-- [ ] Rebase onto main once the MISSIONS PR lands, then open the PR. Josh checks by voice: first words arrive early, cut-in, status lines, first turn after a reboot.
+- [x] `bash tests/run.sh`, the CI compile and macro grep, `./install.sh </dev/null`.
+- [x] Rebase onto main once the MISSIONS PR lands, then open the PR. Josh checks by voice: first words arrive early, cut-in, status lines, first turn after a reboot.
