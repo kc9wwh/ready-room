@@ -162,7 +162,7 @@ struct CommsVoiceSection: View {
             TodoPill(theme: t, label: "MUTE", on: comms.muted) { comms.muted.toggle() }
                 .help(comms.muted ? "Muted: replies show as text. Click to hear them" : "Mute: show replies as text, unspoken")
             TodoPill(theme: t, label: "NEW CONVO") { comms.newConversation() }
-            if comms.state.isBusy {
+            if comms.canEnd {
                 TodoPill(theme: t, label: "END", hex: t.hexValue("pill"), on: true) { comms.endTurn() }
                     .help("End this turn and keep the panel open")
             }

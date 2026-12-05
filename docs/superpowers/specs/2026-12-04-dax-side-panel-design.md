@@ -152,7 +152,7 @@ The other surface never opens while one mode is set.
 - **Hides on:** **HIDE ✕** in its header, the COMMS row's status line, or Esc while it has the keyboard. A turn in progress carries on when it hides.
 - **No auto-close.** `autoCloseSeconds` and PIN don't apply in panel mode.
 - **At launch:** it starts hidden.
-- **Ending a turn** without hiding: an **END** pill shows in VOICE while a turn is busy. It does what the flyout's close cap does to the turn (stops the mic, Claude and her voice, and denies anything waiting), but leaves the panel open.
+- **Ending a turn** without hiding: an **END** pill shows in VOICE while a turn is under way, listening included. It does what the flyout's close cap does to the turn (stops the mic, Claude and her voice, and denies anything waiting), but leaves the panel open.
 
 **The LCARS reveal.**
 
@@ -222,7 +222,7 @@ The reveal paints each section in from its right edge, so the rail comes in firs
   - **TALK**: the same toggle as the column's TALK.
   - **MUTE**: when on, replies show as text and aren't spoken. It's in memory only and resets at launch. *(Claude's call: a small change in `CommsModel` that skips `speak` and goes straight to standby with the reply text.)*
   - **NEW CONVO**: `newConversation()`, which leaves the panel open.
-  - **END**: only while busy.
+  - **END**: only while a turn is under way (listening, or busy).
 
 **MISSIONS.** These are the requests Josh has made in this conversation, one row per request (his decision), newest at the bottom, sized to fit:
 

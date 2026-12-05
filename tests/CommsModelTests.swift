@@ -33,6 +33,7 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testOtherZeroTurnErrorKeepsSession", testOtherZeroTurnErrorKeepsSession),
     ("testFloatsAboveAppsWhileLive", testFloatsAboveAppsWhileLive),
     ("testMuteResetsInTheFlyout", testMuteResetsInTheFlyout),
+    ("testCanEndWhileListeningOrBusy", testCanEndWhileListeningOrBusy),
 ]
 
 // MARK: Fakes
@@ -701,5 +702,27 @@ func testMuteResetsInTheFlyout() {
         cfg.display = .panel
         rig.model.config = cfg
         check(rig.model.muted, "moving to the panel reset MUTE")
+    }
+}
+
+func testCanEndWhileListeningOrBusy() {
+    onMain {
+        let rig = CommsRig(display: .panel)
+        check(!rig.model.canEnd, "END in standby")
+        // END stops the mic too: listening counts.
+        rig.model.toggle()
+        check(rig.model.state == .listening && rig.model.canEnd, "no END while listening: \(rig.model.state)")
+        rig.model.endTurn()
+        check(rig.recorder.cancelled == 1 && rig.model.state == .standby && rig.model.isOpen, "END while listening: \(rig.model.state)")
+        check(!rig.model.canEnd, "END after the turn ended")
+        rig.agent.hang = true
+        rig.talk()
+        check(spin { rig.model.state == .working } && rig.model.canEnd, "no END while working: \(rig.model.state)")
+        rig.model.endTurn()
+        rig.agent.hang = false
+        rig.agent.turns = [turn("Credit balance too low", isError: true, turns: 1)]
+        rig.talk()
+        check(spin { if case .error = rig.model.state { return true }; return false }, "state \(rig.model.state)")
+        check(!rig.model.canEnd, "END on a fault")
     }
 }

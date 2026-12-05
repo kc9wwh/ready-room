@@ -213,6 +213,9 @@ final class CommsModel: ObservableObject {
         setFocus(false)
     }
 
+    /// Whether END has a turn to stop: from the mic opening until she's done.
+    var canEnd: Bool { state.isLive }
+
     /// END: stops the turn (mic, Claude, her voice; denies what's waiting) and leaves the surface out.
     func endTurn() {
         endCurrentExchange()
