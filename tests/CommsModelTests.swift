@@ -31,6 +31,7 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testWithdrawnRequestMovesOn", testWithdrawnRequestMovesOn),
     ("testHotkeyTapKeepsClickRecording", testHotkeyTapKeepsClickRecording),
     ("testOtherZeroTurnErrorKeepsSession", testOtherZeroTurnErrorKeepsSession),
+    ("testFloatsAboveAppsWhileLive", testFloatsAboveAppsWhileLive),
 ]
 
 // MARK: Fakes
@@ -660,5 +661,25 @@ func testSwitchDisplayAsksTheApp() {
         rig.model.onSwitchDisplay = { asked.append($0) }
         rig.model.switchDisplay(to: .panel)
         check(asked == [.panel], "asked \(asked)")
+    }
+}
+
+func testFloatsAboveAppsWhileLive() {
+    // The panel never takes the keyboard, so it has to float to be seen over the app you're in.
+    let ask = ask("r1")
+    check(!CommsModel.floatsAboveApps(isOpen: false, state: .listening, pinned: false), "closed panel floats")
+    for state in [CommsState.listening, .transcribing, .working, .speaking, .awaitingApproval(ask),
+                  .needsApproval([]), .error(CommsProblem(title: "FAULT", fix: nil))] {
+        check(CommsModel.floatsAboveApps(isOpen: true, state: state, pinned: false), "\(state.label) not in front")
+        check(CommsModel.floatsAboveApps(isOpen: true, state: state, pinned: true), "pinned \(state.label) not in front")
+    }
+    // Between her answer and the auto-close, or opened from the status line: in front until it closes.
+    check(CommsModel.floatsAboveApps(isOpen: true, state: .standby, pinned: false), "unpinned standby not in front")
+    // Pinned and idle, it goes back on the desktop like TASKS, so it doesn't cover your work all day.
+    check(!CommsModel.floatsAboveApps(isOpen: true, state: .standby, pinned: true), "pinned idle panel floats")
+    onMain {
+        let rig = CommsRig()
+        rig.model.toggle()
+        check(rig.model.floatsAboveApps, "listening panel not in front")
     }
 }

@@ -242,6 +242,14 @@ final class CommsModel: ObservableObject {
         }
     }
 
+    /// Whether the panel floats over other apps' windows. It never takes the keyboard, so without this it
+    /// would open behind the app you're in. Pinned and idle, it sits on the desktop like TASKS.
+    var floatsAboveApps: Bool { Self.floatsAboveApps(isOpen: isOpen, state: state, pinned: pinned) }
+
+    nonisolated static func floatsAboveApps(isOpen: Bool, state: CommsState, pinned: Bool) -> Bool {
+        isOpen && !(pinned && state == .standby)
+    }
+
     /// Another flyout opened: put the panel away, but let the turn carry on.
     func hide() {
         cancelAutoClose()

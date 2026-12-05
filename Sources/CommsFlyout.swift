@@ -4,7 +4,8 @@ import SwiftUI
 
 // The COMMS flyout: the conversation and what she's doing, grown out of the TALK button. The window, its
 // levels and the open and close animation are the shared `FlyoutWindow`. It never takes the keyboard when
-// it opens, so talking to her doesn't pull focus from the app in front; a click on it does.
+// it opens, so talking to her doesn't pull focus from the app in front; a click on it does. It floats over
+// that app while it's open anyway, except when pinned and idle.
 
 @MainActor
 final class CommsFlyoutState: ObservableObject, FlyoutAnimating {
@@ -24,6 +25,7 @@ final class CommsFlyoutWindow {
     private let slot: CommsSlotWindow
     private let window: FlyoutWindow
     private var watch: AnyCancellable?
+    private var floatWatch: AnyCancellable?
     /// Out on screen (or growing out). The controller reads it to know whether the strip's visualizer shows.
     private(set) var shown = false {
         didSet { if shown != oldValue { onShownChange?() } }
@@ -49,6 +51,13 @@ final class CommsFlyoutWindow {
         watch = comms.$isOpen.removeDuplicates().sink { [weak self] open in
             DispatchQueue.main.async { self?.show(open) }
         }
+        // In front of the app you're in while she's live, without taking its keyboard.
+        floatWatch = Publishers.CombineLatest3(comms.$isOpen, comms.$state, comms.$pinned)
+            .map { CommsModel.floatsAboveApps(isOpen: $0, state: $1, pinned: $2) }
+            .removeDuplicates()
+            .sink { [weak self] floats in
+                DispatchQueue.main.async { self?.window.floatsUnfocused = floats }
+            }
     }
 
     /// Runs the show rule again after a config change (the display mode, COMMS on or off). Call it outside an

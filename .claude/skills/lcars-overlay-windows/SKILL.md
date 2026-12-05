@@ -13,7 +13,7 @@ The panel is a click-through window on the desktop. Everything you can click is 
 |---|---|---|---|
 | Panel (`main.swift`) | `desktopWindow + 1` | `ignoresMouseEvents = true` | `makeWindow` |
 | Clickable slot (audio buttons, TASKS rows) | `desktopOverlayLevel` (`desktopIconWindow + 1`) | yes, first click lands | `makeDesktopOverlayPanel` |
-| Flyout | `desktopOverlayLevel`, `.floating` only while focused | yes, and keyboard | `TodoFlyoutPanel` (`canBecomeKey`) |
+| Flyout | `desktopOverlayLevel`, `.floating` while focused (COMMS also while live, unfocused) | yes, and keyboard | `FlyoutPanel` (`canBecomeKey`) in `FlyoutWindow` |
 
 - **Slot pattern.** The panel draws an empty, correctly sized gap and reports its frame with a `PreferenceKey` in `RootView.space` (`TodoSlotFrame`, `AudioControlsFrame`). The model stores it, and a window object converts it to screen coordinates: panel space is top-down and the screen is bottom-up, so `y = host.maxY - (slot.minY + height) * scale`. Every size is multiplied by `cfg.scale`, and the SwiftUI content uses `.scaleEffect(s, anchor: .topLeading)`.
 - **Section with no gap.** If the panel already draws the section (ATMOS, say) and you only want it clickable, the slot window holds just a `clickCatcher` the size of the section, with no visible content. Redrawing the text there doubles it and its shadow. Report the frame from a `GeometryReader` background on the section and re-place the window on every change, because sections change height with content, alerts and loading.
@@ -21,6 +21,7 @@ The panel is a click-through window on the desktop. Everything you can click is 
 - **First click.** Host content in `FirstClickHostingView`, so one click both activates and acts.
 - **Slot windows don't activate; the flyout does.** `makeDesktopOverlayPanel` is `.nonactivatingPanel`, so clicking a row never pulls focus from the user's app. The flyout is a plain `.borderless` `NSPanel` subclass with `canBecomeKey` true, because it has to take the keyboard.
 - **Float while focused.** The flyout goes `.floating` only when `NSApp.isActive && panel.isKeyWindow`. Re-check on `didBecomeActive` / `didResignActive` and on key changes. macOS can refuse activation, and then the flyout must stay on the desktop rather than float without the keyboard. Opening it calls `NSApp.activate()` and then `panel.makeKey()`.
+- **The exception: a flyout that never takes the keyboard.** COMMS opens from a global hotkey and must not pull focus from the app you're in, so at desktop level it would open behind that app. It sets `FlyoutWindow.floatsUnfocused` while it's open (`CommsModel.floatsAboveApps`), except when pinned and idle, where it goes back to the desktop like TASKS. A flyout keeps its level while it shrinks away, so the close animation isn't hidden. Don't use this for a flyout you type in.
 - **One flyout at a time.** A second grow-out feature should close the TASKS flyout when it opens (`todoFlyout.close()` from its open path), and the reverse.
 - **Reuse, don't fork.** `clickCatcher`, `Raised`, `Reveal`, `.paintIn`, `TodoArm` and `TodoPanelFrame` (in `TodoFlyoutViews.swift`) aren't task-specific; use them as they are. `TodoFlyoutWindow` is tied to the TASKS rows and store. For a second flyout, move its window setup, level handling and bar-then-grow sequence into a shared type both use, rather than copying it.
 
