@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 
 // What every grow-out panel shares (TASKS and COMMS): one borderless window from the column's right edge to
-// the screen's edge that stays that size, the float-while-focused level rule, and the open sequence (the
-// connector bar first, then the panel growing from it) with its reverse. Only one flyout is out at a time.
+// the screen's edge that stays that size, the float-while-focused level rule (COMMS may also float without
+// focus), and the open sequence (the connector bar first, then the panel growing from it) with its reverse.
+// Only one flyout is out at a time.
 // See .claude/skills/lcars-overlay-windows/SKILL.md.
 
 /// How far the open/close animation has got: the connector bar extends first, then the panel grows.
@@ -48,6 +49,10 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
     }
     /// Another flyout opened: the owner should close (or hide) its own.
     var onDisplaced: (() -> Void)?
+    /// Float over other apps even without the keyboard (COMMS during a turn, which never takes focus).
+    var floatsUnfocused = false {
+        didSet { if floatsUnfocused != oldValue { updateLevel() } }
+    }
     var onResignKey: (() -> Void)?
 
     init<Content: View>(state: FlyoutAnimating, content: Content) {
@@ -114,6 +119,7 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.barDuration) { [weak self] in
                 guard let self, !self.isOpen else { return }
                 self.panel.orderOut(nil)
+                self.updateLevel()
                 closed?()
             }
         }
@@ -145,11 +151,18 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
         onResignKey?()
     }
 
-    /// In front while it has the keyboard; otherwise back onto the desktop, still open, until clicked again.
+    /// In front while it has the keyboard, or while its owner asks to float without it; otherwise back onto
+    /// the desktop, still open, until clicked again.
     private func updateLevel() {
         let focused = NSApp.isActive && panel.isKeyWindow
-        panel.level = focused ? .floating : desktopOverlayLevel
         state.focused = focused
+        let level = focused || floatsUnfocused ? NSWindow.Level.floating : desktopOverlayLevel
+        // While it shrinks away it stays where it is, so the animation isn't hidden behind other windows.
+        if !isOpen && panel.isVisible && level != .floating { return }
+        if panel.level != level {
+            panel.level = level
+            if isOpen && level == .floating { panel.orderFrontRegardless() }
+        }
     }
 }
 
