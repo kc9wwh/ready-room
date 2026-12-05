@@ -49,12 +49,15 @@ final class VizDriver: ObservableObject {
         if active && mode.animates {
             guard timer == nil else { return }
             engine = VizEngine()
-            timer = Timer.scheduledTimer(withTimeInterval: 1 / SpectrumAnalyzer.framesPerSecond, repeats: true) { [weak self] t in
+            let timer = Timer(timeInterval: 1 / SpectrumAnalyzer.framesPerSecond, repeats: true) { [weak self] t in
                 MainActor.assumeIsolated {
                     guard let self else { return t.invalidate() }
                     self.tick()
                 }
             }
+            // Common modes, so it keeps going while LOG scrolls or a menu is open.
+            RunLoop.main.add(timer, forMode: .common)
+            self.timer = timer
         } else {
             stopTimer()
             let still = VizFrame.still(mode)
