@@ -11,6 +11,7 @@ let vizSignalTests: [(String, () throws -> Void)] = [
     ("testVisualizerSizes", testVisualizerSizes),
     ("testListeningShapeIsFlatter", testListeningShapeIsFlatter),
     ("testEngineKeeps28BandsForAnyInput", testEngineKeeps28BandsForAnyInput),
+    ("testWorkingPulseGoesIntoHistoryOnly", testWorkingPulseGoesIntoHistoryOnly),
 ]
 
 func testMirroredBands() {
@@ -75,4 +76,17 @@ func testEngineKeeps28BandsForAnyInput() {
         check(f.bands.count == 28, "\(count) bands in, \(f.bands.count) out")
         check(f.loudness.isFinite && f.history.allSatisfy { $0.isFinite }, "non-finite loudness for \(count) bands")
     }
+}
+
+func testWorkingPulseGoesIntoHistoryOnly() {
+    // The first working step (t = 1/30 s) lands on a pulse. The pulse feeds the mesh's history, but loudness stays the
+    // band mean, so the ring's loudness arc doesn't flash while she works.
+    let engine = VizEngine()
+    let pulse = engine.step(VizInput(mode: .working, bands: [], level: 0))
+    check(pulse.loudness == 0, "working pulse set loudness \(pulse.loudness)")
+    check(abs(pulse.history[0] - 0.55) < 1e-6, "working pulse missing from history: \(pulse.history[0])")
+    var later = pulse
+    for _ in 0..<9 { later = engine.step(VizInput(mode: .working, bands: [], level: 0)) }
+    check(later.loudness == 0 && later.history[0] == 0, "between pulses: \(later.loudness) \(later.history[0])")
+    check(abs(later.history[9] - 0.55) < 1e-6, "the pulse didn't travel back through the history")
 }

@@ -71,7 +71,7 @@ struct VizFrame: Equatable {
     var bands: [Float]
     /// Mean of `bands`.
     var loudness: Float
-    /// 80 loudness values, newest first.
+    /// 80 loudness values, newest first; while working, a frame on a pulse holds the pulse instead.
     var history: [Float]
     var energies: VizEnergies
 
@@ -195,9 +195,11 @@ final class VizEngine {
         // Always exactly 28 entries, whatever the caller handed over: pad with zeros or truncate.
         let fitted = Array((raw + [Float](repeating: 0, count: VizSignal.bands)).prefix(VizSignal.bands))
         bands = VizSignal.smooth(fitted, previous: bands, decay: 0.84)
-        var loudness = bands.reduce(0, +) / Float(bands.count)
-        if input.mode == .working, t.truncatingRemainder(dividingBy: 1.4) < 0.12 { loudness = 0.55 }
-        history = Array(([loudness] + history).prefix(VizSignal.historyLength))
+        let loudness = bands.reduce(0, +) / Float(bands.count)
+        // Working: a pulse goes into the history every 1.4 s, for the mesh's travelling ring. Loudness stays the band
+        // mean, so the ring's loudness arc doesn't flash with it.
+        let pulse = input.mode == .working && t.truncatingRemainder(dividingBy: 1.4) < 0.12
+        history = Array(([pulse ? 0.55 : loudness] + history).prefix(VizSignal.historyLength))
         return VizFrame(mode: input.mode, t: t, bands: bands, loudness: loudness, history: history,
                         energies: VizSignal.energies(bands))
     }
