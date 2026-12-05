@@ -218,7 +218,7 @@ func testAllowReadsGoogle() {
 func testAllowReadsEveryConnector() {
     let tools = ["Meetings__list_meetings", "Meetings__get_meeting", "Meetings__get_meeting_transcript", "Gong__generate_brief",
                  "Zoom_for_Claude__search_meetings", "Zoom_for_Claude__get_meeting_assets", "Zoom_for_Claude__recordings_list",
-                 "Unthread__list_conversations", "Unthread__list_messages", "Unthread__search_knowledge_base",
+                 
                  "Pylon__get_issue_message", "Pylon__search_tasks", "Pylon__get_account_files",
                  "Claude_Docs__read", "Claude_Data__get_live_results", "Google_Drive__list_file_revisions"]
     for tool in tools {

@@ -3,7 +3,7 @@ import Foundation
 extension DaxConfig {
     /// The read-only tools Dax and her missions use without asking: Gong, Meetings and Zoom calls and transcripts,
     /// GitHub issue and label reads (MCP and gh), Slack reads and search, Gmail, Calendar, Drive, Docs, Sheets and
-    /// Slides reads, Claude Docs and Data reads, Salesforce, Pylon, Unthread and Fleet reads, MacWhisper, skills, and
+    /// Slides reads, Claude Docs and Data reads, Salesforce, Pylon and Fleet reads, MacWhisper, skills, and
     /// a mission's issue_link tool.
     /// Nothing that sends, creates, updates, schedules or deletes. Names as Claude Code listed them on 2026-12-05,
     /// in a `claude -p` init event (claude.ai connectors) and in Dax's folder (github, fleet, mac-whisper). Built-in
@@ -148,29 +148,6 @@ extension DaxConfig {
         "mcp__claude_ai_Pylon__search_teams",
         "mcp__claude_ai_Pylon__search_users",
         "mcp__claude_ai_Pylon__search_custom_objects",
-        "mcp__claude_ai_Unthread__get_conversation_by_id",
-        "mcp__claude_ai_Unthread__get_current_user",
-        "mcp__claude_ai_Unthread__get_custom_field",
-        "mcp__claude_ai_Unthread__get_knowledge_base_article",
-        "mcp__claude_ai_Unthread__get_knowledge_base_collection",
-        "mcp__claude_ai_Unthread__get_project",
-        "mcp__claude_ai_Unthread__get_ticket_type",
-        "mcp__claude_ai_Unthread__get_time_series_analytics",
-        "mcp__claude_ai_Unthread__get_survey_analytics",
-        "mcp__claude_ai_Unthread__list_accounts",
-        "mcp__claude_ai_Unthread__list_conversations",
-        "mcp__claude_ai_Unthread__list_messages",
-        "mcp__claude_ai_Unthread__list_custom_fields",
-        "mcp__claude_ai_Unthread__list_knowledge_base_articles",
-        "mcp__claude_ai_Unthread__list_knowledge_base_collections",
-        "mcp__claude_ai_Unthread__list_projects",
-        "mcp__claude_ai_Unthread__list_tags",
-        "mcp__claude_ai_Unthread__list_ticket_types",
-        "mcp__claude_ai_Unthread__list_ticket_type_fields",
-        "mcp__claude_ai_Unthread__list_surveys",
-        "mcp__claude_ai_Unthread__list_survey_responses",
-        "mcp__claude_ai_Unthread__query_knowledge_base",
-        "mcp__claude_ai_Unthread__search_knowledge_base",
         "mcp__fleet__get_aggregate_platforms",
         "mcp__fleet__get_endpoints",
         "mcp__fleet__get_fleets",
