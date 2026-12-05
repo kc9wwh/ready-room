@@ -91,10 +91,11 @@ struct DaxConfig: Equatable {
 
 extension DaxConfig {
     /// The config text with `dax.<key>` set to `literal` (JSON text: "\"panel\"", "true"), or nil if there's no
-    /// `dax` object. Only that value changes; the rest of the text stays byte for byte.
+    /// `dax` object. Only that value changes; the rest of the text stays byte for byte, a leading UTF-8 byte order
+    /// mark included.
     static func settingKey(_ key: String, to literal: String, in text: String) -> String? {
         let b = Array(text.utf8)
-        let root = skipSpace(b, 0)
+        let root = skipSpace(b, b.starts(with: utf8BOM) ? utf8BOM.count : 0)
         guard root < b.count, b[root] == UInt8(ascii: "{"),
               let dax = valueSpan("dax", inObjectAt: root, in: b), b[dax.lowerBound] == UInt8(ascii: "{") else { return nil }
         if let old = valueSpan(key, inObjectAt: dax.lowerBound, in: b) {
@@ -117,6 +118,8 @@ extension DaxConfig {
         }
         return splice(b, at, "\(entry), ")
     }
+
+    private static let utf8BOM: [UInt8] = [0xEF, 0xBB, 0xBF]
 
     private static func splice(_ b: [UInt8], _ r: Range<Int>, _ s: String) -> String {
         String(decoding: b[..<r.lowerBound] + Array(s.utf8) + b[r.upperBound...], as: UTF8.self)

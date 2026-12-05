@@ -5,6 +5,8 @@ let daxDisplayTests: [(String, () throws -> Void)] = [
     ("testSettingKeyInserts", testSettingKeyInserts),
     ("testSettingKeyOnlyTouchesDax", testSettingKeyOnlyTouchesDax),
     ("testSettingKeyNeedsDaxBlock", testSettingKeyNeedsDaxBlock),
+    ("testSettingKeyKeepsCRLF", testSettingKeyKeepsCRLF),
+    ("testSettingKeyAfterBOM", testSettingKeyAfterBOM),
 ]
 
 func testDisplayKeysDefault() {
@@ -49,4 +51,27 @@ func testSettingKeyOnlyTouchesDax() {
 func testSettingKeyNeedsDaxBlock() {
     check(DaxConfig.settingKey("display", to: "\"panel\"", in: "{\"theme\": \"titan\"}") == nil, "no dax block")
     check(DaxConfig.settingKey("display", to: "\"panel\"", in: "not json") == nil, "not an object")
+}
+
+func testSettingKeyKeepsCRLF() {
+    // A file saved with Windows line breaks: the inserted key copies the first key's \r\n and indent.
+    let text = "{\r\n  \"dax\": {\r\n    \"enabled\": true\r\n  }\r\n}\r\n"
+    let want = "{\r\n  \"dax\": {\r\n    \"visualizer\": \"bloom\",\r\n    \"enabled\": true\r\n  }\r\n}\r\n"
+    check(DaxConfig.settingKey("visualizer", to: "\"bloom\"", in: text).map { Array($0.utf8) } == Array(want.utf8), "insert with CRLF")
+    let replaced = "{\r\n  \"dax\": {\r\n    \"visualizer\": \"mesh\",\r\n    \"enabled\": true\r\n  }\r\n}\r\n"
+    check(DaxConfig.settingKey("visualizer", to: "\"mesh\"", in: want).map { Array($0.utf8) } == Array(replaced.utf8), "replace with CRLF")
+}
+
+func testSettingKeyAfterBOM() {
+    // JSONSerialization reads a file that starts with a UTF-8 byte order mark; the writer works after it and keeps it.
+    let bom = "\u{FEFF}"
+    check(Array(bom.utf8) == [0xEF, 0xBB, 0xBF], "test BOM bytes")
+    let insert = DaxConfig.settingKey("display", to: "\"panel\"", in: bom + "{\"dax\": {}}")
+    check(insert.map { Array($0.utf8) } == Array((bom + "{\"dax\": {\"display\": \"panel\"}}").utf8),
+          "insert after BOM: \(String(describing: insert))")
+    let text = bom + "{\n  \"dax\": {\n    \"display\": \"flyout\"\n  }\n}\n"
+    let replace = DaxConfig.settingKey("display", to: "\"panel\"", in: text)
+    check(replace.map { Array($0.utf8) } == Array((bom + "{\n  \"dax\": {\n    \"display\": \"panel\"\n  }\n}\n").utf8),
+          "replace after BOM: \(String(describing: replace))")
+    check(DaxConfig.settingKey("display", to: "\"panel\"", in: bom + "{\"theme\": \"titan\"}") == nil, "BOM, no dax block")
 }
