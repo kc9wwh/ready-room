@@ -3,6 +3,10 @@ import Foundation
 let commsSupportTests: [(String, () throws -> Void)] = [
     ("testDaxConfigDefaults", testDaxConfigDefaults),
     ("testDaxConfigParses", testDaxConfigParses),
+    ("testMissionDefaults", testMissionDefaults),
+    ("testMissionKeysParse", testMissionKeysParse),
+    ("testMissionTimeoutCap", testMissionTimeoutCap),
+    ("testMissionAllowFindsGongScript", testMissionAllowFindsGongScript),
     ("testWAVRoundTrip", testWAVRoundTrip),
     ("testWAVDecodesMLXAudioReply", testWAVDecodesMLXAudioReply),
     ("testTranscriptionRequest", testTranscriptionRequest),
@@ -25,6 +29,36 @@ func testDaxConfigDefaults() {
     check(d.newSessionDaily && d.pauseSpotify && d.claudePath.isEmpty, "flags")
     check(d.briefing, "Ready Room's briefing goes to her unless turned off")
     check(!DaxConfig(json: ["briefing": false], home: home).briefing, "briefing off")
+}
+
+func testMissionDefaults() {
+    let d = DaxConfig(json: [:], home: home)
+    check(d.missionModel == "sonnet" && d.missionTimeoutMinutes == 30, "mission model \(d.missionModel), timeout \(d.missionTimeoutMinutes)")
+    check(d.missionAllow == DaxConfig.defaultMissionAllow && !d.missionAllow.isEmpty, "allow \(d.missionAllow)")
+    check(d.missionAllow.contains("mcp__ready-room-mission__issue_link") && d.missionAllow.contains("Skill"), "issue_link and Skill allowed")
+    check(!d.missionAllow.contains { $0.contains("python3 -c") }, "python3 -c allowed")
+}
+
+func testMissionKeysParse() {
+    let d = DaxConfig(json: ["missionModel": "opus", "missionTimeoutMinutes": 2, "missionAllow": ["X"]], home: home)
+    check(d.missionModel == "opus" && d.missionTimeoutMinutes == 5 && d.missionAllow == ["X"],
+          "parsed \(d.missionModel) \(d.missionTimeoutMinutes) \(d.missionAllow)")
+}
+
+func testMissionTimeoutCap() {
+    check(DaxConfig(json: ["missionTimeoutMinutes": 999], home: home).missionTimeoutMinutes == 240, "cap")
+}
+
+func testMissionAllowFindsGongScript() throws {
+    let temp = FileManager.default.temporaryDirectory.appendingPathComponent("gong-home-\(UUID().uuidString)")
+    let scripts = temp.appendingPathComponent(".claude/skills/synced/abc/gong-snippet/scripts")
+    try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
+    let script = scripts.appendingPathComponent("gong_link.py").path
+    try Data("print()".utf8).write(to: URL(fileURLWithPath: script))
+    let d = DaxConfig(json: [:], home: temp)
+    check(d.missionAllow == DaxConfig.defaultMissionAllow + ["Bash(python3 \(script):*)", "Bash(python \(script):*)"],
+          "allow \(d.missionAllow.suffix(2))")
+    check(DaxConfig(json: ["missionAllow": ["X"]], home: temp).missionAllow == ["X"], "configured list replaced")
 }
 
 func testDaxConfigParses() {

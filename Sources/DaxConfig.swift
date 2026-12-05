@@ -50,10 +50,17 @@ struct DaxConfig: Equatable {
     /// Loads the speech models in mlx-audio at launch, after wake and when it comes back, so the first turn
     /// isn't slow.
     var preload = true
+    /// The model away missions run on.
+    var missionModel = "sonnet"
+    /// How long a mission's run may take before it's stopped. 5 to 240.
+    var missionTimeoutMinutes: Double = 30
+    /// What a mission may use without a question on its card: `--allowedTools` rules.
+    var missionAllow: [String] = DaxConfig.defaultMissionAllow
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         workdir = Self.expand("~/repos/dax", home: home)
         voice = Self.expand("~/.voicemode/voices/dax", home: home)
+        missionAllow = Self.defaultMissionAllow + Self.gongScriptRules(home: home)
     }
 
     init(json d: [String: Any], home: URL = FileManager.default.homeDirectoryForCurrentUser) {
@@ -80,6 +87,9 @@ struct DaxConfig: Equatable {
         visualizerInFlyout = (d["visualizerInFlyout"] as? Bool) ?? visualizerInFlyout
         briefing = (d["briefing"] as? Bool) ?? briefing
         preload = (d["preload"] as? Bool) ?? preload
+        if let m = str(d["missionModel"])?.trimmingCharacters(in: .whitespaces), !m.isEmpty { missionModel = m }
+        missionTimeoutMinutes = max(5, min(240, num(d["missionTimeoutMinutes"]) ?? missionTimeoutMinutes))
+        if let a = d["missionAllow"] as? [Any] { missionAllow = a.compactMap { str($0) }.filter { !$0.isEmpty } }
     }
 
     /// `~` and `~/…` become absolute, and a trailing slash goes.

@@ -41,3 +41,72 @@ enum MissionPrompt {
         "\(brief)\n\nYour folder: \(folder)"
     }
 }
+
+/// Runs each away mission as its own `claude -p` in Dax's folder, so it gets her skills, connectors and settings,
+/// with the mission rules appended and its own MCP config for `issue_link`.
+@MainActor
+final class MissionRunner: MissionAgent {
+    var config: DaxConfig
+    /// The path of a run's MCP config, or nil while Ready Room's mission server is down.
+    private let missionConfig: (_ folder: String) -> String?
+    private var runs: [String: ClaudeProcess] = [:]
+    private var resolved: (configured: String, path: String)?
+
+    init(config: DaxConfig, missionConfig: @escaping (_ folder: String) -> String?) {
+        self.config = config
+        self.missionConfig = missionConfig
+    }
+
+    func run(id: String, prompt: String, resume: String?, folder: String,
+             permissions: @escaping @MainActor (PermissionEvent) -> Void,
+             progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn {
+        let cfg = config
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: cfg.workdir, isDirectory: &isDir), isDir.boolValue else {
+            throw ClaudeRunError.noWorkdir(cfg.workdir)
+        }
+        guard let mcp = missionConfig(folder) else { throw ClaudeRunError.failed("Mission tools are offline") }
+        let path = try await claudePath(cfg)
+        guard !Task.isCancelled else { throw ClaudeRunError.cancelled }
+        let args = MissionArguments.make(resume: resume, model: cfg.missionModel, rules: MissionRules.text(folder: folder),
+                                         allow: cfg.missionAllow, mcpConfig: mcp)
+        let run = ClaudeProcess(executable: path, arguments: args, workdir: cfg.workdir, prompt: prompt,
+                                timeout: cfg.missionTimeoutMinutes * 60,
+                                permissions: { event in DispatchQueue.main.async { MainActor.assumeIsolated { permissions(event) } } },
+                                progress: { event in DispatchQueue.main.async { MainActor.assumeIsolated { progress(event) } } })
+        runs[id] = run
+        defer { if runs[id] === run { runs[id] = nil } }
+        return try await withTaskCancellationHandler {
+            try await run.result()
+        } onCancel: {
+            run.cancel()
+        }
+    }
+
+    func answer(id: String, _ request: PermissionRequest, allow: Bool) {
+        runs[id]?.answer(request, allow: allow)
+    }
+
+    func cancel(id: String) {
+        runs[id]?.cancel()
+    }
+
+    func cancelAll() {
+        runs.values.forEach { $0.cancel() }
+    }
+
+    /// As `ClaudeRunner` finds it, resolved once per configured value.
+    private func claudePath(_ cfg: DaxConfig) async throws -> String {
+        if let r = resolved, r.configured == cfg.claudePath, FileManager.default.isExecutableFile(atPath: r.path) { return r.path }
+        let configured = cfg.claudePath
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let found = await Task.detached {
+            ClaudeRunner.resolve(configured: configured, home: home,
+                                 isExecutable: { FileManager.default.isExecutableFile(atPath: $0) },
+                                 loginShell: ClaudeRunner.loginShellLookup)
+        }.value
+        guard let found else { throw ClaudeRunError.notFound }
+        resolved = (configured, found)
+        return found
+    }
+}
