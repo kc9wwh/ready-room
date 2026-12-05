@@ -109,6 +109,9 @@ The first time, macOS asks whether Ready Room may use the microphone. To change 
 | `autoCloseSeconds` | `8` | How long the panel stays after she finishes; `0` keeps it until you close it. |
 | `newSessionDaily` | `true` | Start a new conversation each day. `false` keeps one going until **New Conversation**. |
 | `pauseSpotify` | `true` | Pause Spotify while you talk to her. |
+| `display` | `"flyout"` | Where Dax appears: `flyout` grows out of the COMMS row; `panel` is a side panel on the right edge. |
+| `visualizer` | `"ring"` | `ring`, `bloom`, `mesh` or `scope`. |
+| `visualizerInFlyout` | `true` | The flyout uses the visualizer instead of bars. |
 
 ## Configure
 

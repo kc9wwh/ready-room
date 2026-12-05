@@ -50,6 +50,9 @@
     "turnTimeoutSeconds": 300,
     "autoCloseSeconds": 8,
     "newSessionDaily": true,
-    "pauseSpotify": true
+    "pauseSpotify": true,
+    "display": "flyout",
+    "visualizer": "ring",
+    "visualizerInFlyout": true
   }
 }
