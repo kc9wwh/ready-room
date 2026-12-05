@@ -108,7 +108,7 @@ struct LSection<Content: View>: View {
     var pulse = false
     @ViewBuilder let content: Content
 
-    private var elbow: CGFloat { 38 }
+    private var elbow: CGFloat { LCARSMetrics.elbow }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -174,7 +174,7 @@ struct LSection<Content: View>: View {
             }
             Color.clear.frame(width: 26)
                 .surface(theme, theme.hexValue("cap"),
-                         UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0, bottomTrailingRadius: 10, topTrailingRadius: 10))
+                         UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0, bottomTrailingRadius: LCARSMetrics.capRadius, topTrailingRadius: LCARSMetrics.capRadius))
         }
         .frame(height: 20)
         .modifier(Pulse(active: pulse, low: 0.55))
@@ -283,15 +283,8 @@ struct RootView: View {
             }
         }
         .foregroundColor(t("text"))
-        .padding(cfg.backdropOpacity > 0 || cfg.backdropBlur > 0 ? 10 : 0)
-        .background {
-            if cfg.backdropOpacity > 0 || cfg.backdropBlur > 0 {
-                ZStack {
-                    if cfg.backdropBlur > 0 { BehindWindowBlur().clipShape(RoundedRectangle(cornerRadius: 40)) }
-                    RoundedRectangle(cornerRadius: 40).fill(Color.black.opacity(cfg.backdropOpacity))
-                }
-            }
-        }
+        .padding(PanelBackdrop.inset(cfg))
+        .background { PanelBackdrop(cfg: cfg, elbow: LCARSMetrics.elbow, legacyRadius: 40) }
         .coordinateSpace(name: RootView.space)
         .onPreferenceChange(AudioControlsFrame.self) { model.audioControlsFrame = $0 }
         .onPreferenceChange(TodoSlotFrame.self) { model.todoSlotFrame = $0 }

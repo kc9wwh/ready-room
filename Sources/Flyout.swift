@@ -52,6 +52,29 @@ func makeFlyoutPanel<Content: View>(width: CGFloat, content: Content, delegate: 
     return panel
 }
 
+/// Holds a flyout's glass, behind it: never takes focus, so macOS draws its glass the same unfocused way as the
+/// column's (see `GlassLayer`). Clicks pass through to whatever is below.
+final class GlassUnderlayPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+@MainActor
+func makeGlassUnderlay<Content: View>(content: Content) -> GlassUnderlayPanel {
+    let panel = GlassUnderlayPanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 400),
+                                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = false
+    panel.ignoresMouseEvents = true
+    panel.hidesOnDeactivate = false
+    panel.isReleasedWhenClosed = false
+    panel.level = OverlayLevel.desktop.windowLevel
+    panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+    panel.contentView = NSHostingView(rootView: content)
+    return panel
+}
+
 extension OverlayLevel {
     var windowLevel: NSWindow.Level {
         switch self {
@@ -78,6 +101,8 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
 
     /// Made once `self` exists, as the panel's delegate: set at the end of `init`, never nil after.
     private(set) var panel: FlyoutPanel!
+    /// The flyout's glass, drawn in a window behind `panel` that never takes focus.
+    private let underlay: GlassUnderlayPanel
     private let state: FlyoutAnimating
     private(set) var isOpen = false
     private var closing: DispatchWorkItem?
@@ -95,8 +120,10 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
     }
     var onResignKey: (() -> Void)?
 
-    init<Content: View>(state: FlyoutAnimating, content: Content) {
+    /// `glass` is the same view tree as `content`, drawn as `GlassLayer.underlay`.
+    init<Content: View, Glass: View>(state: FlyoutAnimating, content: Content, glass: Glass) {
         self.state = state
+        underlay = makeGlassUnderlay(content: glass)
         super.init()
         // Float only while Ready Room is really the active app and the flyout has focus.
         panel = makeFlyoutPanel(width: 400, content: content, delegate: self) { [weak self] in self?.updateLevel() }
@@ -119,6 +146,7 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
         isOpen = true
         state.phase = .closed
         panel.orderFrontRegardless()
+        showUnderlay()
         if focus { takeFocus() }
         withAnimation(.easeOut(duration: Self.barDuration)) { state.phase = .bar }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.barDuration) { [weak self] in
@@ -142,6 +170,8 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
             withAnimation(.easeIn(duration: Self.barDuration)) { self.state.phase = .closed }
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.barDuration) { [weak self] in
                 guard let self, !self.isOpen else { return }
+                self.panel.removeChildWindow(self.underlay)
+                self.underlay.orderOut(nil)
                 self.panel.orderOut(nil)
                 self.updateLevel()
                 closed?()
@@ -163,6 +193,7 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
         let vis = screen.visibleFrame
         let win = CGRect(x: columnMaxX, y: vis.minY, width: max(0, vis.maxX - columnMaxX), height: vis.height)
         panel.setFrame(win, display: true)
+        underlay.setFrame(win, display: true)
         return win
     }
 
@@ -185,6 +216,14 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
                                        current: OverlayLevel(panel.level))
         if panel.level != next.level.windowLevel { panel.level = next.level.windowLevel }
         if next.raise { panel.orderFrontRegardless() }
+        if panel.isVisible { showUnderlay() }
+    }
+
+    /// Keeps the glass window on the flyout's level, directly behind it; as a child window it then moves with it.
+    private func showUnderlay() {
+        underlay.level = panel.level
+        if underlay.parent == nil { panel.addChildWindow(underlay, ordered: .below) }
+        underlay.order(.below, relativeTo: panel.windowNumber)
     }
 }
 

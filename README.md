@@ -29,6 +29,7 @@ The panel ignores clicks so it never gets in your way. The exceptions are the TA
 - **Play/Pause**, **Next Track** and **Previous Track** for Spotify, while the Spotify app is open
 - **Calendars**: every calendar in Calendar.app, grouped by account, with a check to show or hide each
 - **Theme**: `titan`, `enterprise`, `grayscale`, `outline`, `picard`
+- **Glass**: **Glass Background** puts the panel and its flyouts on a pane of Liquid Glass (macOS 26 or later; earlier versions get the system blur), and a slider sets its tint from Clear to Light
 - **Open Config…**, **Reload**, **Quit**
 
 ## Tasks
@@ -130,10 +131,11 @@ Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds 
 | Key | What it does |
 |---|---|
 | `theme` | Color theme (see above). `colors` overrides single roles, e.g. `{ "accent": "#FFCC66" }`; role names are in `Sources/Theme.swift`. |
+| `glass` | `true` puts the panel on Liquid Glass cut to the LCARS frame's outline, in any theme. `glassTint` (0–0.2, default 0.05) darkens it, from clear to light. Both are set from the menu bar's **Glass** menu. |
 | `wxBase` | A [weewx-lcars](https://github.com/kc9wwh/weewx-lcars) station URL for live readings. Leave empty to use Open-Meteo only. |
 | `lat`, `lon` | Location for the forecast and US weather alerts. Read from the station when `wxBase` is set. |
 | `units` | `temp`: `fahrenheit` or `celsius`; `wind`: `mph`, `kmh`, `ms`, `kn`; `precip`: `inch` or `mm`. |
-| `layout` | `top`, `left`, `bottom` margins, `width`, `railWidth`, `scale`, `screen` (index of the display), `backdropOpacity` (0–1) and `backdropBlur` for a dark glass backing. |
+| `layout` | `top`, `left`, `bottom` margins, `width`, `railWidth`, `scale`, `screen` (index of the display), `backdropOpacity` (0–1) and `backdropBlur` for a dark backing behind the panel (used when `glass` is off). |
 | `hour24` | 24-hour clock and event times. |
 | `atmos` | `enabled`, and `hours` in the hourly strip. |
 | `registry` | The label on the top bar. |

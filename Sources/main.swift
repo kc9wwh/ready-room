@@ -179,6 +179,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         themeItem.submenu = themes
         menu.addItem(themeItem)
 
+        let glassItem = NSMenuItem(title: "Glass", action: nil, keyEquivalent: "")
+        let glassMenu = NSMenu()
+        let glassOn = action("Glass Background", #selector(toggleGlass))
+        glassOn.state = model.cfg.glass.on ? .on : .off
+        glassMenu.addItem(glassOn)
+        let tint = NSMenuItem()
+        tint.view = GlassTintSlider(tint: model.cfg.glass.tint, enabled: model.cfg.glass.on) { [weak self] value, done in
+            self?.setGlassTint(value, save: done)
+        }
+        glassMenu.addItem(tint)
+        glassItem.submenu = glassMenu
+        menu.addItem(glassItem)
+
         if model.cfg.claudeEnabled, let exp = model.claudeTokenExpiry {
             menu.addItem(disabled(exp > now
                 ? "Claude Code token valid until \(dow(exp)) \(clockText(exp, true))"
@@ -337,6 +350,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let name = sender.representedObject as? String else { return }
         AppConfig.setTheme(name)
         model.tick()
+    }
+
+    @objc private func toggleGlass() {
+        AppConfig.setGlass(on: !model.cfg.glass.on)
+        model.tick()
+        redrawNow()
+    }
+
+    /// Tints the glass live while the slider moves; writes config.json when it's let go.
+    private func setGlassTint(_ value: Double, save: Bool) {
+        var cfg = model.cfg
+        cfg.glass = GlassStyle(on: cfg.glass.on, tint: value)
+        model.cfg = cfg
+        if save {
+            AppConfig.setGlassTint(cfg.glass.tint)
+            model.tick()
+        }
+        redrawNow()
+    }
+
+    /// SwiftUI holds its updates while a menu is open, so the slider would only show on the next 15-second tick.
+    /// Lay out and draw every visible window now instead.
+    private func redrawNow() {
+        for w in NSApp.windows where w.isVisible {
+            w.contentView?.needsLayout = true
+            w.contentView?.layoutSubtreeIfNeeded()
+            w.displayIfNeeded()
+        }
+        CATransaction.flush()
     }
 
     @objc private func chooseDisplay(_ sender: NSMenuItem) {

@@ -1,5 +1,7 @@
 {
   "theme": "titan",
+  "glass": false,
+  "glassTint": 0.05,
 
   "wxBase": "",
   "lat": null,

@@ -6,6 +6,7 @@ struct AppConfig {
     static let url = directory.appendingPathComponent("config.json")
 
     var theme = "titan"
+    var glass = GlassStyle(on: false, tint: GlassStyle.defaultTint)
     var colors: [String: String] = [:]
 
     var wxBase = ""
@@ -61,6 +62,7 @@ struct AppConfig {
             return c
         }
         c.theme = str(root["theme"]) ?? c.theme
+        c.glass = GlassStyle(on: root["glass"], tint: num(root["glassTint"]))
         c.colors = (root["colors"] as? [String: String]) ?? [:]
         c.wxBase = (str(root["wxBase"]) ?? "").trimmingCharacters(in: .whitespaces)
         while c.wxBase.hasSuffix("/") { c.wxBase.removeLast() }
@@ -116,16 +118,31 @@ struct AppConfig {
     }
 
     /// Changes `"theme"` in the file in place, keeping the rest of the user's formatting.
-    static func setTheme(_ name: String) {
-        guard var text = try? String(contentsOf: url, encoding: .utf8) else { return }
-        let pattern = "\"theme\"\\s*:\\s*\"[^\"]*\""
+    static func setTheme(_ name: String) { setTopLevel("theme", "\"\(name)\"") }
+
+    /// Changes `"glass"` in the file in place.
+    static func setGlass(on: Bool) { setTopLevel("glass", on ? "true" : "false") }
+
+    /// Changes `"glassTint"` in the file in place, rounded to two places.
+    static func setGlassTint(_ tint: Double) { setTopLevel("glassTint", String(format: "%.2f", tint)) }
+
+    private static func setTopLevel(_ key: String, _ literal: String) {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+        try? settingTopLevel(key, to: literal, in: text).write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    /// `text` with `"key": literal` (literal is JSON text such as "\"dark\""), replacing the key's string or scalar
+    /// value if it's there, otherwise inserted right after the opening brace.
+    static func settingTopLevel(_ key: String, to literal: String, in text: String) -> String {
+        let pattern = "\"\(NSRegularExpression.escapedPattern(for: key))\"\\s*:\\s*(\"[^\"]*\"|[^,}\\s]+)"
         if firstMatch(pattern, in: text) != nil {
-            text = rx(pattern)?.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length),
-                                                         withTemplate: "\"theme\": \"\(name)\"") ?? text
-        } else if let brace = text.firstIndex(of: "{") {
-            text.insert(contentsOf: "\n  \"theme\": \"\(name)\",", at: text.index(after: brace))
+            return rx(pattern)?.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length),
+                                                         withTemplate: NSRegularExpression.escapedTemplate(for: "\"\(key)\": \(literal)")) ?? text
         }
-        try? text.write(to: url, atomically: true, encoding: .utf8)
+        guard let brace = text.firstIndex(of: "{") else { return text }
+        var out = text
+        out.insert(contentsOf: "\n  \"\(key)\": \(literal),", at: out.index(after: brace))
+        return out
     }
 
     /// Sets `dax.<key>` in the file in place; `literal` is JSON text ("\"panel\"", "true"). No `dax` block, no write.
