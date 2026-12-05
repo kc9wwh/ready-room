@@ -148,7 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let talk = action("Talk to \(model.cfg.dax.name.capitalized)", #selector(talkToDax))
             if let hint = comms.hotkeyDisplay { talk.title += "  (hold \(hint))" }
             menu.addItem(talk)
-            menu.addItem(action("New Conversation", #selector(newConversation)))
+            menu.addItem(action("New Mission", #selector(newConversation)))
             addDaxChoices(to: menu)
             menu.addItem(.separator())
         }

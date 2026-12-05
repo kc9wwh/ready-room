@@ -13,7 +13,7 @@ struct DaxSession: Codable, Equatable {
     }
 }
 
-/// `~/.config/ready-room/dax-session.json`. NEW CONVO deletes it.
+/// `~/.config/ready-room/dax-session.json`. NEW MISSION deletes it.
 struct DaxSessionStore {
     static let standard = DaxSessionStore(url: FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".config/ready-room/dax-session.json"))

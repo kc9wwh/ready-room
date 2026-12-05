@@ -312,7 +312,7 @@ final class CommsModel: ObservableObject {
         onHide?()
     }
 
-    /// NEW CONVO: ends any turn and forgets the conversation; the next turn starts a new one. Away mission cards
+    /// NEW MISSION: ends any turn and forgets the conversation; the next turn starts a new one. Away mission cards
     /// aren't touched.
     func newConversation() {
         if isPanelMode { endTurn() } else { close() }
