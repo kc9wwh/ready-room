@@ -8,7 +8,8 @@ struct CommsSidePanelRoot: View {
     @ObservedObject var model: Model
     @ObservedObject var comms: CommsModel
     @ObservedObject var state: CommsSidePanelState
-    @ObservedObject var viz: VizDriver
+    /// Not observed here: only VOICE's visualizer redraws as it publishes frames.
+    let viz: VizDriver
 
     var body: some View {
         let t = model.theme
@@ -136,15 +137,14 @@ struct CommsPanelHeader: View {
 struct CommsVoiceSection: View {
     let theme: Theme
     @ObservedObject var comms: CommsModel
-    @ObservedObject var viz: VizDriver
+    let viz: VizDriver
     let rail: CGFloat
 
     var body: some View {
         let t = theme
-        let kind = comms.config.visualizer
         RSection(theme: t, railWidth: rail, railHex: commsHex(comms.state, t), code: "VOICE") {
             VStack(alignment: .leading, spacing: 10) {
-                DaxVisualizer(kind: kind, frame: viz.frame, theme: t, height: VizSignal.panelHeight(kind))
+                PanelVisualizer(kind: comms.config.visualizer, driver: viz, theme: t)
                     .frame(maxWidth: .infinity)
                 CommsStrip(theme: t, comms: comms, meters: .none)
                     .fixedSize(horizontal: false, vertical: true)
@@ -168,5 +168,16 @@ struct CommsVoiceSection: View {
             }
             Spacer(minLength: 0)
         }
+    }
+}
+
+/// VOICE's visualizer, in a view of its own so only it redraws as the driver publishes frames.
+private struct PanelVisualizer: View {
+    let kind: DaxVisualizerKind
+    @ObservedObject var driver: VizDriver
+    let theme: Theme
+
+    var body: some View {
+        DaxVisualizer(kind: kind, frame: driver.frame, theme: theme, height: VizSignal.panelHeight(kind))
     }
 }
