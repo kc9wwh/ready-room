@@ -1,6 +1,6 @@
 import SwiftUI
 
-// The side panel's MISSIONS section, one row per request this conversation with the newest at the bottom, and
+// The side panel's MISSIONS section, one row per conversation with the newest at the bottom, and
 // its SYS section, which closes the panel with the bottom elbow and the stardate bar.
 
 /// Each status's theme role, from the spec's MISSIONS table.
@@ -23,20 +23,21 @@ struct CommsMissionsSection: View {
 
     var body: some View {
         let t = theme
-        let counts = MissionCounts(comms.exchanges.map(\.status))
+        let counts = MissionCounts(comms.missions.map(\.status))
         RSection(theme: t, railWidth: rail, railHex: t.hexValue("railCore"), code: "MISSIONS") {
             VStack(alignment: .leading, spacing: 6) {
                 Text(counts.label)
                     .font(lfont(12, 600)).tracking(1).foregroundColor(t("labelHi")).lineLimit(1)
                 NewestRowsLayout(spacing: 4) {
-                    ForEach(comms.exchanges) { row($0, t) }
+                    ForEach(comms.missions) { row($0, open: $0.id == comms.openMission, t) }
                 }
             }
         }
     }
 
-    /// The status code, what he asked on one line, APPROVE and DENY while it waits, and a sweep while it runs.
-    private func row(_ e: CommsExchange, _ t: Theme) -> some View {
+    /// The status of its latest step, what he asked first on one line, APPROVE and DENY while it waits, and a
+    /// sweep while it runs. The open mission's title stays bright between steps.
+    private func row(_ e: CommsMission, open: Bool, _ t: Theme) -> some View {
         let code = UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10, bottomTrailingRadius: 4, topTrailingRadius: 4)
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: Self.gap) {
@@ -44,8 +45,8 @@ struct CommsMissionsSection: View {
                     .font(lfont(12, 600)).tracking(1).lineLimit(1)
                     .frame(width: Self.codeWidth, height: 20)
                     .surface(t, missionHex(e.status, t), code, solid: true)
-                Text(missionTitle(e.you))
-                    .font(lfont(15)).foregroundColor(titleColor(e.status, t)).lineLimit(1).truncationMode(.tail)
+                Text(e.title)
+                    .font(lfont(15)).foregroundColor(titleColor(e.status, open: open, t)).lineLimit(1).truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if e.status == .waiting {
                     TodoPill(theme: t, label: "APPROVE", hex: t.hexValue("warn"), on: true) { comms.approve() }.fixedSize()
@@ -60,9 +61,9 @@ struct CommsMissionsSection: View {
         }
     }
 
-    private func titleColor(_ status: MissionStatus, _ t: Theme) -> Color {
+    private func titleColor(_ status: MissionStatus, open: Bool, _ t: Theme) -> Color {
         if status == .waiting { return t("warn") }
-        return status.isFinished ? t("dim") : t("text")
+        return status.isFinished && !open ? t("dim") : t("text")
     }
 }
 
