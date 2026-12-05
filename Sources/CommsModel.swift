@@ -1,0 +1,406 @@
+import Combine
+import Foundation
+
+// COMMS: hold to talk to Dax. One turn is listen → transcribe (mlx-audio) → ask (`claude -p`) → speak
+// (mlx-audio, her cloned voice). The model drives the turn through four small protocols, so the real
+// microphone, speech server, CLI and speakers stay in thin adapters and tests can use fakes.
+
+enum MicAccess { case granted, undetermined, denied }
+
+@MainActor protocol CommsSpeech: AnyObject {
+    func transcribe(_ wav: Data) async throws -> String
+    /// One chunk of her reply, as WAV.
+    func speak(_ text: String) async throws -> Data
+}
+
+@MainActor protocol CommsAgent: AnyObject {
+    func send(_ prompt: String, resume: String?) async throws -> ClaudeTurn
+    func cancel()
+}
+
+@MainActor protocol CommsRecorder: AnyObject {
+    var access: MicAccess { get }
+    func requestAccess() async -> Bool
+    /// Starts the mic. `level` (0–1) arrives about 30 times a second and `limit` once at the length cap,
+    /// both on the main thread.
+    func start(level: @escaping (Float) -> Void, limit: @escaping () -> Void) throws
+    /// Stops the mic and returns the recording as 16 kHz mono WAV, or nil if it was too short to send.
+    func stop() -> Data?
+    /// Stops the mic and drops the recording.
+    func cancel()
+}
+
+@MainActor protocol CommsPlayer: AnyObject {
+    /// Queues a WAV to play after anything already queued; playback starts with the first.
+    func enqueue(_ wav: Data) throws
+    /// Calls `done` once everything queued has played, or at once after `stop()`.
+    func finish(_ done: @escaping () -> Void)
+    func stop()
+}
+
+enum CommsRecorderError: Error, Equatable {
+    case noInput
+    case failed(String)
+}
+
+/// What went wrong, in the panel's words, and what fixes it.
+struct CommsProblem: Equatable {
+    let title: String
+    let fix: String?
+}
+
+/// One thing you said and her answer.
+struct CommsExchange: Identifiable, Equatable {
+    let id: Int
+    let you: String
+    var dax: String?
+}
+
+enum CommsState: Equatable {
+    case standby
+    case listening
+    case transcribing
+    case working
+    case speaking
+    /// She answered, but tools she needed were denied by the working folder's settings.
+    case needsApproval([PermissionDenial])
+    case error(CommsProblem)
+
+    var isBusy: Bool { self == .transcribing || self == .working || self == .speaking }
+
+    var label: String {
+        switch self {
+        case .standby: return "STANDBY"
+        case .listening: return "LISTENING"
+        case .transcribing: return "TRANSCRIBING"
+        case .working: return "WORKING"
+        case .speaking: return "SPEAKING"
+        case .needsApproval: return "NEEDS APPROVAL"
+        case .error: return "FAULT"
+        }
+    }
+}
+
+@MainActor
+final class CommsModel: ObservableObject {
+    static let historyLimit = 12
+
+    @Published private(set) var state = CommsState.standby
+    /// Mic level while listening, 0–1.
+    @Published private(set) var level: Float = 0
+    @Published private(set) var exchanges: [CommsExchange] = []
+    @Published private(set) var workingSince: Date?
+    /// Whether the COMMS panel should be out.
+    @Published private(set) var isOpen = false
+    /// A passing word that isn't a fault, like the first-run microphone prompt.
+    @Published private(set) var notice: String?
+    /// A pinned panel doesn't close by itself.
+    @Published var pinned = false {
+        didSet { pinned ? cancelAutoClose() : scheduleAutoClose() }
+    }
+
+    var config: DaxConfig
+    /// True while COMMS wants quiet (listening through speaking), false after; pauses and resumes Spotify.
+    var onAudioFocus: ((Bool) -> Void)?
+
+    private let speech: CommsSpeech
+    private let agent: CommsAgent
+    private let recorder: CommsRecorder
+    private let player: CommsPlayer
+    private let sessions: DaxSessionStore
+    private let now: () -> Date
+
+    private var hold = HoldToTalk()
+    private var turnID = 0
+    private var turnTask: Task<Void, Never>?
+    private var revealWork: DispatchWorkItem?
+    private var closeWork: DispatchWorkItem?
+    private var nextExchangeID = 0
+    private var hasFocus = false
+
+    init(config: DaxConfig, speech: CommsSpeech, agent: CommsAgent, recorder: CommsRecorder, player: CommsPlayer,
+         sessions: DaxSessionStore = .standard, now: @escaping () -> Date = Date.init) {
+        self.config = config
+        self.speech = speech
+        self.agent = agent
+        self.recorder = recorder
+        self.player = player
+        self.sessions = sessions
+        self.now = now
+    }
+
+    // MARK: Input
+
+    /// The hotkey went down: the mic starts at once, so the first word isn't lost, but the panel shows only
+    /// once the hold has lasted long enough to count.
+    func hotkeyPressed() {
+        guard config.enabled, hold.press(at: now()) != nil else { return }
+        beginListening(revealAfter: HoldToTalk.minimumHold)
+    }
+
+    func hotkeyReleased() {
+        switch hold.release(at: now()) {
+        case .finish?: finishListening()
+        case .cancel?: cancelListening()
+        default: break
+        }
+    }
+
+    /// The COMMS button and the menu: the first click listens, the second sends.
+    func toggle() {
+        guard config.enabled else { return }
+        if state == .listening {
+            finishListening()
+        } else {
+            beginListening(revealAfter: 0)
+        }
+    }
+
+    /// The close cap or Esc: ends the turn (mic, Claude, her voice) and puts the panel away.
+    func close() {
+        turnID += 1
+        turnTask?.cancel()
+        turnTask = nil
+        agent.cancel()
+        player.stop()
+        if state == .listening { recorder.cancel() }
+        hold = HoldToTalk()
+        revealWork?.cancel()
+        cancelAutoClose()
+        level = 0
+        workingSince = nil
+        notice = nil
+        state = .standby
+        isOpen = false
+        setFocus(false)
+    }
+
+    /// Another flyout opened: put the panel away, but let the turn carry on.
+    func hide() {
+        cancelAutoClose()
+        isOpen = false
+    }
+
+    /// Forgets the conversation; the next turn starts a new one.
+    func newConversation() {
+        close()
+        sessions.clear()
+        exchanges = []
+    }
+
+    // MARK: Listening
+
+    private func beginListening(revealAfter delay: TimeInterval) {
+        guard !state.isBusy, state != .listening else { return }
+        cancelAutoClose()
+        notice = nil
+        switch recorder.access {
+        case .denied:
+            return fail(CommsProblem(title: "NO MICROPHONE ACCESS",
+                                     fix: "System Settings › Privacy & Security › Microphone › Ready Room"))
+        case .undetermined:
+            notice = "ALLOW THE MICROPHONE WHEN MACOS ASKS"
+            state = .standby
+            open()
+            Task { [weak self] in
+                guard let self else { return }
+                if await self.recorder.requestAccess() {
+                    self.notice = "MICROPHONE ALLOWED · TALK AGAIN"
+                    self.scheduleAutoClose()
+                } else {
+                    self.notice = nil
+                    self.fail(CommsProblem(title: "NO MICROPHONE ACCESS",
+                                           fix: "System Settings › Privacy & Security › Microphone › Ready Room"))
+                }
+            }
+            return
+        case .granted:
+            break
+        }
+        do {
+            try recorder.start(level: { [weak self] in self?.level = $0 },
+                               limit: { [weak self] in self?.finishListening() })
+        } catch {
+            return fail(Self.problem(for: error, config: config))
+        }
+        state = .listening
+        if delay <= 0 {
+            reveal()
+        } else {
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.state == .listening else { return }
+                self.reveal()
+            }
+            revealWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        }
+    }
+
+    private func reveal() {
+        open()
+        setFocus(true)
+    }
+
+    /// A stray tap: drop the recording as if nothing happened.
+    private func cancelListening() {
+        guard state == .listening else { return }
+        revealWork?.cancel()
+        recorder.cancel()
+        level = 0
+        state = .standby
+        if isOpen { scheduleAutoClose() }
+        setFocus(false)
+    }
+
+    private func finishListening() {
+        guard state == .listening else { return }
+        revealWork?.cancel()
+        let wav = recorder.stop()
+        level = 0
+        guard let wav else {
+            notice = "TOO SHORT · HOLD TO TALK"
+            state = .standby
+            setFocus(false)
+            return scheduleAutoClose()
+        }
+        open()
+        setFocus(true)
+        state = .transcribing
+        turnID += 1
+        let id = turnID
+        turnTask = Task { [weak self] in await self?.runTurn(id, wav) }
+    }
+
+    // MARK: The turn
+
+    private func isCurrent(_ id: Int) -> Bool { id == turnID && !Task.isCancelled }
+
+    private func runTurn(_ id: Int, _ wav: Data) async {
+        do {
+            let said = try await speech.transcribe(wav).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard isCurrent(id) else { return }
+            guard !said.isEmpty else { return fail(CommsProblem(title: "DIDN'T CATCH THAT", fix: nil)) }
+            nextExchangeID += 1
+            let exchange = nextExchangeID
+            exchanges = Array((exchanges + [CommsExchange(id: exchange, you: said)]).suffix(Self.historyLimit))
+            state = .working
+            workingSince = now()
+
+            let turn = try await ask(said, id)
+            guard isCurrent(id) else { return }
+            workingSince = nil
+            if let r = turn.result, r.isError {
+                return fail(CommsProblem(title: "CLAUDE ERROR", fix: r.text.isEmpty ? r.subtype : r.text))
+            }
+            let reply = (turn.result?.text ?? turn.streamedText).trimmingCharacters(in: .whitespacesAndNewlines)
+            if let i = exchanges.firstIndex(where: { $0.id == exchange }) { exchanges[i].dax = reply }
+
+            let chunks = SpeechText.chunks(SpeechText.plain(reply))
+            if !chunks.isEmpty {
+                state = .speaking
+                // Synthesizes the next chunk while the one before plays.
+                for chunk in chunks {
+                    let audio = try await speech.speak(chunk)
+                    guard isCurrent(id) else { return }
+                    try player.enqueue(audio)
+                }
+                await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in player.finish { done.resume() } }
+                guard isCurrent(id) else { return }
+            }
+            let denials = turn.result?.denials ?? []
+            state = denials.isEmpty ? .standby : .needsApproval(denials)
+            setFocus(false)
+            if denials.isEmpty { scheduleAutoClose() }
+        } catch {
+            guard isCurrent(id) else { return }
+            fail(Self.problem(for: error, config: config))
+        }
+    }
+
+    /// Resumes today's conversation; if Claude Code no longer has it, starts a new one.
+    private func ask(_ said: String, _ id: Int) async throws -> ClaudeTurn {
+        let cfg = config
+        let resume = sessions.current(now: now(), daily: cfg.newSessionDaily, workdir: cfg.workdir)
+        var turn = try await agent.send(said, resume: resume)
+        if resume != nil, turn.isStaleResume {
+            guard isCurrent(id) else { throw ClaudeRunError.cancelled }
+            sessions.clear()
+            turn = try await agent.send(said, resume: nil)
+        }
+        if let session = turn.sessionID ?? turn.result?.sessionID, session != resume, turn.result?.isError != true {
+            try? sessions.save(DaxSession(id: session, started: now(), workdir: cfg.workdir))
+        }
+        return turn
+    }
+
+    private func fail(_ problem: CommsProblem) {
+        player.stop()
+        workingSince = nil
+        level = 0
+        state = .error(problem)
+        open()
+        setFocus(false)
+        scheduleAutoClose()
+    }
+
+    // MARK: Panel and audio focus
+
+    private func open() {
+        cancelAutoClose()
+        isOpen = true
+    }
+
+    private func scheduleAutoClose() {
+        cancelAutoClose()
+        guard isOpen, !pinned, config.autoCloseSeconds > 0 else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.pinned, !self.state.isBusy, self.state != .listening else { return }
+            if case .needsApproval = self.state { return }
+            self.isOpen = false
+            self.notice = nil
+        }
+        closeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + config.autoCloseSeconds, execute: work)
+    }
+
+    private func cancelAutoClose() {
+        closeWork?.cancel()
+        closeWork = nil
+    }
+
+    private func setFocus(_ on: Bool) {
+        guard on != hasFocus else { return }
+        hasFocus = on
+        onAudioFocus?(on)
+    }
+
+    // MARK: Problems
+
+    static func problem(for error: Error, config: DaxConfig) -> CommsProblem {
+        switch error {
+        case let e as MLXAudioError:
+            switch e {
+            case .offline: return CommsProblem(title: "MLX-AUDIO OFFLINE", fix: "Start it with: voicemode service start mlx-audio")
+            case .timedOut: return CommsProblem(title: "MLX-AUDIO NOT ANSWERING", fix: "Try: voicemode service restart mlx-audio")
+            case .http(let code): return CommsProblem(title: "MLX-AUDIO ERROR \(code)", fix: "Check the models in dax.sttModel and dax.ttsModel")
+            case .badReply: return CommsProblem(title: "MLX-AUDIO SENT AN ODD REPLY", fix: nil)
+            case .noVoice(let dir): return CommsProblem(title: "NO VOICE PROFILE", fix: "Needs default.wav and voice.md in \(dir)")
+            }
+        case let e as ClaudeRunError:
+            switch e {
+            case .notFound: return CommsProblem(title: "CLAUDE CODE NOT FOUND", fix: "Set dax.claudePath in config.json")
+            case .noWorkdir(let dir): return CommsProblem(title: "NO WORKING FOLDER", fix: "dax.workdir: \(dir)")
+            case .timedOut(let s): return CommsProblem(title: "NO ANSWER IN \(s) SECONDS", fix: "Raise dax.turnTimeoutSeconds")
+            case .launchFailed(let m), .failed(let m): return CommsProblem(title: "CLAUDE CODE FAILED", fix: m)
+            case .cancelled: return CommsProblem(title: "CANCELLED", fix: nil)
+            }
+        case let e as CommsRecorderError:
+            switch e {
+            case .noInput: return CommsProblem(title: "NO MICROPHONE", fix: "Connect or choose an input in System Settings › Sound")
+            case .failed(let m): return CommsProblem(title: "MICROPHONE FAILED", fix: m)
+            }
+        default:
+            return CommsProblem(title: "FAULT", fix: error.localizedDescription)
+        }
+    }
+}
