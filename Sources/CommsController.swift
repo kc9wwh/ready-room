@@ -25,6 +25,7 @@ final class CommsController {
     private var sidePanelShown = false
     private var watch: AnyCancellable?
     private var openWatch: AnyCancellable?
+    private var floatWatch: AnyCancellable?
     private var applied: DaxConfig?
     /// Spotify was playing when you started talking, so it plays again after.
     private var resumeSpotify = false
@@ -73,6 +74,14 @@ final class CommsController {
         openWatch = comms.$isOpen.removeDuplicates().sink { [weak self] open in
             DispatchQueue.main.async { self?.syncSurfaces(open: open) }
         }
+        // The side panel floats over the app you're in while she's live, without taking its keyboard. Panel mode
+        // stays out until hidden, like a pinned flyout, so idle it sits on the desktop.
+        floatWatch = Publishers.CombineLatest(comms.$isOpen, comms.$state)
+            .map { CommsModel.floatsAboveApps(isOpen: $0, state: $1, pinned: true) }
+            .removeDuplicates()
+            .sink { [weak self] floats in
+                DispatchQueue.main.async { self?.sidePanel?.floatsUnfocused = floats }
+            }
     }
 
     func place() { slot.place() }
