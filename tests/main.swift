@@ -18,7 +18,7 @@ let allTests: [(String, () throws -> Void)] = modelTests + geometryTests + fileT
     + claudeStreamTests + claudeControlTests + claudeProcessTests + audioResampleTests + outputLatencyTests + voiceProfileTests + holdToTalkTests + daxSessionTests + daxBriefingTests + speechTextTests + commsSupportTests
     + commsModelTests + daxDisplayTests + vizSignalTests + overlayLevelTests
     + awayMissionTests + missionRunTests + missionPathsTests + missionControlTests + mcpHTTPTests + missionToolsTests
-    + speechWarmupTests + sentenceStreamTests + toolStatusTests + commsVoiceTests + commsStreamingTests + glassStyleTests
+    + speechWarmupTests + sentenceStreamTests + toolStatusTests + commsVoiceTests + commsStreamingTests + glassStyleTests + logTextTests + denyRulesTests
 for (name, body) in allTests { run(name, body) }
 
 if failures.isEmpty {

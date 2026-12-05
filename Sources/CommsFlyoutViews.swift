@@ -96,6 +96,8 @@ struct CommsLog: View {
                 }
                 .scrollIndicators(.never)
                 .defaultScrollAnchor(.bottom)
+                // Links in her reply, as the cards' link pills.
+                .tint(t("info"))
                 // Older lines fade out under the title bar rather than being cut off.
                 .mask {
                     VStack(spacing: 0) {
@@ -114,7 +116,7 @@ struct CommsLog: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(who).font(lfont(12, 600)).tracking(1).foregroundColor(label)
                 .frame(width: 34, alignment: .leading)
-            Text(said).font(lfont(15)).foregroundColor(text)
+            Text(LogText.attributed(said)).font(lfont(15)).foregroundColor(text)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }
@@ -186,7 +188,7 @@ struct CommsStrip: View {
                 case .none:
                     speaking
                     if let line = replyStart {
-                        Text(line).font(lfont(15)).foregroundColor(t("text")).lineLimit(1).truncationMode(.tail)
+                        Text(LogText.attributed(line)).font(lfont(15)).foregroundColor(t("text")).lineLimit(1).truncationMode(.tail)
                     }
                 }
             case .awaitingApproval(let r):
@@ -210,7 +212,7 @@ struct CommsStrip: View {
                     Text(d.label).font(lfont(13)).foregroundColor(t("text")).lineLimit(1).truncationMode(.middle)
                 }
                 if denials.count > 3 { fix("+\(denials.count - 3) MORE") }
-                fix("Allow it in \(settingsPath), or run it in Claude Code")
+                fix(DenyRules.note(for: denials, settingsPath: settingsPath, deny: DenyRules.load(workdir: comms.config.workdir)))
             case .error(let p):
                 label(p.title, t("alert"))
                 if let f = p.fix { fix(f) }

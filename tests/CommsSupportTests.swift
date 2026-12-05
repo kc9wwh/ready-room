@@ -173,6 +173,11 @@ func testClaudeArguments() {
     }
     check(ClaudeRunner.spokenStyle.contains("markdown") && ClaudeRunner.spokenStyle.contains("URL"), "spoken style rules")
     check(ClaudeRunner.spokenStyle.contains("<ready-room>"), "she's told what the briefing block is")
+    // The LOG shows her text: a link goes in under a short label, not as an encoded URL.
+    check(ClaudeRunner.spokenStyle.contains("Markdown link with a short label"), "links in the shown text")
+    // Dax's folder denies find -exec; Claude Code refuses it without asking, so there's nothing to approve.
+    check(ClaudeRunner.spokenStyle.contains("one plain command per call") && ClaudeRunner.spokenStyle.contains("find -exec"),
+          "shell rule")
 }
 
 func testArgumentsWithMissions() {

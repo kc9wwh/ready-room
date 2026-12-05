@@ -143,7 +143,7 @@ let pending = earlier + [CommsExchange(id: 1, you: "Draft a reply to Sam saying 
 /// Mid-turn in phase 2: she said what she's about to do, and the tool is running.
 let preamble = earlier + [CommsExchange(id: 1, you: "Anything from Sam in Slack today?", dax: "Let me check Slack.")]
 let answered = earlier + [CommsExchange(id: 1, you: "Draft a reply to Sam saying I'll have the RFC notes by Monday.",
-                                        dax: "Drafted. It says you'll send the RFC notes Monday morning and thanks Sam for the patience. Want me to send it?")]
+                                        dax: "Drafted. It says you'll send the RFC notes **Monday morning** and thanks Sam: [Open draft](https://mail.google.com/mail/u/0/#drafts?compose=abc%20123). The thread is https://fleetdm.slack.com/archives/C01/p17. Want me to send it?")]
 
 /// The panel's top half with the COMMS row drawn over its slot, and the flyout out to the right when open.
 struct CommsScene: View {
@@ -331,7 +331,7 @@ let calendarDone = CommsExchange(id: 0, you: "What's next on my calendar?",
                                  dax: "Launch readiness review at four, then family dinner at six.", status: .done)
 let ciDone = CommsExchange(id: 1, you: "Did CI pass on the open pull request?", dax: "All green. Want me to ask for a review?", status: .done)
 let summaryAsk = "Summarize #help-customers since Friday."
-let summaryReply = "Forty-one threads since Friday. Most are about single sign-on setup, and three need an engineer. Want the list?"
+let summaryReply = "Forty-one threads since Friday. Most are about **single sign-on setup**, and three need an engineer: [Open the list](https://fleetdm.slack.com/archives/C01?q=sso%20setup), or https://fleetdm.slack.com/archives/C01/p1764. Want me to tag them?"
 let historyRows: [(String, String?, MissionStatus)] = [
     ("What's next on my calendar?", "Launch readiness review at four.", .done),
     ("Did CI pass on the open pull request?", "All green. Want me to ask for a review?", .done),

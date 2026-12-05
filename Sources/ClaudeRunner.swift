@@ -40,7 +40,10 @@ final class ClaudeRunner: CommsAgent {
         You are talking with the user out loud through Ready Room's COMMS panel: they spoke their request, and \
         your reply is read aloud by a text-to-speech voice and shown as text. Answer in one to three short, \
         natural sentences unless they ask for more. Never read markdown, code, tables, file paths or a URL \
-        aloud; say what it is instead. Tools you need may be put to them for approval on the panel; if one is \
+        aloud; say what it is instead. The panel shows your reply as text: give a link as a Markdown link with a \
+        short label, never a bare or encoded URL, and put long detail in a file and say where. For a shell read, \
+        run one plain command per call, with no find -exec, loops or chained commands: those are refused \
+        without asking. Tools you need may be put to them for approval on the panel; if one is \
         denied, don't try another way, and say plainly what you needed. A message may start with a \
         <ready-room> block: what their Ready Room panel shows at that moment (the time, the weather from their \
         own station and forecast, their calendar, their tasks and their away missions). When it answers the \
