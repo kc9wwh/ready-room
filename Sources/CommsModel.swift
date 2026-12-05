@@ -123,7 +123,19 @@ final class CommsModel: ObservableObject {
         didSet { pinned ? cancelAutoClose() : scheduleAutoClose() }
     }
 
-    var config: DaxConfig
+    /// Replies are shown, not spoken. Resets at launch.
+    @Published var muted = false
+    /// DOCK / POP OUT: the app writes dax.display; the model doesn't write config itself.
+    var onSwitchDisplay: ((DaxDisplay) -> Void)?
+
+    /// Switching surface while it's out keeps the turn and the questions; only the auto-close rule changes.
+    var config: DaxConfig {
+        didSet {
+            guard config.display != oldValue.display, isOpen else { return }
+            if config.display == .flyout { scheduleAutoClose() } else { cancelAutoClose() }
+        }
+    }
+    var isPanelMode: Bool { config.display == .panel }
     /// True while COMMS wants quiet (listening through speaking), false after; pauses and resumes Spotify.
     var onAudioFocus: ((Bool) -> Void)?
 
@@ -188,8 +200,16 @@ final class CommsModel: ObservableObject {
         }
     }
 
-    /// The close cap or Esc: ends the turn (mic, Claude, her voice) and puts the panel away.
+    /// The close cap or Esc: ends the turn (mic, Claude, her voice) and puts the surface away.
     func close() {
+        endTurn()
+        isOpen = false
+        notice = nil
+        setFocus(false)
+    }
+
+    /// END: stops the turn (mic, Claude, her voice; denies what's waiting) and leaves the surface out.
+    func endTurn() {
         endCurrentExchange()
         turnID += 1
         turnTask?.cancel()
@@ -205,19 +225,20 @@ final class CommsModel: ObservableObject {
         workingSince = nil
         notice = nil
         state = .standby
-        isOpen = false
         setFocus(false)
     }
+
+    func switchDisplay(to display: DaxDisplay) { onSwitchDisplay?(display) }
 
     /// The status line in the panel: shows the conversation so far, or puts it away. Putting it away
     /// mid-turn only hides it; the turn carries on.
     func togglePanel() {
         guard config.enabled else { return }
         if isOpen {
-            if state.isBusy || state == .listening { hide() } else { close() }
+            if isPanelMode { hide() } else if state.isBusy || state == .listening { hide() } else { close() }
         } else {
             open()
-            scheduleAutoClose()
+            if !isPanelMode { scheduleAutoClose() }
         }
     }
 
@@ -229,7 +250,7 @@ final class CommsModel: ObservableObject {
 
     /// Forgets the conversation; the next turn starts a new one.
     func newConversation() {
-        close()
+        if isPanelMode { endTurn() } else { close() }
         sessions.clear()
         exchanges = []
         exchangeCount = 0
@@ -356,7 +377,7 @@ final class CommsModel: ObservableObject {
             let reply = (turn.result?.text ?? turn.streamedText).trimmingCharacters(in: .whitespacesAndNewlines)
             if let i = exchanges.firstIndex(where: { $0.id == exchange }) { exchanges[i].dax = reply }
 
-            let chunks = SpeechText.chunks(SpeechText.plain(reply))
+            let chunks = muted ? [] : SpeechText.chunks(SpeechText.plain(reply))
             if !chunks.isEmpty {
                 state = .speaking
                 // Synthesizes the next chunk while the one before plays.
@@ -487,7 +508,7 @@ final class CommsModel: ObservableObject {
 
     private func scheduleAutoClose() {
         cancelAutoClose()
-        guard isOpen, !pinned, config.autoCloseSeconds > 0 else { return }
+        guard isOpen, !pinned, !isPanelMode, config.autoCloseSeconds > 0 else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.pinned, !self.state.isBusy, self.state != .listening else { return }
             if case .needsApproval = self.state { return }

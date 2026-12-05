@@ -16,6 +16,13 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testHotkeyTapStartsNothing", testHotkeyTapStartsNothing),
     ("testMicAccessFirstRun", testMicAccessFirstRun),
     ("testAutoCloseUnlessPinned", testAutoCloseUnlessPinned),
+    ("testPanelModeNeverAutoCloses", testPanelModeNeverAutoCloses),
+    ("testPanelToggleHidesAndTurnCarriesOn", testPanelToggleHidesAndTurnCarriesOn),
+    ("testEndTurnKeepsSurfaceOut", testEndTurnKeepsSurfaceOut),
+    ("testMutedReplyIsNotSpoken", testMutedReplyIsNotSpoken),
+    ("testNewConversationInPanelModeStaysOpen", testNewConversationInPanelModeStaysOpen),
+    ("testSwitchingDisplayMidApprovalKeepsQuestion", testSwitchingDisplayMidApprovalKeepsQuestion),
+    ("testSwitchDisplayAsksTheApp", testSwitchDisplayAsksTheApp),
     ("testTogglePanelShowsHistory", testTogglePanelShowsHistory),
     ("testApprovalAllowedMidTurn", testApprovalAllowedMidTurn),
     ("testPanelDenialIsNotNeedsApproval", testPanelDenialIsNotNeedsApproval),
@@ -567,4 +574,91 @@ func testNoMissionBeforeTranscript() {
 
 func testMissionTitleIsOneLine() {
     check(missionTitle("  Draft a reply\n\nto Sam\t about   the RFC  ") == "Draft a reply to Sam about the RFC", "title")
+}
+
+func testPanelModeNeverAutoCloses() {
+    onMain {
+        let rig = CommsRig(autoClose: 0.05, display: .panel)
+        rig.talk()
+        check(spin { rig.model.state == .standby && !rig.speech.spoken.isEmpty }, "turn \(rig.model.state)")
+        spin(0.2) { false }
+        check(rig.model.isOpen, "panel auto-closed")
+    }
+}
+
+func testPanelToggleHidesAndTurnCarriesOn() {
+    onMain {
+        let rig = CommsRig(display: .panel)
+        rig.agent.hang = true
+        rig.talk()
+        check(spin { rig.model.state == .working }, "turn \(rig.model.state)")
+        rig.model.togglePanel()
+        check(!rig.model.isOpen && rig.model.state == .working && !rig.agent.cancelled, "hide ended the turn")
+        rig.model.togglePanel()
+        check(rig.model.isOpen, "didn't reopen")
+    }
+}
+
+func testEndTurnKeepsSurfaceOut() {
+    onMain {
+        let rig = CommsRig(display: .panel)
+        rig.agent.asks = [ask("r1")]
+        rig.agent.hang = true
+        rig.talk()
+        check(spin { awaiting(rig.model) != nil }, "not awaiting \(rig.model.state)")
+        rig.model.endTurn()
+        check(rig.agent.cancelled && rig.agent.answers.first?.allow == false, "turn not ended or question not denied")
+        check(rig.model.state == .standby && rig.model.isOpen, "after END: \(rig.model.state) open \(rig.model.isOpen)")
+        check(rig.model.exchanges.last?.status == .ended, "END not ENDED")
+    }
+}
+
+func testMutedReplyIsNotSpoken() {
+    onMain {
+        let rig = CommsRig()
+        rig.model.muted = true
+        rig.agent.turns = [turn("Three meetings today.")]
+        rig.talk()
+        check(spin { rig.model.state == .standby && rig.model.exchanges.last?.dax != nil }, "turn \(rig.model.state)")
+        check(rig.speech.spoken.isEmpty, "spoke while muted")
+        check(rig.model.exchanges.last?.dax == "Three meetings today." && rig.model.exchanges.last?.status == .done, "reply lost")
+    }
+}
+
+func testNewConversationInPanelModeStaysOpen() {
+    onMain {
+        let rig = CommsRig(display: .panel)
+        rig.talk()
+        check(spin { rig.model.state == .standby && !rig.model.exchanges.isEmpty }, "turn \(rig.model.state)")
+        rig.model.newConversation()
+        check(rig.model.isOpen && rig.model.exchanges.isEmpty, "panel closed or history kept")
+    }
+}
+
+func testSwitchingDisplayMidApprovalKeepsQuestion() {
+    onMain {
+        let rig = CommsRig(autoClose: 0.05, display: .panel)
+        rig.agent.asks = [ask("r1")]
+        rig.agent.turns = [turn("Done.")]
+        rig.talk()
+        check(spin { awaiting(rig.model) != nil }, "not awaiting \(rig.model.state)")
+        var cfg = rig.model.config
+        cfg.display = .flyout
+        rig.model.config = cfg
+        spin(0.2) { false }
+        check(awaiting(rig.model)?.requestID == "r1" && rig.model.isOpen, "switch lost the question: \(rig.model.state)")
+        rig.model.approve()
+        check(spin { rig.model.state == .standby }, "turn \(rig.model.state)")
+        check(spin { !rig.model.isOpen }, "flyout mode didn't resume auto-close")
+    }
+}
+
+func testSwitchDisplayAsksTheApp() {
+    onMain {
+        let rig = CommsRig()
+        var asked: [DaxDisplay] = []
+        rig.model.onSwitchDisplay = { asked.append($0) }
+        rig.model.switchDisplay(to: .panel)
+        check(asked == [.panel], "asked \(asked)")
+    }
 }
