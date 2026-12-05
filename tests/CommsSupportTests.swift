@@ -23,6 +23,8 @@ func testDaxConfigDefaults() {
     check(d.sttModel == "mlx-community/parakeet-tdt-0.6b-v3" && d.ttsModel == "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-4bit", "models")
     check(d.maxRecordSeconds == 60 && d.turnTimeoutSeconds == 300 && d.autoCloseSeconds == 8, "times")
     check(d.newSessionDaily && d.pauseSpotify && d.claudePath.isEmpty, "flags")
+    check(d.briefing, "Ready Room's briefing goes to her unless turned off")
+    check(!DaxConfig(json: ["briefing": false], home: home).briefing, "briefing off")
 }
 
 func testDaxConfigParses() {
@@ -116,6 +118,7 @@ func testClaudeArguments() {
                                || $0 == "--allowedTools" || $0 == "--permission-prompts" }, "permissions loosened: \(args)")
     }
     check(ClaudeRunner.spokenStyle.contains("markdown") && ClaudeRunner.spokenStyle.contains("URL"), "spoken style rules")
+    check(ClaudeRunner.spokenStyle.contains("<ready-room>"), "she's told what the briefing block is")
 }
 
 func testClaudePathOrder() {

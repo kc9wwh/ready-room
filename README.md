@@ -94,6 +94,8 @@ COMMS is push-to-talk with a voice assistant: hold a hotkey, say something, let 
 - One conversation carries on from turn to turn (`claude --resume`). By default a new one starts each day; **New Conversation** in the menu starts one now.
 - Tools that folder's `.claude/settings.json` allows just run. Anything else that Claude Code would ask about is asked on the panel instead: it shows the tool and what it wants to touch (**AWAITING APPROVAL**, rail in amber) and the turn waits, with its time limit paused, until you click **APPROVE** or **DENY**. Approving lets that one call run, in the same turn. Denying tells her no and not to try another way. On the flyout, Esc or the close cap denies and ends the turn; on the side panel, **END** does. Ready Room never passes `--dangerously-skip-permissions` or a permission mode, and never writes to that settings file.
 - Asking on the panel uses the control messages Claude Code exchanges with the Claude Agent SDK over stdin and stdout (`--input-format stream-json --permission-prompt-tool stdio`). They aren't a documented CLI contract, so a future Claude Code could change them. If that happens, the tool is refused rather than run, and the panel shows what she wanted (**NEEDS APPROVAL**) so you can allow it in `.claude/settings.json` or do it in Claude Code.
+- Each message starts with a short briefing of what the panel shows: the time, the weather and forecast, today's and tomorrow's events, and your open tasks. She answers "what's the weather?" or "what's next?" from it rather than looking it up, which can take her fifteen seconds. It goes in the message, not her system prompt, so Claude's cache over the conversation keeps working. A section that's turned off, or a calendar Ready Room can't read, is left out. `dax.briefing: false` turns it off.
+- Her reply is spoken a sentence at a time: the first plays while the next is turned into speech. Her turn ends at Claude Code's result, without waiting for the CLI to save the conversation and exit; the next turn waits for that, if it hasn't finished.
 - Spotify pauses while you talk and she answers, and plays again after.
 
 The first time, macOS asks whether Ready Room may use the microphone. To change that later: System Settings › Privacy & Security › Microphone.
@@ -116,6 +118,7 @@ The first time, macOS asks whether Ready Room may use the microphone. To change 
 | `display` | `"flyout"` | Where Dax appears: `flyout` grows out of the COMMS row; `panel` is a side panel on the right edge. |
 | `visualizer` | `"ring"` | `ring`, `bloom`, `mesh` or `scope`. |
 | `visualizerInFlyout` | `true` | The flyout uses the visualizer instead of bars. |
+| `briefing` | `true` | Start each message with what the panel shows, so she can answer from it. |
 
 ## Configure
 
@@ -141,8 +144,8 @@ Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds 
 
 ## What it connects to
 
-- **Calendar.app** through EventKit, on your Mac only.
-- **`~/.config/ready-room/tasks.json`** for your tasks. They're never sent anywhere.
+- **Calendar.app** through EventKit, on your Mac only, except today's and tomorrow's events in COMMS's briefing (below).
+- **`~/.config/ready-room/tasks.json`** for your tasks. They're never sent anywhere, except their titles in COMMS's briefing (below).
 - **Your weewx-lcars station**, if `wxBase` is set.
 - **api.open-meteo.com** for the forecast, and **api.weather.gov** for US alerts.
 - **api.anthropic.com**, only when `claude.enabled` is true. It reads the token Claude Code keeps in your login Keychain, through macOS's `security` tool the way Claude Code itself does (so there's no Keychain prompt), and asks the same usage endpoint Claude Code's `/usage` uses. That endpoint isn't a documented public API and may change. It needs Claude Code logged in with a Claude subscription, not an API key. Its rate limit is shared with every Claude Code session on your account, so with several sessions open it can answer 429 for a while; Ready Room backs off and keeps showing the last good numbers.
@@ -157,7 +160,7 @@ Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds 
 
 - **mlx-audio on 127.0.0.1:8890** (`dax.mlxAudioURL`), when COMMS is on, to turn what you said into text and her reply into speech. It runs on your Mac; VoiceMode installs and starts it.
 
-- **The `claude` CLI in `dax.workdir`**, when COMMS is on. Ready Room runs `claude -p` there and writes what you said to its stdin, along with your APPROVE or DENY for each tool it asks about. It does whatever that folder's `CLAUDE.md` and `.claude/settings.json` allow, plus what you approve, which can include Claude's own connectors. Claude Code talks to Anthropic as it always does. The current conversation's id is kept in `~/.config/ready-room/dax-session.json`.
+- **The `claude` CLI in `dax.workdir`**, when COMMS is on. Ready Room runs `claude -p` there and writes what you said to its stdin, along with your APPROVE or DENY for each tool it asks about. With `dax.briefing` on, what you said follows a short block of what the panel shows: the time, the weather, today's and tomorrow's events, and your open tasks' titles, priorities and due dates (never their notes). It does whatever that folder's `CLAUDE.md` and `.claude/settings.json` allow, plus what you approve, which can include Claude's own connectors. Claude Code talks to Anthropic as it always does. The current conversation's id is kept in `~/.config/ready-room/dax-session.json`.
 
 Nothing else, and nothing is sent anywhere except those requests.
 

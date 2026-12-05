@@ -53,6 +53,7 @@
     "pauseSpotify": true,
     "display": "flyout",
     "visualizer": "ring",
-    "visualizerInFlyout": true
+    "visualizerInFlyout": true,
+    "briefing": true
   }
 }

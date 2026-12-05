@@ -35,6 +35,7 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testMuteResetsInTheFlyout", testMuteResetsInTheFlyout),
     ("testCanEndWhileListeningOrBusy", testCanEndWhileListeningOrBusy),
     ("testMissionCounts", testMissionCounts),
+    ("testBriefingLeadsTheMessage", testBriefingLeadsTheMessage),
 ]
 
 // MARK: Fakes
@@ -735,4 +736,22 @@ func testMissionCounts() {
     let rows: [MissionStatus] = [.done, .denied, .fault, .ended, .active, .waiting]
     check(MissionCounts(rows) == MissionCounts(active: 2, finished: 4), "counts \(MissionCounts(rows))")
     check(MissionCounts(rows).label == "2 ACTIVE · 4 FINISHED", "label \(MissionCounts(rows).label)")
+}
+func testBriefingLeadsTheMessage() {
+    onMain {
+        let rig = CommsRig()
+        let block = "<ready-room>\nNow: Saturday, December 5, 2026, 9:41 AM CST.\n</ready-room>"
+        rig.model.briefing = { block }
+        rig.talk()
+        check(spin { rig.agent.calls.count == 1 && rig.model.state == .standby }, "turn didn't finish: \(rig.model.state)")
+        check(rig.agent.calls.first?.prompt == block + "\n\nWhat's on my calendar today?", "message \(rig.agent.calls)")
+        // The panel shows only what you said.
+        check(rig.model.exchanges.map(\.you) == ["What's on my calendar today?"], "your line \(rig.model.exchanges)")
+
+        // Turned off in config.json: just what you said.
+        rig.model.config.briefing = false
+        rig.talk()
+        check(spin { rig.agent.calls.count == 2 && rig.model.state == .standby }, "second turn: \(rig.model.state)")
+        check(rig.agent.calls.last?.prompt == "What's on my calendar today?", "message with the briefing off \(rig.agent.calls)")
+    }
 }

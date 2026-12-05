@@ -7,12 +7,16 @@ let claudeProcessTests: [(String, () throws -> Void)] = [
     ("testProcessTimesOutAndDrainsAHeldPipe", testProcessTimesOutAndDrainsAHeldPipe),
     ("testProcessStaleResumeOnlyOnStderr", testProcessStaleResumeOnlyOnStderr),
     ("testProcessIgnoresQuestionsAfterTheResult", testProcessIgnoresQuestionsAfterTheResult),
+    ("testProcessFinishesAtTheResult", testProcessFinishesAtTheResult),
+    ("testProcessErrorResultWaitsForExit", testProcessErrorResultWaitsForExit),
+    ("testProcessStoppedIfItWontExit", testProcessStoppedIfItWontExit),
 ]
 
 // ClaudeProcess against a stand-in `claude`: a bash script that speaks the same stream-json, so the stdin
 // handshake, the time limit and the exit paths run for real without the CLI.
 
 private let fakeInit = #"{"type":"system","subtype":"init","session_id":"s-fake"}"#
+private let fakeResult = #"{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_ms":5,"result":"done","session_id":"s-fake","permission_denials":[]}"#
 private let fakeAsk = #"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"/tmp/x","content":"hi"},"tool_use_id":"tu1"}}"#
 
 /// A script that reads your request, asks for Write, and puts the answer's behavior in the result text.
@@ -141,5 +145,57 @@ func testProcessIgnoresQuestionsAfterTheResult() throws {
         let asked = Asked()
         guard case .success(let turn)? = finish(process(path, timeout: 20) { asked.add($0) }) else { return check(false, "turn failed") }
         check(turn.result?.text == "done" && asked.all.isEmpty, "late question shown: \(asked.all)")
+    }
+}
+
+/// Waits on the main run loop for `run.exited(within:)`; the seconds it took, or nil past `limit`.
+@MainActor
+private func waitForExit(_ run: ClaudeProcess, within: TimeInterval, limit: TimeInterval = 6) -> TimeInterval? {
+    let started = Date()
+    let done = Box<TimeInterval?>(nil)
+    Task { @MainActor in
+        await run.exited(within: within)
+        done.value = Date().timeIntervalSince(started)
+    }
+    spin(limit) { done.value != nil }
+    return done.value
+}
+
+func testProcessFinishesAtTheResult() throws {
+    // Claude Code takes most of a second after its result to save the conversation and exit. Her reply
+    // doesn't wait for that; the next turn does.
+    let path = try fakeClaude("read -r said\necho '\(fakeInit)'\necho '\(fakeResult)'\nsleep 2")
+    onMain {
+        let run = process(path, timeout: 20) { _ in }
+        let started = Date()
+        guard case .success(let turn)? = finish(run) else { return check(false, "turn failed") }
+        let answered = Date().timeIntervalSince(started)
+        check(turn.result?.text == "done" && turn.sessionID == "s-fake", "turn \(turn)")
+        check(answered < 1.5, "waited for the exit: \(answered)s")
+        guard waitForExit(run, within: 10) != nil else { return check(false, "exit never seen") }
+        check(Date().timeIntervalSince(started) >= 1.9, "exit reported early: \(Date().timeIntervalSince(started))s")
+        // Already gone: no wait at all.
+        check((waitForExit(run, within: 10) ?? 99) < 0.5, "waited again on an exited process")
+    }
+}
+
+func testProcessErrorResultWaitsForExit() throws {
+    // An error result may be a stale --resume whose message reaches stderr after it, so that turn still waits.
+    let errorResult = #"{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":0,"duration_ms":5,"result":"","session_id":"s-fake","permission_denials":[]}"#
+    let path = try fakeClaude("read -r said\necho '\(errorResult)'\nsleep 0.3\necho 'No conversation found with session ID: 6b0c7a43' >&2\nexit 1")
+    onMain {
+        guard case .success(let turn)? = finish(process(path, timeout: 20) { _ in }) else { return check(false, "turn failed") }
+        check(turn.isStaleResume, "stderr after the error result missed: \(turn)")
+    }
+}
+
+func testProcessStoppedIfItWontExit() throws {
+    // Hangs after its result: stopped once the wait runs out, so the next turn isn't held up for good.
+    let path = try fakeClaude("read -r said\necho '\(fakeResult)'\nexec sleep 30")
+    onMain {
+        let run = process(path, timeout: 60) { _ in }
+        guard case .success? = finish(run) else { return check(false, "turn failed") }
+        guard let waited = waitForExit(run, within: 0.3) else { return check(false, "never stopped") }
+        check(waited < 3, "stopping took \(waited)s")
     }
 }

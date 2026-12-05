@@ -53,6 +53,24 @@ final class CommsController {
             AppConfig.setDax("display", "\"\(display.rawValue)\"")
             self?.app.tick()
         }
+        comms.briefing = { [weak app] in app.map { Self.briefing($0).text } }
+    }
+
+    /// The panel as it is now, for the top of her message. A section that's off, or a calendar Ready Room
+    /// can't read, is left out rather than shown empty.
+    private static func briefing(_ app: Model) -> DaxBriefing {
+        let cfg = app.cfg
+        return DaxBriefing(now: Date(),
+                           station: cfg.atmosEnabled ? app.station : nil,
+                           forecast: cfg.atmosEnabled ? app.forecast : nil,
+                           alerts: cfg.atmosEnabled ? app.alerts : [],
+                           units: DaxBriefing.Units(config: cfg),
+                           events: app.calendar.hasAccess
+                               ? app.events.map { DaxBriefing.Event(title: $0.title, start: $0.start, end: $0.end, allDay: $0.allDay) }
+                               : nil,
+                           eventDays: cfg.agendaDays,
+                           tasks: cfg.tasksEnabled ? app.todos.list.items : nil,
+                           hour24: cfg.hour24)
     }
 
     /// Once the panel window exists: place the row, make both surfaces, and follow config changes.

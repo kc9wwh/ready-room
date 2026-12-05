@@ -44,6 +44,9 @@ struct DaxConfig: Equatable {
     var visualizer: DaxVisualizerKind = .ring
     /// The flyout shows the visualizer instead of bars.
     var visualizerInFlyout = true
+    /// Starts each message with what the panel shows (time, weather, calendar, tasks), so she can answer
+    /// from it without looking anything up.
+    var briefing = true
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         workdir = Self.expand("~/repos/dax", home: home)
@@ -72,6 +75,7 @@ struct DaxConfig: Equatable {
         if let v = str(d["display"])?.trimmingCharacters(in: .whitespaces).lowercased(), let x = DaxDisplay(rawValue: v) { display = x }
         if let v = str(d["visualizer"])?.trimmingCharacters(in: .whitespaces).lowercased(), let x = DaxVisualizerKind(rawValue: v) { visualizer = x }
         visualizerInFlyout = (d["visualizerInFlyout"] as? Bool) ?? visualizerInFlyout
+        briefing = (d["briefing"] as? Bool) ?? briefing
     }
 
     /// `~` and `~/…` become absolute, and a trailing slash goes.
