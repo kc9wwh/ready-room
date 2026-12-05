@@ -192,6 +192,45 @@ func render(_ view: some View, width: CGFloat, height: CGFloat, crop: CGFloat, s
     print("wrote \(path) \(rep.pixelsWide)x\(rep.pixelsHigh)")
 }
 
+/// The visualizer sheet: the ring at 260 pt and 58 pt in each mode, over the stand-in wallpaper.
+struct VizSheet: View {
+    let frames: [VizFrame]
+    let theme: Theme
+    static let cell: CGFloat = 290
+    static let width = cell * 6
+    static let height: CGFloat = 260 + 58 + 70
+
+    var body: some View {
+        VStack(spacing: 20) {
+            HStack(spacing: 0) {
+                ForEach(0..<frames.count, id: \.self) { i in
+                    DaxVisualizer(kind: .ring, frame: frames[i], theme: theme, height: 260).frame(width: Self.cell)
+                }
+            }
+            HStack(spacing: 0) {
+                ForEach(0..<frames.count, id: \.self) { i in
+                    DaxVisualizer(kind: .ring, frame: frames[i], theme: theme, height: VizSignal.miniHeight).frame(width: Self.cell)
+                }
+            }
+        }
+        .padding(.top, 25)
+        .frame(width: Self.width, height: Self.height, alignment: .top)
+        .background(LinearGradient(colors: [Color(hex: "#101828"), Color(hex: "#1E3A4C")], startPoint: .topLeading, endPoint: .bottomTrailing))
+    }
+}
+
+/// Frames for each mode, stepped through the engine the way the driver would (no timer).
+func vizFrames() -> [VizFrame] {
+    func stepped(_ mode: VizMode, _ n: Int, bands: [Float] = [], level: Float = 0) -> VizFrame {
+        let engine = VizEngine()
+        var f = VizFrame.still(mode)
+        for _ in 0..<n { f = engine.step(VizInput(mode: mode, bands: bands, level: level)) }
+        return f
+    }
+    return [stepped(.speaking, 20, bands: demoSpectrum().levels), stepped(.listening, 20, level: 0.7), stepped(.working, 30),
+            .still(.standby), .still(.approval), .still(.error)]
+}
+
 MainActor.assumeIsolated {
     let fonts = CommandLine.arguments[1]
     let out = CommandLine.arguments[2]
@@ -236,5 +275,7 @@ MainActor.assumeIsolated {
         render(CommsScene(model: model, comms: comms, flyout: flyout, spectrum: spectrum, light: light),
                width: CommsScene.width, height: CommsScene.height, crop: 400, scale: 2, to: "\(out)/comms-\(name).png")
     }
+    render(VizSheet(frames: vizFrames(), theme: model.theme), width: VizSheet.width, height: VizSheet.height,
+           crop: VizSheet.height, scale: 2, to: "\(out)/viz-ring.png")
     try? FileManager.default.removeItem(at: scratch)
 }
