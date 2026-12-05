@@ -5,7 +5,10 @@ let awayMissionTests: [(String, () throws -> Void)] = [
     ("testCardRanks", testCardRanks),
     ("testDoneCardShowsSummary", testDoneCardShowsSummary),
     ("testLinkShortLabel", testLinkShortLabel),
-    ("testCheckLabel", testCheckLabel),
+    ("testOldMissionFileLoads", testOldMissionFileLoads),
+    ("testNewFieldsRoundTrip", testNewFieldsRoundTrip),
+    ("testFlagsLeftIgnoresStaleTicks", testFlagsLeftIgnoresStaleTicks),
+    ("testDebriefKeepsLastTwenty", testDebriefKeepsLastTwenty),
     ("testCardFitKeepsCardsThatWantJosh", testCardFitKeepsCardsThatWantJosh),
     ("testCardFitNewestWhenRanksTie", testCardFitNewestWhenRanksTie),
     ("testStoreMissingIsEmpty", testStoreMissingIsEmpty),
@@ -110,8 +113,40 @@ func testLinkShortLabel() {
     }
 }
 
-func testCheckLabel() {
-    check(AwayMission.checkLabel(1) == "1 TO CHECK" && AwayMission.checkLabel(3) == "3 TO CHECK", "check label")
+func testOldMissionFileLoads() throws {
+    // A card as away missions saved it: no leader, checked or debrief keys.
+    let json = #"{"id":"M1","title":"T","description":"D","brief":"B","folder":"/r/x","status":"done","started":"2026-12-05T09:00:00Z","seen":true,"reported":true,"held":[]}"#
+    let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
+    let m = try d.decode(AwayMission.self, from: Data(json.utf8))
+    check(m.leader == nil && m.checked == [] && m.debrief == [] && m.status == .done && m.seen, "old card \(m)")
+}
+
+func testNewFieldsRoundTrip() throws {
+    var m = sampleMission("M1", .done)
+    m.leader = TeamLeader(name: "Priya Okafor", voice: "ana")
+    m.checked = [0]
+    m.debrief = [DebriefLine(speaker: .josh, text: "Is the label right?"), DebriefLine(speaker: .leader, text: "Yes.")]
+    let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
+    let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
+    check(try d.decode(AwayMission.self, from: e.encode(m)) == m, "round trip")
+    check(m.leader?.firstName == "Priya", "first name")
+}
+
+func testFlagsLeftIgnoresStaleTicks() {
+    var m = sampleMission("M1", .done)
+    m.result = MissionResult(summary: "s", links: [], assumptions: ["a", "b", "c"])
+    m.checked = [0, 2]
+    check(m.flagsLeft == 1, "two of three ticked: \(m.flagsLeft)")
+    m.checked = [0, 7]
+    check(m.flagsLeft == 2, "index 7 is stale: \(m.flagsLeft)")
+    m.result = nil
+    check(m.flagsLeft == 0, "no result")
+}
+
+func testDebriefKeepsLastTwenty() {
+    let lines = (1...25).map { DebriefLine(speaker: .josh, text: "\($0)") }
+    let kept = AwayMission.trimmed(lines)
+    check(kept.count == 20 && kept.first?.text == "6" && kept.last?.text == "25", "kept \(kept.map(\.text))")
 }
 
 func testCardRanks() {

@@ -165,6 +165,16 @@ enum MessageOutcome: Equatable {
         save()
     }
 
+    func toggleCheck(id: String, index: Int) {
+        guard let m = mission(id), let count = m.result?.assumptions.count, (0..<count).contains(index) else { return }
+        update(id) { copy in
+            var set = Set(copy.checked.filter { (0..<count).contains($0) })
+            if set.contains(index) { set.remove(index) } else { set.insert(index) }
+            copy.checked = set.sorted()
+        }
+        save()
+    }
+
     func approve(id: String) { answerOldest(id, allow: true) }
     func deny(id: String) { answerOldest(id, allow: false) }
 

@@ -175,8 +175,8 @@ struct MissionCard: View {
             line("FINISHED", t("dim"))
         } else {
             ViewThatFits(in: .horizontal) {
-                resultRow(t, assumptions: AwayMission.checkLabel(n), arrows: true)
-                resultRow(t, assumptions: AwayMission.checkLabel(n), arrows: false)
+                resultRow(t, assumptions: AwayMission.debriefLabel, arrows: true)
+                resultRow(t, assumptions: AwayMission.debriefLabel, arrows: false)
                 resultRow(t, assumptions: "\(n)", arrows: false)
             }
         }

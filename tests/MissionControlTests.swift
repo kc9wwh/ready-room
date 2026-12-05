@@ -27,6 +27,7 @@ let missionControlTests: [(String, () throws -> Void)] = [
     ("testBriefingLines", testBriefingLines),
     ("testHeader", testHeader),
     ("testShutdownDeniesAndCancels", testShutdownDeniesAndCancels),
+    ("testToggleCheckSaves", testToggleCheckSaves),
 ]
 
 /// Records each run and holds it open until the test finishes or fails it.
@@ -497,5 +498,17 @@ func testShutdownDeniesAndCancels() {
         rig.settle()
         // Still live in the file, so the next launch shows it interrupted and it can resume.
         check(rig.store.load().missions.first?.status.isLive == true, "saved \(String(describing: rig.store.load().missions.first?.status))")
+    }
+}
+
+func testToggleCheckSaves() {
+    onMain {
+        let rig = MissionRig(preload: MissionFile(nextNumber: 2, missions: [sampleMission("M1", .done)]))
+        rig.control.toggleCheck(id: "M1", index: 0)
+        check(rig.mission("M1")?.checked == [0] && rig.store.load().missions.first?.checked == [0], "ticked and saved")
+        rig.control.toggleCheck(id: "M1", index: 5)  // sampleMission has one assumption
+        check(rig.mission("M1")?.checked == [0], "out of range ignored")
+        rig.control.toggleCheck(id: "M1", index: 0)
+        check(rig.mission("M1")?.checked == [], "unticked")
     }
 }
