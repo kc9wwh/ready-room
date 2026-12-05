@@ -4,10 +4,10 @@ let commsSupportTests: [(String, () throws -> Void)] = [
     ("testDaxConfigDefaults", testDaxConfigDefaults),
     ("testDaxConfigParses", testDaxConfigParses),
     ("testMissionDefaults", testMissionDefaults),
-    ("testMissionAllowReadsGitHubWithGh", testMissionAllowReadsGitHubWithGh),
+    ("testAllowReadsGitHubWithGh", testAllowReadsGitHubWithGh),
     ("testMissionKeysParse", testMissionKeysParse),
     ("testMissionTimeoutCap", testMissionTimeoutCap),
-    ("testMissionAllowFindsGongScript", testMissionAllowFindsGongScript),
+    ("testAllowFindsGongScript", testAllowFindsGongScript),
     ("testWAVRoundTrip", testWAVRoundTrip),
     ("testWAVDecodesMLXAudioReply", testWAVDecodesMLXAudioReply),
     ("testTranscriptionRequest", testTranscriptionRequest),
@@ -15,6 +15,10 @@ let commsSupportTests: [(String, () throws -> Void)] = [
     ("testClaudeArguments", testClaudeArguments),
     ("testArgumentsWithMissions", testArgumentsWithMissions),
     ("testArgumentsWithoutMissions", testArgumentsWithoutMissions),
+    ("testDaxTurnsReadFreely", testDaxTurnsReadFreely),
+    ("testAllowReadsGoogle", testAllowReadsGoogle),
+    ("testAllowHasNoWrites", testAllowHasNoWrites),
+    ("testRunnerPassesAllowToDax", testRunnerPassesAllowToDax),
     ("testClaudePathOrder", testClaudePathOrder),
 ]
 
@@ -37,14 +41,14 @@ func testDaxConfigDefaults() {
 func testMissionDefaults() {
     let d = DaxConfig(json: [:], home: home)
     check(d.missionModel == "sonnet" && d.missionTimeoutMinutes == 30, "mission model \(d.missionModel), timeout \(d.missionTimeoutMinutes)")
-    check(d.missionAllow == DaxConfig.defaultMissionAllow && !d.missionAllow.isEmpty, "allow \(d.missionAllow)")
-    check(d.missionAllow.contains("mcp__ready-room-mission__issue_link") && d.missionAllow.contains("Skill"), "issue_link and Skill allowed")
-    check(!d.missionAllow.contains { $0.contains("python3 -c") }, "python3 -c allowed")
+    check(d.allow == DaxConfig.defaultAllow && !d.allow.isEmpty, "allow \(d.allow)")
+    check(d.allow.contains("mcp__ready-room-mission__issue_link") && d.allow.contains("Skill"), "issue_link and Skill allowed")
+    check(!d.allow.contains { $0.contains("python3 -c") }, "python3 -c allowed")
 }
 
 /// A live mission reached for `gh issue list` rather than the GitHub MCP tools; that read shouldn't wait on a card.
-func testMissionAllowReadsGitHubWithGh() {
-    let allow = DaxConfig.defaultMissionAllow
+func testAllowReadsGitHubWithGh() {
+    let allow = DaxConfig.defaultAllow
     for rule in ["Bash(gh issue list:*)", "Bash(gh issue view:*)", "Bash(gh search issues:*)", "Bash(gh label list:*)"] {
         check(allow.contains(rule), "missing \(rule)")
     }
@@ -54,25 +58,25 @@ func testMissionAllowReadsGitHubWithGh() {
 }
 
 func testMissionKeysParse() {
-    let d = DaxConfig(json: ["missionModel": "opus", "missionTimeoutMinutes": 2, "missionAllow": ["X"]], home: home)
-    check(d.missionModel == "opus" && d.missionTimeoutMinutes == 5 && d.missionAllow == ["X"],
-          "parsed \(d.missionModel) \(d.missionTimeoutMinutes) \(d.missionAllow)")
+    let d = DaxConfig(json: ["missionModel": "opus", "missionTimeoutMinutes": 2, "allow": ["X"]], home: home)
+    check(d.missionModel == "opus" && d.missionTimeoutMinutes == 5 && d.allow == ["X"],
+          "parsed \(d.missionModel) \(d.missionTimeoutMinutes) \(d.allow)")
 }
 
 func testMissionTimeoutCap() {
     check(DaxConfig(json: ["missionTimeoutMinutes": 999], home: home).missionTimeoutMinutes == 240, "cap")
 }
 
-func testMissionAllowFindsGongScript() throws {
+func testAllowFindsGongScript() throws {
     let temp = FileManager.default.temporaryDirectory.appendingPathComponent("gong-home-\(UUID().uuidString)")
     let scripts = temp.appendingPathComponent(".claude/skills/synced/abc/gong-snippet/scripts")
     try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
     let script = scripts.appendingPathComponent("gong_link.py").path
     try Data("print()".utf8).write(to: URL(fileURLWithPath: script))
     let d = DaxConfig(json: [:], home: temp)
-    check(d.missionAllow == DaxConfig.defaultMissionAllow + ["Bash(python3 \(script):*)", "Bash(python \(script):*)"],
-          "allow \(d.missionAllow.suffix(2))")
-    check(DaxConfig(json: ["missionAllow": ["X"]], home: temp).missionAllow == ["X"], "configured list replaced")
+    check(d.allow == DaxConfig.defaultAllow + ["Bash(python3 \(script):*)", "Bash(python \(script):*)"],
+          "allow \(d.allow.suffix(2))")
+    check(DaxConfig(json: ["allow": ["X"]], home: temp).allow == ["X"], "configured list replaced")
 }
 
 func testDaxConfigParses() {
@@ -185,6 +189,69 @@ func testArgumentsWithoutMissions() {
     let today = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                  "--permission-prompt-tool", "stdio", "--append-system-prompt", "Speak briefly."]
     check(ClaudeRunner.arguments(resume: nil, spokenStyle: "Speak briefly.", missions: nil) == today, "changed without missions")
+}
+
+/// Her own turns get the same read-only list as her missions, so a Gong or Gmail read doesn't wait for APPROVE.
+func testDaxTurnsReadFreely() {
+    let reads = ["mcp__claude_ai_Gong__get_transcript", "mcp__claude_ai_Gmail__list_drafts"]
+    let args = ClaudeRunner.arguments(resume: nil, spokenStyle: "Speak briefly.", missions: "/t/d.json", allow: reads)
+    check(Array(args.drop { $0 != "--allowedTools" }.prefix(2)) == ["--allowedTools", (ClaudeRunner.missionTools + reads).joined(separator: ",")],
+          "allowed: \(args)")
+    let alone = ClaudeRunner.arguments(resume: nil, spokenStyle: "Speak briefly.", missions: nil, allow: reads)
+    check(Array(alone.drop { $0 != "--allowedTools" }.prefix(2)) == ["--allowedTools", reads.joined(separator: ",")]
+          && !alone.contains("--mcp-config"), "without missions: \(alone)")
+}
+
+/// Mail, calendar and Drive reads were missing, so Dax's Gmail drafts check waited on APPROVE.
+func testAllowReadsGoogle() {
+    let tools = ["Gmail__search_threads", "Gmail__get_thread", "Gmail__get_message", "Gmail__list_drafts", "Gmail__get_draft",
+                 "Google_Calendar__list_events", "Google_Calendar__get_event", "Google_Drive__search_files",
+                 "Google_Drive__read_file_content", "Google_Docs__read_doc", "Google_Sheets__get_values",
+                 "Google_Slides__read_presentation"]
+    for tool in tools {
+        check(DaxConfig.defaultAllow.contains("mcp__claude_ai_\(tool)"), "missing \(tool)")
+    }
+}
+
+/// Nothing on the list sends, changes or deletes anything.
+func testAllowHasNoWrites() {
+    let writes = ["send", "create", "update", "delete", "trash", "untrash", "forward", "reply", "share", "label", "unlabel",
+                  "respond", "mark", "unmark", "apply", "append", "batch", "copy", "insert", "schedule", "save", "merge", "upload",
+                  "run_live", "prepare_live", "request_access", "add", "remove", "set", "link", "publish", "snooze", "submit",
+                  "redact", "download", "dispatch_task"]
+    let tools = DaxConfig.defaultAllow.filter { $0.hasPrefix("mcp__") }.map { $0.components(separatedBy: "__").last ?? "" }
+    let bad = tools.filter { t in t != "issue_link" && writes.contains { t.hasPrefix($0) } }
+    check(bad.isEmpty, "writes allowed: \(bad)")
+}
+
+func testRunnerPassesAllowToDax() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rr-dax-allow-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let log = dir.appendingPathComponent("args").path
+    let script = dir.appendingPathComponent("claude")
+    try """
+        #!/bin/bash
+        printf '%s\\n' "$@" > "\(log)"
+        read -r said
+        echo '{"type":"system","subtype":"init","session_id":"s-dax"}'
+        echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_ms":5,"result":"ok","session_id":"s-dax","permission_denials":[]}'
+
+        """.write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    onMain {
+        var cfg = DaxConfig(json: ["allow": ["mcp__claude_ai_Gmail__list_drafts"]], home: dir)
+        cfg.claudePath = script.path
+        cfg.workdir = dir.path
+        let runner = ClaudeRunner(config: cfg)
+        let done = Box(false)
+        Task { @MainActor in
+            _ = try? await runner.send("hi", resume: nil, permissions: { _ in }, progress: { _ in })
+            done.value = true
+        }
+        check(spin(8) { done.value }, "turn didn't finish")
+        let args = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").components(separatedBy: "\n")
+        check(Array(args.drop { $0 != "--allowedTools" }.prefix(2)) == ["--allowedTools", "mcp__claude_ai_Gmail__list_drafts"], "args \(args)")
+    }
 }
 
 func testClaudePathOrder() {

@@ -135,7 +135,7 @@ Josh's call: missions read freely and ask before changing anything.
 - **Reads are approved up front.** Ready Room passes missions an allowlist through `--allowedTools`:
   - the read-only connector tools these missions use: Gong transcripts and search, GitHub issue and label reads, Slack reads and search, Salesforce and Pylon reads, Fleet reads, MacWhisper
   - the scripts Josh's skills run, like `gong-snippet`'s `scripts/gong_link.py` and the `python3 -c` that `feature-request` uses to build its create-issue link
-  - The list lives in config as `dax.missionAllow`, with a default the builder compiles from what `feature-request`, `bug-report`, `gong-snippet` and a research mission actually call. Josh can edit it.
+  - The list lives in config as `dax.allow` (first named `missionAllow`; Dax's own turns use it too since Josh's first voice test), with a default the builder compiles from what `feature-request`, `bug-report`, `gong-snippet` and a research mission actually call. Josh can edit it.
 - **Writes in its own folder are approved by Ready Room.** The permission prompt reaches Ready Room over stdio, and Ready Room answers yes itself when every path the tool touches resolves inside the mission's folder (symlinks resolved, no `..` escapes). This is a path check, not a guess from tool names.
 - **Everything else goes to the card:**
   - writes outside the folder

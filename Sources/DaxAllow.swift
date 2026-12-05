@@ -1,13 +1,13 @@
 import Foundation
 
 extension DaxConfig {
-    /// The read-only tools Josh's missions use: Gong transcripts and search, GitHub issue and label reads (MCP and
-    /// gh), Slack reads and search, Salesforce, Pylon and Fleet reads, MacWhisper, skills, and the mission's
-    /// issue_link tool.
+    /// The read-only tools Dax and her missions use without asking: Gong transcripts and search, GitHub issue and
+    /// label reads (MCP and gh), Slack reads and search, Gmail, Calendar, Drive, Docs, Sheets and Slides reads,
+    /// Salesforce, Pylon and Fleet reads, MacWhisper, skills, and a mission's issue_link tool.
     /// Nothing that sends, creates, updates, schedules or deletes. Names as Claude Code listed them on 2026-12-05,
     /// in a `claude -p` init event (claude.ai connectors) and in Dax's folder (github, fleet, mac-whisper). Built-in
     /// reads (Read, read-only Bash, WebFetch, WebSearch) are already allowed by Dax's settings.
-    static let defaultMissionAllow: [String] = [
+    static let defaultAllow: [String] = [
         "Skill",
         "mcp__ready-room-mission__issue_link",
         "mcp__claude_ai_Gong__get_transcript",
@@ -39,6 +39,28 @@ extension DaxConfig {
         "mcp__claude_ai_Slack__slack_search_public",
         "mcp__claude_ai_Slack__slack_search_public_and_private",
         "mcp__claude_ai_Slack__slack_search_users",
+        "mcp__claude_ai_Gmail__search_threads",
+        "mcp__claude_ai_Gmail__get_thread",
+        "mcp__claude_ai_Gmail__get_message",
+        "mcp__claude_ai_Gmail__list_drafts",
+        "mcp__claude_ai_Gmail__get_draft",
+        "mcp__claude_ai_Gmail__list_labels",
+        "mcp__claude_ai_Google_Calendar__list_calendars",
+        "mcp__claude_ai_Google_Calendar__list_events",
+        "mcp__claude_ai_Google_Calendar__get_event",
+        "mcp__claude_ai_Google_Calendar__search_events",
+        "mcp__claude_ai_Google_Calendar__suggest_time",
+        "mcp__claude_ai_Google_Drive__search_files",
+        "mcp__claude_ai_Google_Drive__list_recent_files",
+        "mcp__claude_ai_Google_Drive__read_file_content",
+        "mcp__claude_ai_Google_Drive__get_file_metadata",
+        "mcp__claude_ai_Google_Drive__list_shared_drives",
+        "mcp__claude_ai_Google_Drive__get_shared_drive_metadata",
+        "mcp__claude_ai_Google_Docs__read_doc",
+        "mcp__claude_ai_Google_Sheets__get_spreadsheet",
+        "mcp__claude_ai_Google_Sheets__get_values",
+        "mcp__claude_ai_Google_Slides__read_presentation",
+        "mcp__claude_ai_Google_Slides__read_slide_page",
         "mcp__claude_ai_Salesforce__describe",
         "mcp__claude_ai_Salesforce__discover",
         "mcp__claude_ai_Salesforce__dispatch_readonly",

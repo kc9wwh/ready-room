@@ -77,7 +77,7 @@ final class MissionRunner: MissionAgent {
         }
         guard !Task.isCancelled else { throw ClaudeRunError.cancelled }
         let args = MissionArguments.make(resume: resume, model: cfg.missionModel, rules: MissionRules.text(folder: folder),
-                                         allow: cfg.missionAllow, mcpConfig: mcp)
+                                         allow: cfg.allow, mcpConfig: mcp)
         let run = ClaudeProcess(executable: path, arguments: args, workdir: cfg.workdir, prompt: prompt,
                                 timeout: cfg.missionTimeoutMinutes * 60,
                                 permissions: { event in DispatchQueue.main.async { MainActor.assumeIsolated { permissions(event) } } },

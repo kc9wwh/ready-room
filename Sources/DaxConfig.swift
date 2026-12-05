@@ -54,13 +54,13 @@ struct DaxConfig: Equatable {
     var missionModel = "sonnet"
     /// How long a mission's run may take before it's stopped. 5 to 240.
     var missionTimeoutMinutes: Double = 30
-    /// What a mission may use without a question on its card: `--allowedTools` rules.
-    var missionAllow: [String] = DaxConfig.defaultMissionAllow
+    /// What Dax and her missions may use without asking: `--allowedTools` rules, added to Dax's own settings.
+    var allow: [String] = DaxConfig.defaultAllow
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         workdir = Self.expand("~/repos/dax", home: home)
         voice = Self.expand("~/.voicemode/voices/dax", home: home)
-        missionAllow = Self.defaultMissionAllow + Self.gongScriptRules(home: home)
+        allow = Self.defaultAllow + Self.gongScriptRules(home: home)
     }
 
     init(json d: [String: Any], home: URL = FileManager.default.homeDirectoryForCurrentUser) {
@@ -89,7 +89,7 @@ struct DaxConfig: Equatable {
         preload = (d["preload"] as? Bool) ?? preload
         if let m = str(d["missionModel"])?.trimmingCharacters(in: .whitespaces), !m.isEmpty { missionModel = m }
         missionTimeoutMinutes = max(5, min(240, num(d["missionTimeoutMinutes"]) ?? missionTimeoutMinutes))
-        if let a = d["missionAllow"] as? [Any] { missionAllow = a.compactMap { str($0) }.filter { !$0.isEmpty } }
+        if let a = d["allow"] as? [Any] { allow = a.compactMap { str($0) }.filter { !$0.isEmpty } }
     }
 
     /// `~` and `~/…` become absolute, and a trailing slash goes.

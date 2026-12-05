@@ -125,7 +125,7 @@ The first time, macOS asks whether Ready Room may use the microphone. To change 
 | `preload` | `true` | Load the speech models in mlx-audio at launch, after wake and when it comes back. |
 | `missionModel` | `"sonnet"` | The model away missions run on. |
 | `missionTimeoutMinutes` | `30` | How long one mission run gets before it's stopped, from 5 to 240. |
-| `missionAllow` | read-only tools | The tools missions use without asking: reads and searches in Gong, GitHub, Slack, Salesforce, Pylon, Fleet and MacWhisper, skills, and the gong-snippet skill's link script if it's installed. A list here replaces all of it. |
+| `allow` | read-only tools | The tools Dax and her missions use without asking, added to Dax's own settings: reads and searches in Gong, GitHub, Slack, Gmail, Calendar, Drive, Docs, Sheets, Slides, Salesforce, Pylon, Fleet and MacWhisper, skills, and the gong-snippet skill's link script if it's installed. A list here replaces all of it. |
 
 ### Away missions
 
@@ -133,7 +133,7 @@ Anything that would take Dax more than about a minute, like a feature request or
 
 - A card has three rows: a chip with where it stands (**QUEUED**, **ACT**, **WAIT**, **DONE**, **FAULT**, **ENDED** or **INT**), its title and how long it's been going; a line on what it's for; and what it's doing now, or once it's done, its links. A web link opens in your browser and a file shows in Finder. **N ASSUMPTIONS** lists the calls it made on its own; click it to see them on the card.
 - Up to five run at once. The rest wait for a free bay (**QUEUED**).
-- Missions don't stop to ask you questions. They read with the tools in `dax.missionAllow`, and write in their own folder, `<workdir>/missions/<date>-<title>`, without asking. Anything else, like writing outside that folder, posting or sending, waits on its card for **APPROVE** or **DENY**. They never use VoiceMode.
+- Missions don't stop to ask you questions. They read with the tools in `dax.allow`, and write in their own folder, `<workdir>/missions/<date>-<title>`, without asking. Anything else, like writing outside that folder, posting or sending, waits on its card for **APPROVE** or **DENY**. They never use VoiceMode.
 - A mission doesn't file issues. It builds a pre-filled GitHub create-issue link for you to review and submit yourself, and saves a body too long for a link in its folder as `issue-body-<title>.md`.
 - A chip blinks while its card waits for you, or once it has finished or failed until you click the card. While the side panel is away, or Dax is in the flyout, an amber light blinks on the COMMS row too; click it to bring out the side panel.
 - **×** closes a finished card; its folder stays. **RESUME** runs a failed, cancelled or interrupted one again, carrying on where it was. Cards are kept in `~/.config/ready-room/missions.json`, so they survive a restart, and one that was running then shows **INT**.
