@@ -12,6 +12,7 @@ let vizSignalTests: [(String, () throws -> Void)] = [
     ("testListeningShapeIsFlatter", testListeningShapeIsFlatter),
     ("testEngineKeeps28BandsForAnyInput", testEngineKeeps28BandsForAnyInput),
     ("testWorkingPulseGoesIntoHistoryOnly", testWorkingPulseGoesIntoHistoryOnly),
+    ("testWorkingPulseStillRipplesTheMesh", testWorkingPulseStillRipplesTheMesh),
 ]
 
 func testMirroredBands() {
@@ -89,4 +90,18 @@ func testWorkingPulseGoesIntoHistoryOnly() {
     for _ in 0..<9 { later = engine.step(VizInput(mode: .working, bands: [], level: 0)) }
     check(later.loudness == 0 && later.history[0] == 0, "between pulses: \(later.loudness) \(later.history[0])")
     check(abs(later.history[9] - 0.55) < 1e-6, "the pulse didn't travel back through the history")
+}
+
+func testWorkingPulseStillRipplesTheMesh() {
+    // Ten working steps in, the first pulse (steps 1-3) sits at history 7-9, so it has travelled out to d = 1.4-2.0.
+    let engine = VizEngine()
+    var f = VizFrame.still(.working)
+    for _ in 0..<10 { f = engine.step(VizInput(mode: .working, bands: [], level: 0)) }
+    var calm = f
+    calm.history = [Float](repeating: 0, count: VizSignal.historyLength)
+    let ones = [Double](repeating: 1, count: 41 * 24)
+    let h = VizSignal.meshHeights(f, noise: ones), flat = VizSignal.meshHeights(calm, noise: ones)
+    let ring = 14 * 41 + 20, centre = 10 * 41 + 20   // z row 14 = 6.78 (d = 1.58), z row 10 = 5.3 (d = 0.1); x = 0
+    check(h[ring] - flat[ring] > 0.05, "no pulse ring at d = 1.58: \(h[ring]) vs \(flat[ring])")
+    check(abs(h[centre] - flat[centre]) < 1e-9, "the centre moved between pulses: \(h[centre]) vs \(flat[centre])")
 }
