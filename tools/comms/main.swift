@@ -113,6 +113,9 @@ struct CommsScene: View {
     let flyout: CommsFlyoutState
     let spectrum: SpectrumMonitor
     var light = false
+    /// The flyout's strip meters, and its DOCK ▸ cap when set (the app always shows it).
+    var meters: StripMeters = .bars
+    var dock: (() -> Void)? = nil
 
     static let panelWidth: CGFloat = 360
     static let height: CGFloat = 900
@@ -152,7 +155,7 @@ struct CommsScene: View {
         let r = TodoGeometry.detailRect(anchorY: slot.midY, x: slot.maxX + FlyoutWindow.connector, size: size,
                                         bounds: CGRect(x: 0, y: 0, width: Self.width, height: Self.height))
         return CommsPanel(model: model, comms: comms, spectrum: spectrum,
-                          arm: TodoArm(y: slot.midY - r.minY, length: r.minX - slot.maxX))
+                          arm: TodoArm(y: slot.midY - r.minY, length: r.minX - slot.maxX), meters: meters, dock: dock)
             .frame(width: r.width, height: r.height)
             .offset(x: r.minX, y: r.minY)
             .environment(\.colorScheme, .dark)
@@ -346,6 +349,20 @@ MainActor.assumeIsolated {
         flyout.phase = open ? .open : .closed
         render(CommsScene(model: model, comms: comms, flyout: flyout, spectrum: spectrum, light: light),
                width: CommsScene.width, height: CommsScene.height, crop: 400, scale: 2, to: "\(out)/comms-\(name).png")
+    }
+    // The flyout as the app draws it: DOCK ▸ before PIN, and the chosen visualizer at 58 pt while she speaks.
+    let docked = demoComms(), ringing = demoComms()
+    docked.stage(.standby, exchanges: earlier)
+    ringing.stage(.speaking, exchanges: answered)
+    let stripViz = VizDriver(comms: ringing, spectrum: spectrum)
+    // The driver posts its first still on the next turn of the run loop; let it land before replacing it.
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    stripViz.showStill(panelFrame(.speaking))
+    for (name, comms, meters) in [("dock", docked, StripMeters.bars), ("mini-ring", ringing, .visualizer(.ring, stripViz))] {
+        let flyout = CommsFlyoutState()
+        flyout.phase = .open
+        render(CommsScene(model: model, comms: comms, flyout: flyout, spectrum: spectrum, meters: meters, dock: {}),
+               width: CommsScene.width, height: CommsScene.height, crop: 400, scale: 2, to: "\(out)/comms-flyout-\(name).png")
     }
     let vizStates = vizFrames()
     for (kind, name) in [(DaxVisualizerKind.ring, "ring"), (.bloom, "bloom"), (.mesh, "mesh"), (.scope, "scope")] {

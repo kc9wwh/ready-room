@@ -148,6 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let hint = comms.hotkeyDisplay { talk.title += "  (hold \(hint))" }
             menu.addItem(talk)
             menu.addItem(action("New Conversation", #selector(newConversation)))
+            addDaxChoices(to: menu)
             menu.addItem(.separator())
         }
 
@@ -219,6 +220,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         m.addItem(.separator())
         m.addItem(action("Show All Calendars", #selector(showAllCalendars)))
         return m
+    }
+
+    /// "Dax Appears In" and "Visualizer", each a submenu with the current choice checked.
+    private func addDaxChoices(to menu: NSMenu) {
+        let dax = model.cfg.dax
+        let displays = [(DaxDisplay.flyout, "Flyout"), (.panel, "Side Panel")].map { display, title in
+            choice(title, #selector(chooseDisplay(_:)), display.rawValue, on: dax.display == display)
+        }
+        menu.addItem(submenu("\(dax.name.capitalized) Appears In", displays))
+        let kinds = DaxVisualizerKind.allCases.map { kind in
+            choice(kind.menuTitle, #selector(chooseVisualizer(_:)), kind.rawValue, on: dax.visualizer == kind)
+        }
+        let inFlyout = action("Show in Flyout Too", #selector(toggleVisualizerInFlyout))
+        inFlyout.state = dax.visualizerInFlyout ? .on : .off
+        menu.addItem(submenu("Visualizer", kinds + [.separator(), inFlyout]))
+    }
+
+    private func choice(_ title: String, _ selector: Selector, _ value: String, on: Bool) -> NSMenuItem {
+        let item = action(title, selector)
+        item.representedObject = value
+        item.state = on ? .on : .off
+        return item
+    }
+
+    private func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        items.forEach(sub.addItem)
+        item.submenu = sub
+        return item
     }
 
     private func addSpotifyItems(to menu: NSMenu) {
@@ -305,6 +336,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func chooseTheme(_ sender: NSMenuItem) {
         guard let name = sender.representedObject as? String else { return }
         AppConfig.setTheme(name)
+        model.tick()
+    }
+
+    @objc private func chooseDisplay(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let display = DaxDisplay(rawValue: raw) else { return }
+        AppConfig.setDax("display", "\"\(display.rawValue)\"")
+        model.tick()
+    }
+
+    @objc private func chooseVisualizer(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let kind = DaxVisualizerKind(rawValue: raw) else { return }
+        AppConfig.setDax("visualizer", "\"\(kind.rawValue)\"")
+        model.tick()
+    }
+
+    @objc private func toggleVisualizerInFlyout() {
+        AppConfig.setDax("visualizerInFlyout", model.cfg.dax.visualizerInFlyout ? "false" : "true")
         model.tick()
     }
 

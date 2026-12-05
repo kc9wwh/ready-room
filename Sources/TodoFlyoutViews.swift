@@ -145,6 +145,8 @@ struct TodoPanelFrame<Content: View>: View {
     var contentShown = true
     /// The rail, elbows and bars in another color than `railCore` (COMMS colors them by state).
     var railOverride: String? = nil
+    /// A DOCK ▸ cap before PIN, when set (COMMS: moves her to the side panel).
+    var dock: (() -> Void)? = nil
     /// A PIN toggle before the close cap, when set (COMMS).
     var pinned: Bool? = nil
     var togglePin: (() -> Void)? = nil
@@ -220,6 +222,15 @@ struct TodoPanelFrame<Content: View>: View {
                 .padding(.leading, 10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .surface(theme, railHex)
+            if let dock {
+                Button(action: dock) {
+                    Text("DOCK ▸").font(lfont(13, 600)).tracking(1).padding(.horizontal, 8)
+                        .frame(maxHeight: .infinity)
+                        .surface(theme, theme.hexValue("pill"))
+                }
+                .buttonStyle(PressDim())
+                .help("Dock: move it to the side panel")
+            }
             if let pinned, let togglePin {
                 Button(action: togglePin) {
                     Text("PIN").font(lfont(13, 600)).tracking(1).padding(.horizontal, 8)

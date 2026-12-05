@@ -53,7 +53,9 @@ struct CommsRow: View {
 
     var body: some View {
         let t = model.theme
-        let barOut = flyout.phase != .closed
+        // In panel mode she's on the right edge: no connector, and the status line always shows.
+        let panelMode = comms.isPanelMode
+        let barOut = !panelMode && flyout.phase != .closed
         HStack(spacing: 8) {
             talkButton(t)
             Button { comms.togglePanel() } label: {
@@ -69,12 +71,15 @@ struct CommsRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressDim())
-            .help(comms.isOpen ? "Hide the conversation" : "Show the conversation")
+            .help(panelMode ? "Show/Hide \(comms.config.name.capitalized)'s panel"
+                            : comms.isOpen ? "Hide the conversation" : "Show the conversation")
         }
         .frame(height: CommsMetrics.height)
         .modifier(Halo())
         // Outside the text shadow, so it's shaded exactly like the flyout's half.
-        .background(alignment: .topLeading) { connector(t, out: barOut) }
+        .background(alignment: .topLeading) {
+            if !panelMode { connector(t, out: barOut) }
+        }
         .background(clickCatcher)
     }
 
@@ -172,7 +177,7 @@ final class CommsSlotWindow {
     private let panel: NSPanel
     private var watch: AnyCancellable?
     weak var host: NSWindow?
-    /// Called after the row moves, so the flyout can follow.
+    /// Called after the row moves, so the flyout and the side panel can follow. CommsController owns it.
     var onMove: (() -> Void)?
 
     init(model: Model, comms: CommsModel, flyout: CommsFlyoutState) {

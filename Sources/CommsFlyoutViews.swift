@@ -9,6 +9,8 @@ struct CommsFlyoutRoot: View {
     @ObservedObject var comms: CommsModel
     @ObservedObject var state: CommsFlyoutState
     let spectrum: SpectrumMonitor
+    /// Not observed here: only the strip's small visualizer redraws as it publishes frames.
+    let viz: VizDriver
 
     var body: some View {
         GeometryReader { _ in
@@ -16,9 +18,12 @@ struct CommsFlyoutRoot: View {
             let r = state.panelRect
             // Reaches back to the flyout window's left edge, which is the COMMS row's right edge.
             let arm = TodoArm(y: (state.anchorY - r.minY) / s, length: r.minX / s)
+            let cfg = comms.config
             ZStack(alignment: .topLeading) {
                 Color.clear
-                CommsPanel(model: model, comms: comms, spectrum: spectrum, arm: arm, contentShown: state.phase == .open)
+                CommsPanel(model: model, comms: comms, spectrum: spectrum, arm: arm, contentShown: state.phase == .open,
+                           meters: cfg.visualizerInFlyout ? .visualizer(cfg.visualizer, viz) : .bars,
+                           dock: { comms.switchDisplay(to: .panel) })
                     .flyoutScaled(size: r.size, scale: s)
                     .modifier(FlyoutGrow(phase: state.phase, rect: r, anchorY: state.anchorY, scale: s))
             }
@@ -34,18 +39,22 @@ struct CommsPanel: View {
     let spectrum: SpectrumMonitor
     var arm: TodoArm? = nil
     var contentShown = true
+    /// What the strip draws while she listens and speaks: bars, or the chosen visualizer at mini size.
+    var meters: StripMeters = .bars
+    /// DOCK ▸ in the title bar, when set: moves her to the side panel.
+    var dock: (() -> Void)? = nil
 
     var body: some View {
         let t = model.theme
         TodoPanelFrame(theme: t, cfg: model.cfg, title: "COMMS · \(comms.config.name)",
                        footer: comms.hotkeyHint.map { "HOLD \($0) TO TALK" } ?? "CLICK TALK TO TALK",
-                       arm: arm, contentShown: contentShown, railOverride: commsHex(comms.state, t),
+                       arm: arm, contentShown: contentShown, railOverride: commsHex(comms.state, t), dock: dock,
                        pinned: comms.pinned, togglePin: { comms.pinned.toggle() }, close: { comms.close() }) {
             VStack(alignment: .leading, spacing: 8) {
                 CommsLog(theme: t, exchanges: comms.exchanges, name: comms.config.name, hint: comms.hotkeyHint)
                     .frame(maxHeight: .infinity)
                 Rectangle().fill(t("lineDim")).frame(height: 2)
-                CommsStrip(theme: t, comms: comms, spectrum: spectrum)
+                CommsStrip(theme: t, comms: comms, spectrum: spectrum, meters: meters)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
