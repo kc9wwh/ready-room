@@ -10,6 +10,7 @@ let vizSignalTests: [(String, () throws -> Void)] = [
     ("testStillModesDontAnimate", testStillModesDontAnimate),
     ("testVisualizerSizes", testVisualizerSizes),
     ("testListeningShapeIsFlatter", testListeningShapeIsFlatter),
+    ("testEngineKeeps28BandsForAnyInput", testEngineKeeps28BandsForAnyInput),
 ]
 
 func testMirroredBands() {
@@ -65,4 +66,13 @@ func testVisualizerSizes() {
 func testListeningShapeIsFlatter() {
     let b = VizSignal.listeningBands(level: 1)
     check(b.count == 28 && b[13] > b[0] && abs(b[0] - 0.4) < 1e-5, "listening shape \(b[0]) \(b[13])")
+}
+
+func testEngineKeeps28BandsForAnyInput() {
+    for count in [0, 5, 40] {
+        let engine = VizEngine()
+        let f = engine.step(VizInput(mode: .speaking, bands: [Float](repeating: 0.5, count: count), level: 0))
+        check(f.bands.count == 28, "\(count) bands in, \(f.bands.count) out")
+        check(f.loudness.isFinite && f.history.allSatisfy { $0.isFinite }, "non-finite loudness for \(count) bands")
+    }
 }

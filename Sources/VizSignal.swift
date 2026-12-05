@@ -190,9 +190,11 @@ final class VizEngine {
         switch input.mode {
         case .speaking: raw = input.bands
         case .listening: raw = VizSignal.listeningBands(level: input.level)
-        default: raw = [Float](repeating: 0, count: VizSignal.bands)
+        default: raw = []
         }
-        bands = VizSignal.smooth(raw, previous: bands, decay: 0.84)
+        // Always exactly 28 entries, whatever the caller handed over: pad with zeros or truncate.
+        let fitted = Array((raw + [Float](repeating: 0, count: VizSignal.bands)).prefix(VizSignal.bands))
+        bands = VizSignal.smooth(fitted, previous: bands, decay: 0.84)
         var loudness = bands.reduce(0, +) / Float(bands.count)
         if input.mode == .working, t.truncatingRemainder(dividingBy: 1.4) < 0.12 { loudness = 0.55 }
         history = Array(([loudness] + history).prefix(VizSignal.historyLength))
