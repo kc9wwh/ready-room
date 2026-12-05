@@ -110,7 +110,8 @@ final class CommsController {
     private func syncSurfaces(open: Bool) {
         guard let sidePanel else { return }
         if open, app.showComms, comms.config.display == .panel, let screen = columnScreen {
-            // Never takes the keyboard, so the hotkey doesn't pull focus from the app you're typing in.
+            // Never takes the keyboard, so the hotkey doesn't pull focus from the app you're typing in. Called on
+            // every move, config change and isOpen publish; a repeat at the same place and scale does nothing.
             sidePanel.show(on: screen, scale: CGFloat(app.cfg.scale))
             sidePanelShown = true
         } else {

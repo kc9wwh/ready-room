@@ -23,3 +23,27 @@ enum CommsSidePanelMetrics {
         return CGRect(x: visible.maxX - inset - w, y: visible.minY + bottom * scale, width: w, height: h)
     }
 }
+
+/// Where the side panel's window was put, and at what scale.
+struct CommsSidePanelPlacement: Equatable {
+    let frame: CGRect
+    let scale: CGFloat
+
+    /// What a show does to the window.
+    enum Step: Equatable {
+        /// Frame it and order it front: it isn't on screen.
+        case orderIn
+        /// Move or resize it where it is, without raising it above other windows.
+        case reframe
+        /// Leave it: it's already there at that size.
+        case keep
+    }
+
+    /// The step for a show at `next`. `visible` is whether the window is ordered in, closing included, and `last` where
+    /// it was last framed. Showing again at the same place never re-raises it, so whichever window was clicked last
+    /// stays on top.
+    static func step(visible: Bool, last: CommsSidePanelPlacement?, next: CommsSidePanelPlacement) -> Step {
+        guard visible else { return .orderIn }
+        return last == next ? .keep : .reframe
+    }
+}

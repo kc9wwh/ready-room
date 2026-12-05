@@ -3,7 +3,23 @@ import CoreGraphics
 let commsSidePanelTests: [(String, () throws -> Void)] = [
     ("testSidePanelFrame", testSidePanelFrame),
     ("testRevealDelays", testRevealDelays),
+    ("testSidePanelShowStep", testSidePanelShowStep),
 ]
+
+func testSidePanelShowStep() {
+    let vis = CGRect(x: 0, y: 80, width: 1728, height: 1000)
+    let here = CommsSidePanelPlacement(frame: CommsSidePanelMetrics.frame(in: vis, scale: 1), scale: 1)
+    let bigger = CommsSidePanelPlacement(frame: CommsSidePanelMetrics.frame(in: vis, scale: 1.25), scale: 1.25)
+    let otherScreen = CommsSidePanelPlacement(frame: CommsSidePanelMetrics.frame(in: vis.offsetBy(dx: 1728, dy: 0), scale: 1), scale: 1)
+    typealias P = CommsSidePanelPlacement
+    check(P.step(visible: false, last: nil, next: here) == .orderIn, "first show orders it in")
+    check(P.step(visible: false, last: here, next: here) == .orderIn, "ordered out since: orders it in again")
+    check(P.step(visible: true, last: here, next: here) == .keep, "same place while out (or closing): nothing to do")
+    check(P.step(visible: true, last: here, next: bigger) == .reframe, "new scale: re-frames")
+    check(P.step(visible: true, last: here, next: otherScreen) == .reframe, "new screen: re-frames")
+    let sameFrameNewScale = CommsSidePanelPlacement(frame: here.frame, scale: 2)
+    check(P.step(visible: true, last: here, next: sameFrameNewScale) == .reframe, "scale alone counts")
+}
 
 func testSidePanelFrame() {
     let vis = CGRect(x: 0, y: 80, width: 1728, height: 1000)

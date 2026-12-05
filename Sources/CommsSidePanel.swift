@@ -20,6 +20,8 @@ final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
     let panel: FlyoutPanel
     private let state: CommsSidePanelState
     private var ordering: DispatchWorkItem?
+    /// Where the window was last framed.
+    private var placed: CommsSidePanelPlacement?
 
     /// Esc while the panel has the keyboard.
     var onCancel: (() -> Void)? {
@@ -49,14 +51,30 @@ final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    /// Places the panel on `screen` and reveals it. Never takes the keyboard: only a click does.
+    /// Places the panel on `screen` and reveals it. Never takes the keyboard: only a click does. Safe to call again
+    /// and again: only a first show orders it front, a new screen or scale re-frames it in place, and the same
+    /// place does nothing, so a repeat never lifts it over a window clicked since.
     func show(on screen: NSScreen, scale: CGFloat) {
+        // Shown again during the close delay: keep the window, and the masks reverse from where they are.
         ordering?.cancel()
         ordering = nil
-        state.scale = scale
-        panel.setFrame(CommsSidePanelMetrics.frame(in: screen.visibleFrame, scale: scale), display: true)
-        panel.orderFrontRegardless()
-        state.revealed = true
+        let next = CommsSidePanelPlacement(frame: CommsSidePanelMetrics.frame(in: screen.visibleFrame, scale: scale), scale: scale)
+        switch CommsSidePanelPlacement.step(visible: panel.isVisible, last: placed, next: next) {
+        case .orderIn:
+            place(next)
+            panel.orderFrontRegardless()
+        case .reframe:
+            place(next)
+        case .keep:
+            break
+        }
+        if !state.revealed { state.revealed = true }
+    }
+
+    private func place(_ placement: CommsSidePanelPlacement) {
+        placed = placement
+        state.scale = placement.scale
+        panel.setFrame(placement.frame, display: true)
     }
 
     /// Clips the sections out, then orders the window out once the last one is gone (unless shown again).
