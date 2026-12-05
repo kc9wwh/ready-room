@@ -79,6 +79,7 @@ enum MissionTools {
     private static func listing(_ m: AwayMission, control: MissionControl, now: Date) -> [String: Any] {
         var out: [String: Any] = ["id": m.id, "title": m.title, "description": m.description, "status": m.status.code,
                                   "minutes": max(0, Int((m.finished ?? now).timeIntervalSince(m.started) / 60))]
+        if let leader = m.leader { out["leader"] = leader.name }
         if let doing = control.activity[m.id] { out["activity"] = doing }
         if let asking = control.questions[m.id]?.first {
             out["waitingOn"] = asking.label

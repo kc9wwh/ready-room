@@ -40,8 +40,10 @@ enum MessageOutcome: Equatable {
     private let agent: MissionAgent
     private let store: MissionStore
     private let root: String
+    private let voices: [LeaderVoice]
     private let now: () -> Date
     private let exists: (String) -> Bool
+    private let random: (Int) -> Int
     private var nextNumber: Int
     /// Missions waiting for room, first in first out, with what each will be told.
     private var queue: [(id: String, prompt: String, resume: String?)] = []
@@ -49,16 +51,26 @@ enum MessageOutcome: Equatable {
     private var runs: [String: UUID] = [:]
     private var shuttingDown = false
 
-    init(agent: MissionAgent, store: MissionStore, root: String,
-         now: @escaping () -> Date = Date.init, exists: @escaping (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) {
+    init(agent: MissionAgent, store: MissionStore, root: String, voices: [LeaderVoice] = [],
+         now: @escaping () -> Date = Date.init, exists: @escaping (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
+         random: @escaping (Int) -> Int = { Int.random(in: 0..<$0) }) {
         self.agent = agent
         self.store = store
         self.root = root
+        self.voices = voices
         self.now = now
         self.exists = exists
-        let file = MissionStore.restarted(store.load())
+        self.random = random
+        var file = MissionStore.restarted(store.load())
+        var assigned = false
+        for i in file.missions.indices where file.missions[i].leader == nil {
+            let inUse = file.missions.compactMap(\.leader)
+            file.missions[i].leader = LeaderPicker.pick(voices: voices, inUse: inUse, random: random)
+            assigned = true
+        }
         missions = file.missions
         nextNumber = file.nextNumber
+        if assigned { save() }
     }
 
     // MARK: Reading
@@ -89,7 +101,8 @@ enum MessageOutcome: Equatable {
             case .ended: state = "cancelled"
             case .interrupted: state = "interrupted by a restart"
             }
-            return "\(m.id) \(m.title): \(state)"
+            let team = m.leader.map { " (\($0.name)'s team)" } ?? ""
+            return "\(m.id) \(m.title)\(team): \(state)"
         }
     }
 
@@ -99,9 +112,10 @@ enum MessageOutcome: Equatable {
         let id = "M\(nextNumber)"
         nextNumber += 1
         let folder = MissionFolder.path(root: root, title: title, on: now(), exists: exists)
+        let leader = LeaderPicker.pick(voices: voices, inUse: missions.compactMap(\.leader), random: random)
         missions.append(AwayMission(id: id, title: title, description: description, brief: brief, folder: folder,
                                     sessionID: nil, status: .queued, started: now(), finished: nil, result: nil,
-                                    error: nil, seen: false, reported: false, held: []))
+                                    error: nil, seen: false, reported: false, held: [], leader: leader))
         do {
             try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         } catch {

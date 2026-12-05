@@ -17,7 +17,7 @@ func run(_ name: String, _ body: () throws -> Void) {
 let allTests: [(String, () throws -> Void)] = modelTests + geometryTests + fileTests + editorTests + commsSidePanelTests
     + claudeStreamTests + claudeControlTests + claudeProcessTests + audioResampleTests + outputLatencyTests + voiceProfileTests + holdToTalkTests + daxSessionTests + daxBriefingTests + speechTextTests + commsSupportTests
     + commsModelTests + daxDisplayTests + vizSignalTests + overlayLevelTests
-    + awayMissionTests + missionRunTests + missionPathsTests + missionControlTests + mcpHTTPTests + missionToolsTests
+    + awayMissionTests + leaderVoicesTests + missionRunTests + missionPathsTests + missionControlTests + mcpHTTPTests + missionToolsTests
     + speechWarmupTests + sentenceStreamTests + toolStatusTests + commsVoiceTests + commsStreamingTests + glassStyleTests + logTextTests + denyRulesTests
 for (name, body) in allTests { run(name, body) }
 
