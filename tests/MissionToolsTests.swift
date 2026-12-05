@@ -2,6 +2,7 @@ import Foundation
 
 let missionToolsTests: [(String, () throws -> Void)] = [
     ("testStartMissionTool", testStartMissionTool),
+    ("testStartMissionToolFolderFailure", testStartMissionToolFolderFailure),
     ("testListMissionsTool", testListMissionsTool),
     ("testUnknownIdTool", testUnknownIdTool),
     ("testMissingArgTool", testMissingArgTool),
@@ -34,6 +35,16 @@ func testStartMissionTool() {
         let r = MissionTools.callDax("start_mission", ["title": "Acme FR", "description": "From the call", "brief": "Draft it"], control: rig.control)
         check(!r.isError && (object(r.text) as? NSDictionary) == ["id": "M1", "status": "running"], "start \(r)")
         check(rig.mission("M1")?.brief == "Draft it", "brief not passed")
+    }
+}
+
+func testStartMissionToolFolderFailure() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("mission-root-file-\(UUID().uuidString)")
+    try Data("x".utf8).write(to: file)
+    onMain {
+        let rig = MissionRig(root: file.path)
+        let r = MissionTools.callDax("start_mission", ["title": "Acme FR", "description": "d", "brief": "b"], control: rig.control)
+        check(r.isError && r.text.hasPrefix("M1 couldn't start. Couldn't make its folder"), "start \(r)")
     }
 }
 

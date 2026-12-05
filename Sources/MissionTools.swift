@@ -47,6 +47,7 @@ enum MissionTools {
             switch control.start(title: title, description: fields.values["description"]!, brief: fields.values["brief"]!) {
             case .running(let id): return (json(["id": id, "status": "running"]), false)
             case .queued(let id, let ahead): return (json(["id": id, "status": "queued", "ahead": ahead]), false)
+            case .failed(let id, let reason): return ("\(id) couldn't start. \(reason)", true)
             }
         case "list_missions":
             return (json(control.missions.map { listing($0, control: control, now: now) }), false)

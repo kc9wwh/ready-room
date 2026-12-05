@@ -15,6 +15,8 @@ enum StartOutcome: Equatable {
     case running(String)
     /// `ahead` is how many queued missions start before it.
     case queued(String, ahead: Int)
+    /// Its card is FAULT already; `reason` is the card's error.
+    case failed(String, reason: String)
 }
 
 enum MessageOutcome: Equatable {
@@ -103,9 +105,12 @@ enum MessageOutcome: Equatable {
         do {
             try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         } catch {
-            finish(id, fault: "Couldn't make its folder: \(error.localizedDescription)")
+            let reason = "Couldn't make its folder: \(error.localizedDescription)"
+            finish(id, fault: reason)
+            // start_mission's answer tells Dax, so the briefing doesn't announce it again.
+            update(id) { $0.reported = true }
             save()
-            return .running(id)
+            return .failed(id, reason: reason)
         }
         let outcome = schedule(id, prompt: MissionPrompt.first(brief: brief, folder: folder), resume: nil)
         save()

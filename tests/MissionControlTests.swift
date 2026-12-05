@@ -11,6 +11,7 @@ let missionControlTests: [(String, () throws -> Void)] = [
     ("testErrorResultIsFault", testErrorResultIsFault),
     ("testTimeoutIsFault", testTimeoutIsFault),
     ("testFolderFailureFaults", testFolderFailureFaults),
+    ("testFolderFailureAnswersFailed", testFolderFailureAnswersFailed),
     ("testCancelEnds", testCancelEnds),
     ("testActivityFromTools", testActivityFromTools),
     ("testWriteInFolderAutoApproved", testWriteInFolderAutoApproved),
@@ -223,6 +224,19 @@ func testFolderFailureFaults() throws {
         rig.settle()
         check(rig.status("M1") == .fault && rig.agent.calls.isEmpty, "status \(String(describing: rig.status("M1"))), calls \(rig.agent.calls.count)")
         check(rig.mission("M1")?.error?.hasPrefix("Couldn't make its folder") == true, "error \(String(describing: rig.mission("M1")?.error))")
+    }
+}
+
+/// Dax hears about a folder failure in start_mission's own answer, so the briefing doesn't announce it again.
+func testFolderFailureAnswersFailed() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("mission-root-file-\(UUID().uuidString)")
+    try Data("x".utf8).write(to: file)
+    onMain {
+        let rig = MissionRig(root: file.path)
+        let outcome = rig.control.start(title: "Acme FR", description: "d", brief: "b")
+        guard case .failed(let id, let reason) = outcome else { return check(false, "outcome \(outcome)") }
+        check(id == "M1" && reason == rig.mission("M1")?.error, "failed \(id) \(reason)")
+        check(rig.control.briefingLines() == ["M1 Acme FR: failed: \(reason)"], "lines \(rig.control.briefingLines())")
     }
 }
 
