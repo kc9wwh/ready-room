@@ -5,7 +5,7 @@ import SwiftUI
 // whatever content it's given. The sections inside clip in and out with masks driven by `state.revealed`; the
 // window frame never animates. It's separate from FlyoutWindow and never joins `FlyoutWindow.current`, but shares
 // its panel setup (`makeFlyoutPanel`) and level rule (`OverlayLevel`). It never takes the keyboard when it shows,
-// so its owner sets `floatsUnfocused` to float it over the app in front.
+// so its owner sets `floatsUnfocused` to float it over the app in front (`CommsSidePanelFloat` says when).
 // See .claude/skills/lcars-overlay-windows/SKILL.md.
 
 /// What the panel's SwiftUI content reads: whether the sections are revealed, whether it has the keyboard, scale.

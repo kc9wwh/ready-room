@@ -25,7 +25,13 @@ final class CommsController {
     private var sidePanelShown = false
     private var watch: AnyCancellable?
     private var openWatch: AnyCancellable?
-    private var floatWatch: AnyCancellable?
+    private var stateWatch: AnyCancellable?
+    /// What the side panel's float rule last saw: shown or not, and her state (as handed over by its publish).
+    private var floatOpen = false
+    private var floatState = CommsState.standby
+    /// The side panel floats until this, after her turn ends or it opens while she's idle; one item re-checks then.
+    private var lingerUntil: Date?
+    private var lingerWork: DispatchWorkItem?
     private var applied: DaxConfig?
     /// Spotify was playing when you started talking, so it plays again after.
     private var resumeSpotify = false
@@ -66,6 +72,7 @@ final class CommsController {
             self.flyoutWindow?.relayout()
             self.syncSurfaces(open: self.comms.isOpen)
         }
+        floatState = comms.state
         apply(app.cfg.dax)
         // @Published fires before the value is stored: use the value handed over.
         watch = app.$cfg.map(\.dax).removeDuplicates().sink { [weak self] dax in
@@ -74,14 +81,10 @@ final class CommsController {
         openWatch = comms.$isOpen.removeDuplicates().sink { [weak self] open in
             DispatchQueue.main.async { self?.syncSurfaces(open: open) }
         }
-        // The side panel floats over the app you're in while she's live, without taking its keyboard. Panel mode
-        // stays out until hidden, like a pinned flyout, so idle it sits on the desktop.
-        floatWatch = Publishers.CombineLatest(comms.$isOpen, comms.$state)
-            .map { CommsModel.floatsAboveApps(isOpen: $0, state: $1, pinned: true) }
-            .removeDuplicates()
-            .sink { [weak self] floats in
-                DispatchQueue.main.async { self?.sidePanel?.floatsUnfocused = floats }
-            }
+        // The side panel's float rule follows her state as well as whether it's shown.
+        stateWatch = comms.$state.removeDuplicates().sink { [weak self] state in
+            DispatchQueue.main.async { self?.refloat(state: state) }
+        }
     }
 
     func place() { slot.place() }
@@ -127,7 +130,54 @@ final class CommsController {
             sidePanel.hide()
             sidePanelShown = false
         }
+        refloat(state: floatState)
         updateViz()
+    }
+
+    // MARK: Side panel float
+
+    /// Re-applies the side panel's float rule (CommsSidePanelFloat) after it shows or hides, or her state changes.
+    /// It floats over the app you're in, without taking its keyboard, while she's live and for the linger after.
+    /// `state` is the value her state's publish handed over, or the last one seen.
+    private func refloat(state: CommsState) {
+        let open = sidePanelShown
+        if !open || state.isLive {
+            cancelLinger()
+        } else if CommsSidePanelFloat.startsLinger(wasOpen: floatOpen, isOpen: open, previous: floatState, state: state) {
+            startLinger()
+        }
+        floatOpen = open
+        floatState = state
+        applyFloat()
+    }
+
+    private func applyFloat() {
+        sidePanel?.floatsUnfocused = CommsSidePanelFloat.floats(state: floatState, isOpen: floatOpen,
+                                                                lingerUntil: lingerUntil, now: Date())
+    }
+
+    private func startLinger() {
+        cancelLinger()
+        let seconds = comms.config.autoCloseSeconds
+        guard seconds > 0 else { return }
+        lingerUntil = Date().addingTimeInterval(seconds)
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                // The deadline has passed: clear it, rather than count on the wall clock agreeing with the timer.
+                self.lingerUntil = nil
+                self.lingerWork = nil
+                self.applyFloat()
+            }
+        }
+        lingerWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    private func cancelLinger() {
+        lingerWork?.cancel()
+        lingerWork = nil
+        lingerUntil = nil
     }
 
     /// The screen the COMMS row is on, else the main one.

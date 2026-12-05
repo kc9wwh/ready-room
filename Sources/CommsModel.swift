@@ -79,6 +79,9 @@ enum CommsState: Equatable {
         }
     }
 
+    /// A turn is under way, listening included: from the mic opening until she's done or it's ended.
+    var isLive: Bool { isBusy || self == .listening }
+
     var label: String {
         switch self {
         case .standby: return "STANDBY"

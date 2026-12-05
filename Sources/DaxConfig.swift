@@ -35,7 +35,8 @@ struct DaxConfig: Equatable {
     var voice = ""
     var maxRecordSeconds: Double = 60
     var turnTimeoutSeconds: Double = 300
-    /// How long the panel stays after she stops talking; 0 keeps it until closed.
+    /// How long the flyout stays after she stops talking; 0 keeps it until closed. Also how long the side panel
+    /// floats in front after she finishes, or after it opens while she's idle; 0, not at all.
     var autoCloseSeconds: Double = 8
     var newSessionDaily = true
     var pauseSpotify = true
