@@ -4,7 +4,8 @@ import SwiftUI
 // What every grow-out panel shares (TASKS and COMMS): one borderless window from the column's right edge to
 // the screen's edge that stays that size, the float-while-focused level rule (COMMS may also float without
 // focus), and the open sequence (the connector bar first, then the panel growing from it) with its reverse.
-// Only one flyout is out at a time.
+// Only one flyout is out at a time. The panel setup (`makeFlyoutPanel`) and the level rule (`OverlayLevel`) are
+// shared with the COMMS side panel.
 // See .claude/skills/lcars-overlay-windows/SKILL.md.
 
 /// How far the open/close animation has got: the connector bar extends first, then the panel grows.
@@ -24,6 +25,44 @@ final class FlyoutPanel: NSPanel {
     override func cancelOperation(_ sender: Any?) { onCancel?() }
 }
 
+/// The window every grow-out surface is drawn in: a transparent, borderless `FlyoutPanel` with no shadow, on the
+/// desktop level until its owner's level rule says otherwise, on every Space, hosting `content` so the first click
+/// lands. `onActiveChange` runs whenever Ready Room becomes or stops being the active app, so the owner can
+/// re-check its level: macOS can refuse activation, and then a window must stay on the desktop rather than float
+/// without the keyboard.
+@MainActor
+func makeFlyoutPanel<Content: View>(width: CGFloat, content: Content, delegate: NSWindowDelegate,
+                                    onActiveChange: @escaping @MainActor () -> Void) -> FlyoutPanel {
+    let panel = FlyoutPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: 400),
+                            styleMask: [.borderless], backing: .buffered, defer: true)
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = false
+    panel.hidesOnDeactivate = false
+    panel.isReleasedWhenClosed = false
+    panel.level = OverlayLevel.desktop.windowLevel
+    panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+    panel.delegate = delegate
+    panel.contentView = FirstClickHostingView(rootView: content)
+    for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+        NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { onActiveChange() }
+        }
+    }
+    return panel
+}
+
+extension OverlayLevel {
+    var windowLevel: NSWindow.Level {
+        switch self {
+        case .desktop: return desktopOverlayLevel
+        case .floating: return .floating
+        }
+    }
+
+    init(_ level: NSWindow.Level) { self = level == .floating ? .floating : .desktop }
+}
+
 @MainActor
 final class FlyoutWindow: NSObject, NSWindowDelegate {
     /// Gap between the column and a flyout's panel, bridged by the connector bar (unscaled points).
@@ -37,7 +76,8 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
     /// The flyout that's out now; opening another closes it.
     private static weak var current: FlyoutWindow?
 
-    let panel: FlyoutPanel
+    /// Made once `self` exists, as the panel's delegate: set at the end of `init`, never nil after.
+    private(set) var panel: FlyoutPanel!
     private let state: FlyoutAnimating
     private(set) var isOpen = false
     private var closing: DispatchWorkItem?
@@ -57,25 +97,9 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
 
     init<Content: View>(state: FlyoutAnimating, content: Content) {
         self.state = state
-        panel = FlyoutPanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 400),
-                            styleMask: [.borderless], backing: .buffered, defer: true)
         super.init()
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.level = desktopOverlayLevel
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
-        panel.delegate = self
-        panel.contentView = FirstClickHostingView(rootView: content)
-        // Float only while Ready Room is really the active app and the flyout has focus. macOS can refuse
-        // activation, and then the flyout must stay on the desktop rather than float without the keyboard.
-        for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.updateLevel() }
-            }
-        }
+        // Float only while Ready Room is really the active app and the flyout has focus.
+        panel = makeFlyoutPanel(width: 400, content: content, delegate: self) { [weak self] in self?.updateLevel() }
     }
 
     // MARK: Opening and closing
@@ -151,24 +175,16 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
         onResignKey?()
     }
 
-    /// The level rule shared by every grow-out window: floating only while focused, else on the desktop.
-    /// A window that may float without the keyboard passes `focused || floatsUnfocused`.
-    static func overlayLevel(focused: Bool) -> NSWindow.Level {
-        focused ? .floating : desktopOverlayLevel
-    }
-
     /// In front while it has the keyboard, or while its owner asks to float without it; otherwise back onto
-    /// the desktop, still open, until clicked again.
+    /// the desktop, still open, until clicked again. It holds its level while it shrinks away, and orders front
+    /// when it starts floating while open (`OverlayLevel.decide`).
     private func updateLevel() {
         let focused = NSApp.isActive && panel.isKeyWindow
         state.focused = focused
-        let level = Self.overlayLevel(focused: focused || floatsUnfocused)
-        // While it shrinks away it stays where it is, so the animation isn't hidden behind other windows.
-        if !isOpen && panel.isVisible && level != .floating { return }
-        if panel.level != level {
-            panel.level = level
-            if isOpen && level == .floating { panel.orderFrontRegardless() }
-        }
+        let next = OverlayLevel.decide(focused: focused, floats: floatsUnfocused, shown: isOpen, visible: panel.isVisible,
+                                       current: OverlayLevel(panel.level))
+        if panel.level != next.level.windowLevel { panel.level = next.level.windowLevel }
+        if next.raise { panel.orderFrontRegardless() }
     }
 }
 

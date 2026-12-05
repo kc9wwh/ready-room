@@ -16,7 +16,7 @@ func run(_ name: String, _ body: () throws -> Void) {
 
 let allTests: [(String, () throws -> Void)] = modelTests + geometryTests + fileTests + editorTests + commsSidePanelTests
     + claudeStreamTests + claudeControlTests + claudeProcessTests + audioResampleTests + outputLatencyTests + voiceProfileTests + holdToTalkTests + daxSessionTests + speechTextTests + commsSupportTests
-    + commsModelTests + daxDisplayTests + vizSignalTests
+    + commsModelTests + daxDisplayTests + vizSignalTests + overlayLevelTests
 for (name, body) in allTests { run(name, body) }
 
 if failures.isEmpty {
