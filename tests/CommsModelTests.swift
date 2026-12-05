@@ -10,6 +10,7 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testHotkeyTapStartsNothing", testHotkeyTapStartsNothing),
     ("testMicAccessFirstRun", testMicAccessFirstRun),
     ("testAutoCloseUnlessPinned", testAutoCloseUnlessPinned),
+    ("testTogglePanelShowsHistory", testTogglePanelShowsHistory),
 ]
 
 // MARK: Fakes
@@ -296,5 +297,29 @@ func testAutoCloseUnlessPinned() {
         check(rig.model.isOpen, "pinned panel closed")
         rig.model.pinned = false
         check(spin { !rig.model.isOpen }, "unpinning didn't start the close timer")
+    }
+}
+
+func testTogglePanelShowsHistory() {
+    onMain {
+        let rig = CommsRig()
+        rig.model.togglePanel()
+        check(rig.model.isOpen, "status click didn't open the panel")
+        check(rig.model.state == .standby && rig.recorder.started == 0, "opening the panel started something")
+        rig.model.togglePanel()
+        check(!rig.model.isOpen, "second click didn't close it")
+
+        // While a turn runs, putting the panel away doesn't cancel it.
+        rig.agent.hang = true
+        rig.talk()
+        check(spin { rig.model.state == .working }, "turn: \(rig.model.state)")
+        rig.model.togglePanel()
+        check(!rig.model.isOpen && rig.model.state == .working, "hiding cancelled the turn: \(rig.model.state)")
+
+        // Disabled: nothing.
+        let off = CommsRig()
+        off.model.config.enabled = false
+        off.model.togglePanel()
+        check(!off.model.isOpen, "opened while disabled")
     }
 }

@@ -84,6 +84,7 @@ enum CommsState: Equatable {
 @MainActor
 final class CommsModel: ObservableObject {
     static let historyLimit = 12
+    static let offlineNote = "MLX-AUDIO OFFLINE"
 
     @Published private(set) var state = CommsState.standby
     /// Mic level while listening, 0–1.
@@ -94,6 +95,11 @@ final class CommsModel: ObservableObject {
     @Published private(set) var isOpen = false
     /// A passing word that isn't a fault, like the first-run microphone prompt.
     @Published private(set) var notice: String?
+    /// Something wrong outside a turn, for the COMMS section while it's idle: mlx-audio down at launch, or
+    /// the hotkey taken or not understood.
+    @Published var standbyNote: String?
+    /// The hotkey as the panel shows it ("⌃⌥D"), or nil when there's none.
+    @Published var hotkeyHint: String?
     /// A pinned panel doesn't close by itself.
     @Published var pinned = false {
         didSet { pinned ? cancelAutoClose() : scheduleAutoClose() }
@@ -173,6 +179,18 @@ final class CommsModel: ObservableObject {
         state = .standby
         isOpen = false
         setFocus(false)
+    }
+
+    /// The status line in the panel: shows the conversation so far, or puts it away. Putting it away
+    /// mid-turn only hides it; the turn carries on.
+    func togglePanel() {
+        guard config.enabled else { return }
+        if isOpen {
+            if state.isBusy || state == .listening { hide() } else { close() }
+        } else {
+            open()
+            scheduleAutoClose()
+        }
     }
 
     /// Another flyout opened: put the panel away, but let the turn carry on.
@@ -279,6 +297,7 @@ final class CommsModel: ObservableObject {
         do {
             let said = try await speech.transcribe(wav).trimmingCharacters(in: .whitespacesAndNewlines)
             guard isCurrent(id) else { return }
+            if standbyNote == Self.offlineNote { standbyNote = nil }
             guard !said.isEmpty else { return fail(CommsProblem(title: "DIDN'T CATCH THAT", fix: nil)) }
             nextExchangeID += 1
             let exchange = nextExchangeID
@@ -334,6 +353,7 @@ final class CommsModel: ObservableObject {
     }
 
     private func fail(_ problem: CommsProblem) {
+        if problem.title == Self.offlineNote { standbyNote = Self.offlineNote }
         player.stop()
         workingSince = nil
         level = 0
@@ -372,6 +392,17 @@ final class CommsModel: ObservableObject {
         guard on != hasFocus else { return }
         hasFocus = on
         onAudioFocus?(on)
+    }
+
+    /// Puts the model in a given state without running a turn; for offline renders (tools/comms) only.
+    func stage(_ state: CommsState, exchanges: [CommsExchange], level: Float = 0, workingSince: Date? = nil,
+               notice: String? = nil, open: Bool = true) {
+        self.state = state
+        self.exchanges = exchanges
+        self.level = level
+        self.workingSince = workingSince
+        self.notice = notice
+        isOpen = open
     }
 
     // MARK: Problems

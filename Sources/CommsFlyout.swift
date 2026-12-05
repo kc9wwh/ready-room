@@ -1,0 +1,68 @@
+import AppKit
+import Combine
+import SwiftUI
+
+// The COMMS flyout: the conversation and what she's doing, grown out of the TALK button. The window, its
+// levels and the open and close animation are the shared `FlyoutWindow`. It never takes the keyboard when
+// it opens, so talking to her doesn't pull focus from the app in front; a click on it does.
+
+@MainActor
+final class CommsFlyoutState: ObservableObject, FlyoutAnimating {
+    @Published var phase = FlyoutPhase.closed
+    @Published var focused = false
+    // Layout, in the flyout window's own coordinates (top-left origin), already scaled.
+    @Published var anchorY: CGFloat = 0
+    @Published var panelRect = CGRect.zero
+    @Published var scale: CGFloat = 1
+}
+
+@MainActor
+final class CommsFlyoutWindow {
+    private let model: Model
+    private let state: CommsFlyoutState
+    private let slot: CommsSlotWindow
+    private let window: FlyoutWindow
+    private var watch: AnyCancellable?
+    private var shown = false
+
+    init(model: Model, comms: CommsModel, state: CommsFlyoutState, slot: CommsSlotWindow, spectrum: SpectrumMonitor) {
+        self.model = model
+        self.state = state
+        self.slot = slot
+        window = FlyoutWindow(state: state, content: CommsFlyoutRoot(model: model, comms: comms, state: state, spectrum: spectrum))
+        // Esc ends the turn, like the close cap.
+        window.onCancel = { [weak comms] in comms?.close() }
+        // TASKS opened: put the panel away; a turn in progress carries on.
+        window.onDisplaced = { [weak comms] in comms?.hide() }
+        // @Published fires before the value is stored: use the value handed over.
+        watch = comms.$isOpen.removeDuplicates().sink { [weak self] open in
+            DispatchQueue.main.async { self?.show(open) }
+        }
+        slot.onMove = { [weak self] in self?.relayout() }
+    }
+
+    private func show(_ open: Bool) {
+        guard open, model.showComms, slot.frame != nil else {
+            guard shown else { return }
+            shown = false
+            window.close()
+            return
+        }
+        shown = true
+        relayout()
+        window.open(focus: false)
+    }
+
+    /// Centered on the TALK button, kept on screen, joined to it by the connector.
+    func relayout() {
+        guard shown, let row = slot.frame,
+              let screen = NSScreen.screens.first(where: { $0.frame.intersects(row) }) ?? NSScreen.main else { return }
+        let s = CGFloat(model.cfg.scale)
+        let win = window.cover(from: row.maxX, on: screen)
+        let size = CGSize(width: CommsMetrics.panelSize.width * s, height: CommsMetrics.panelSize.height * s)
+        let rect = TodoGeometry.detailRect(anchorY: row.midY, x: win.minX + FlyoutWindow.connector * s, size: size, bounds: win)
+        state.scale = s
+        state.anchorY = win.maxY - row.midY
+        state.panelRect = CGRect(x: rect.minX - win.minX, y: win.maxY - rect.maxY, width: rect.width, height: rect.height)
+    }
+}

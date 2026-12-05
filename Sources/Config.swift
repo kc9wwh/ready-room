@@ -43,6 +43,8 @@ struct AppConfig {
     /// Spectrum analyzer in the AUDIO section, from a Core Audio tap of Spotify's output.
     var spotifyAnalyzer = true
     var tasksEnabled = true
+    /// COMMS, the push-to-talk voice assistant; off unless `dax.enabled`.
+    var dax = DaxConfig()
 
     /// Pace coloring: how far ahead of an even burn rate a meter may run before it turns yellow, then red.
     var paceEnabled = true
@@ -101,6 +103,7 @@ struct AppConfig {
         c.spotifyEnabled = (spotify["enabled"] as? Bool) ?? c.spotifyEnabled
         c.spotifyAnalyzer = (spotify["analyzer"] as? Bool) ?? c.spotifyAnalyzer
         c.tasksEnabled = (dict(root["tasks"])["enabled"] as? Bool) ?? c.tasksEnabled
+        c.dax = DaxConfig(json: dict(root["dax"]))
         let pace = dict(root["pace"])
         c.paceEnabled = (pace["enabled"] as? Bool) ?? c.paceEnabled
         c.paceWarnWithin = num(pace["warnWithin"]) ?? c.paceWarnWithin

@@ -26,6 +26,8 @@ final class Model: ObservableObject {
     @Published var audioControlsFrame: CGRect?
     /// Where the panel left room for the TASKS rows, in unscaled panel points (top-left origin).
     @Published var todoSlotFrame: CGRect?
+    /// Where the panel left room for the COMMS row, in unscaled panel points (top-left origin).
+    @Published var commsSlotFrame: CGRect?
 
     let calendar = CalendarSource()
     /// The AUDIO section's spectrum analyzer; runs only while Spotify is playing.
@@ -254,6 +256,7 @@ final class Model: ObservableObject {
 
     /// Show the Antigravity section once it has been seen running (the last reading stays up after it quits).
     var showTasks: Bool { cfg.tasksEnabled }
+    var showComms: Bool { cfg.dax.enabled }
     var showAntigravity: Bool { cfg.antigravityEnabled && antigravity != nil }
 
     /// Show the Spotify section while Spotify is open with a track loaded.

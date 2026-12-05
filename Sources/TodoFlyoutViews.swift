@@ -143,6 +143,11 @@ struct TodoPanelFrame<Content: View>: View {
     var arm: TodoArm? = nil
     /// The content fades in once the panel has grown, and out before it shrinks.
     var contentShown = true
+    /// The rail, elbows and bars in another color than `railCore` (COMMS colors them by state).
+    var railOverride: String? = nil
+    /// A PIN toggle before the close cap, when set (COMMS).
+    var pinned: Bool? = nil
+    var togglePin: (() -> Void)? = nil
     let close: () -> Void
     @ViewBuilder let content: Content
 
@@ -151,7 +156,7 @@ struct TodoPanelFrame<Content: View>: View {
     private let bar: CGFloat = 20
 
     var body: some View {
-        let railHex = theme.hexValue("railCore")
+        let railHex = railOverride ?? theme.hexValue("railCore")
         ZStack(alignment: .topLeading) {
             // Rail, elbows, bars and arm composited first, so they cast one shadow as one shape and
             // no piece shades another where they meet.
@@ -215,6 +220,15 @@ struct TodoPanelFrame<Content: View>: View {
                 .padding(.leading, 10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .surface(theme, railHex)
+            if let pinned, let togglePin {
+                Button(action: togglePin) {
+                    Text("PIN").font(lfont(13, 600)).tracking(1).padding(.horizontal, 8)
+                        .frame(maxHeight: .infinity)
+                        .surface(theme, theme.hexValue(pinned ? "pillNow" : "pill"), solid: pinned)
+                }
+                .buttonStyle(PressDim())
+                .help(pinned ? "Pinned: stays open. Click to let it close by itself" : "Pin: keep it open")
+            }
             Button(action: close) {
                 Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
                     .frame(width: 30)

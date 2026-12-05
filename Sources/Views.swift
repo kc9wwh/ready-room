@@ -238,6 +238,14 @@ struct RootView: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
 
+            if model.showComms {
+                // The TALK button and status are drawn by CommsSlotWindow over this section's slot.
+                LSection(theme: t, railWidth: rw, railHex: t.hexValue("railCore"), code: "COMMS") {
+                    CommsSlot()
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
             if model.showAntigravity {
                 LSection(theme: t, railWidth: rw, railHex: t.hexValue("cap"), code: "AGY") {
                     AntigravityPanel(model: model)
@@ -287,6 +295,7 @@ struct RootView: View {
         .coordinateSpace(name: RootView.space)
         .onPreferenceChange(AudioControlsFrame.self) { model.audioControlsFrame = $0 }
         .onPreferenceChange(TodoSlotFrame.self) { model.todoSlotFrame = $0 }
+        .onPreferenceChange(CommsSlotFrame.self) { model.commsSlotFrame = $0 }
     }
 }
 

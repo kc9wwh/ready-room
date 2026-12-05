@@ -1,0 +1,212 @@
+import AppKit
+import Combine
+import SwiftUI
+
+// The COMMS section. Like TASKS, the panel only leaves a gap; the TALK button and the status line are drawn
+// in a small click-taking window laid over it, so the rest of the panel stays click-through. The flyout
+// (CommsFlyout.swift) grows out of the TALK button.
+
+enum CommsMetrics {
+    static let height: CGFloat = 24
+    static let talkWidth: CGFloat = 64
+    /// Where the connector bar leaves the TALK pill, from the slot's left edge.
+    static let barStart: CGFloat = 30
+    /// Scale-1 size of the flyout panel.
+    static let panelSize = CGSize(width: 380, height: 320)
+}
+
+/// Reports where the COMMS section left room for its button.
+struct CommsSlotFrame: PreferenceKey {
+    static let defaultValue: CGRect? = nil
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) { value = nextValue() ?? value }
+}
+
+/// The empty, correctly sized gap in the panel.
+struct CommsSlot: View {
+    var body: some View {
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: CommsMetrics.height)
+            .background(GeometryReader { g in
+                Color.clear.preference(key: CommsSlotFrame.self, value: g.frame(in: .named(RootView.space)))
+            })
+    }
+}
+
+/// Theme role for each state: the TALK connector and the flyout's rail take it, so a glance says what she's doing.
+func commsHex(_ state: CommsState, _ t: Theme) -> String {
+    switch state {
+    case .standby: return t.hexValue("railCore")
+    case .listening: return t.hexValue("accent")
+    case .transcribing, .working: return t.hexValue("pillNext")
+    case .speaking: return t.hexValue("info")
+    case .needsApproval: return t.hexValue("warn")
+    case .error: return t.hexValue("alert")
+    }
+}
+
+/// The TALK button, then a status line that shows or hides the conversation.
+struct CommsRow: View {
+    @ObservedObject var model: Model
+    @ObservedObject var comms: CommsModel
+    @ObservedObject var flyout: CommsFlyoutState
+
+    var body: some View {
+        let t = model.theme
+        let barOut = flyout.phase != .closed
+        HStack(spacing: 8) {
+            talkButton(t)
+            Button { comms.togglePanel() } label: {
+                HStack(spacing: 6) {
+                    status(t).frame(maxWidth: .infinity, alignment: .leading)
+                    if let hint = comms.hotkeyHint {
+                        Text(hint).font(lfont(12)).tracking(0.8).foregroundColor(t("dim")).fixedSize()
+                    }
+                }
+                // Hidden under the connector while the flyout is out, but still takes the click that puts it away.
+                .opacity(barOut ? 0 : 1)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressDim())
+            .help(comms.isOpen ? "Hide the conversation" : "Show the conversation")
+        }
+        .frame(height: CommsMetrics.height)
+        .modifier(Halo())
+        // Outside the text shadow, so it's shaded exactly like the flyout's half.
+        .background(alignment: .topLeading) { connector(t, out: barOut) }
+        .background(clickCatcher)
+    }
+
+    private func talkButton(_ t: Theme) -> some View {
+        let listening = comms.state == .listening
+        let busy = comms.state.isBusy
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 11, bottomLeadingRadius: 11, bottomTrailingRadius: 4, topTrailingRadius: 4)
+        let hex = listening ? t.hexValue("accent") : t.hexValue(busy ? "pill" : "pillNext")
+        return Button { comms.toggle() } label: {
+            Text(listening ? "SEND" : "TALK")
+                .font(lfont(13, 600)).tracking(1)
+                .frame(width: CommsMetrics.talkWidth, height: 21)
+                .surface(t, hex, shape, solid: listening)
+                .contentShape(shape)
+                .opacity(busy ? 0.55 : 1)
+        }
+        .buttonStyle(PressDim())
+        .disabled(busy)
+        .help(listening ? "Send" : "Talk to \(comms.config.name.capitalized)")
+    }
+
+    @ViewBuilder
+    private func status(_ t: Theme) -> some View {
+        let name = comms.config.name
+        switch comms.state {
+        case .standby:
+            if let n = comms.notice {
+                line(n, t("accent"))
+            } else if let n = comms.standbyNote {
+                line(n, t("warn"))
+            } else {
+                line("\(name) STANDING BY", t("dim"))
+            }
+        case .listening: line("LISTENING", t("accent"))
+        case .transcribing: line("TRANSCRIBING", t("info"))
+        case .working:
+            if let since = comms.workingSince {
+                TimelineView(.periodic(from: since, by: 1)) { ctx in
+                    line("WORKING \(elapsedText(ctx.date.timeIntervalSince(since)))", t("info"))
+                }
+            } else {
+                line("WORKING", t("info"))
+            }
+        case .speaking: line("\(name) SPEAKING", t("info"))
+        case .needsApproval: line("NEEDS APPROVAL", t("warn"))
+        case .error(let p): line(p.title, t("alert"))
+        }
+    }
+
+    private func line(_ text: String, _ color: Color) -> some View {
+        Text(text).font(lfont(14)).tracking(0.8).foregroundColor(color).lineLimit(1).truncationMode(.tail)
+    }
+
+    /// The bar to the flyout, from inside the TALK pill (which sits on top of it) to the slot's right edge.
+    private func connector(_ t: Theme, out: Bool) -> some View {
+        GeometryReader { g in
+            let start = CommsMetrics.barStart
+            Rectangle().fill(Color(hex: commsHex(comms.state, t)))
+                .frame(width: out ? max(0, g.size.width - start + 4) : 0, height: FlyoutWindow.barHeight)
+                .modifier(Raised())
+                .offset(x: start, y: (CommsMetrics.height - FlyoutWindow.barHeight) / 2)
+        }
+    }
+}
+
+/// "0:07", "1:42", "12:05".
+func elapsedText(_ seconds: TimeInterval) -> String {
+    let s = max(0, Int(seconds))
+    return "\(s / 60):\(String(format: "%02d", s % 60))"
+}
+
+/// The row at the panel's `layout.scale`, sized to the slot, with room for shadows except on the right.
+struct ScaledCommsRow: View {
+    @ObservedObject var model: Model
+    let comms: CommsModel
+    let flyout: CommsFlyoutState
+
+    var body: some View {
+        let s = CGFloat(model.cfg.scale)
+        let w = model.commsSlotFrame?.width ?? 0
+        let pad = TodoMetrics.shadowRoom
+        CommsRow(model: model, comms: comms, flyout: flyout)
+            .frame(width: w, height: CommsMetrics.height)
+            .padding(.leading, pad).padding(.vertical, pad)
+            .scaleEffect(s, anchor: .topLeading)
+            .frame(width: (w + pad) * s, height: (CommsMetrics.height + pad * 2) * s, alignment: .topLeading)
+    }
+}
+
+/// Keeps the COMMS row's window over the gap in the panel, and tells the flyout where the TALK button is.
+@MainActor
+final class CommsSlotWindow {
+    private let model: Model
+    private let panel: NSPanel
+    private var watch: AnyCancellable?
+    weak var host: NSWindow?
+    /// Called after the row moves, so the flyout can follow.
+    var onMove: (() -> Void)?
+
+    init(model: Model, comms: CommsModel, flyout: CommsFlyoutState) {
+        self.model = model
+        panel = makeDesktopOverlayPanel(size: CGSize(width: 300, height: CommsMetrics.height),
+                                        content: ScaledCommsRow(model: model, comms: comms, flyout: flyout))
+        // @Published fires before the value is stored, so use the value handed over, on the next turn.
+        watch = model.$commsSlotFrame.removeDuplicates().sink { [weak self] frame in
+            DispatchQueue.main.async { self?.place(frame) }
+        }
+    }
+
+    func place() { place(model.commsSlotFrame) }
+
+    private func place(_ slot: CGRect?) {
+        guard let host, let slot, model.showComms else {
+            panel.orderOut(nil)
+            onMove?()
+            return
+        }
+        let s = CGFloat(model.cfg.scale)
+        let h = host.frame
+        let pad = TodoMetrics.shadowRoom * s
+        // Panel coordinates run top-down; screen coordinates run bottom-up.
+        panel.setFrame(NSRect(x: h.minX + slot.minX * s - pad, y: h.maxY - (slot.minY + CommsMetrics.height) * s - pad,
+                              width: slot.width * s + pad, height: CommsMetrics.height * s + pad * 2), display: true)
+        panel.orderFrontRegardless()
+        onMove?()
+    }
+
+    /// The row on screen (the window less its shadow room), or nil while COMMS is hidden.
+    var frame: CGRect? {
+        guard panel.isVisible else { return nil }
+        let pad = TodoMetrics.shadowRoom * CGFloat(model.cfg.scale)
+        let f = panel.frame
+        return CGRect(x: f.minX + pad, y: f.minY + pad, width: f.width - pad, height: f.height - pad * 2)
+    }
+}

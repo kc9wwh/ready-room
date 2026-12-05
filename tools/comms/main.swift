@@ -1,0 +1,229 @@
+import AppKit
+import CoreText
+import SwiftUI
+
+/// Offline renders of the COMMS row and flyout in each state, over a stand-in wallpaper, so the look can be
+/// checked without the screen. Nothing listens, speaks, runs claude, or touches files outside the temp folder:
+/// the services are stubs, tasks and the session go to scratch files, and `Model.start()` never runs.
+
+@MainActor final class SilentSpeech: CommsSpeech {
+    func transcribe(_ wav: Data) async throws -> String { "" }
+    func speak(_ text: String) async throws -> Data { Data() }
+}
+
+@MainActor final class SilentAgent: CommsAgent {
+    func send(_ prompt: String, resume: String?) async throws -> ClaudeTurn { throw ClaudeRunError.cancelled }
+    func cancel() {}
+}
+
+@MainActor final class SilentRecorder: CommsRecorder {
+    var access: MicAccess { .granted }
+    func requestAccess() async -> Bool { true }
+    func start(level: @escaping (Float) -> Void, limit: @escaping () -> Void) throws {}
+    func stop() -> Data? { nil }
+    func cancel() {}
+}
+
+@MainActor final class SilentPlayer: CommsPlayer {
+    func enqueue(_ wav: Data) throws {}
+    func finish(_ done: @escaping () -> Void) { done() }
+    func stop() {}
+}
+
+let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("ready-room-comms-\(getpid())", isDirectory: true)
+
+func demoTasksFile() -> TodoFile {
+    func task(_ n: Int, _ title: String, _ priority: String, _ due: String?) -> [String: Any] {
+        ["id": String(format: "%08X-3B4D-4E5F-8A7B-1C2D3E4F5A6B", 0x7C1E0000 + n * 0x1111), "title": title, "notes": "",
+         "priority": priority, "due": due ?? NSNull(), "pinned": true, "done": false,
+         "created": "2026-12-01T15:00:00Z", "completed": NSNull()]
+    }
+    let tasks = [task(0, "Send Acme renewal proposal", "high", "2026-12-04"), task(1, "Finalize Q1 roadmap", "high", "2026-12-05"),
+                 task(2, "Review platform RFC", "medium", "2026-12-08"), task(3, "Book flights for offsite", "low", nil)]
+    let url = scratch.appendingPathComponent("tasks.json")
+    try! JSONSerialization.data(withJSONObject: ["version": 1, "tasks": tasks]).write(to: url)
+    return TodoFile(url: url)
+}
+
+func demoSpectrum() -> SpectrumFrame {
+    let n = SpectrumAnalyzer.bandCount
+    let levels: [Float] = (0..<n).map { i in
+        let x = Float(i) / Float(n - 1)
+        // A voice: little at the bottom, a body in the low mids, tailing off.
+        let body = exp(-pow((x - 0.28) / 0.2, 2))
+        return max(0.05, min(0.92, 0.12 + 0.72 * body + 0.08 * sin(Float(i) * 2.3)))
+    }
+    return SpectrumFrame(levels: levels, peaks: levels.map { min(1, $0 + 0.1) })
+}
+
+@MainActor
+func demoModel() -> Model {
+    let m = Model(todoFile: demoTasksFile())
+    var cfg = AppConfig()
+    cfg.registry = "NX-76884"
+    cfg.claudeEnabled = true
+    cfg.antigravityEnabled = false
+    cfg.spotifyEnabled = false
+    cfg.tasksEnabled = true
+    cfg.atmosEnabled = true
+    cfg.dax.enabled = true
+    m.cfg = cfg
+    let cal = Calendar.current
+    let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 14, minute: 22))!
+    m.now = now
+    m.calendarStatus = .fullAccess
+    func at(_ h: Int, _ min: Int) -> Date { cal.date(bySettingHour: h, minute: min, second: 0, of: now)! }
+    m.events = [
+        AgendaEvent(id: "1", title: "Launch readiness review", start: at(16, 0), end: at(16, 45), allDay: false,
+                    calendarTitle: "Demo", rsvp: .accepted, link: nil),
+        AgendaEvent(id: "2", title: "Family dinner", start: at(18, 0), end: at(19, 30), allDay: false,
+                    calendarTitle: "Demo", rsvp: .accepted, link: nil),
+    ]
+    m.usage = ClaudeUsage(session: UsageWindow(utilization: 43, resetsAt: now.addingTimeInterval(2 * 3600)),
+                          weekly: UsageWindow(utilization: 57, resetsAt: now.addingTimeInterval(4 * 86400)), fetchedAt: now)
+    return m
+}
+
+@MainActor
+func demoComms() -> CommsModel {
+    var cfg = DaxConfig()
+    cfg.enabled = true
+    cfg.workdir = NSHomeDirectory() + "/repos/dax"
+    let c = CommsModel(config: cfg, speech: SilentSpeech(), agent: SilentAgent(), recorder: SilentRecorder(), player: SilentPlayer(),
+                       sessions: DaxSessionStore(url: scratch.appendingPathComponent("dax-session.json")))
+    c.hotkeyHint = "⌃⌥D"
+    return c
+}
+
+let earlier = [
+    CommsExchange(id: 0, you: "What's next on my calendar?",
+                  dax: "Launch readiness review at four, then family dinner at six. You've a clear hour and a half before the first."),
+]
+let pending = earlier + [CommsExchange(id: 1, you: "Draft a reply to Sam saying I'll have the RFC notes by Monday.", dax: nil)]
+let answered = earlier + [CommsExchange(id: 1, you: "Draft a reply to Sam saying I'll have the RFC notes by Monday.",
+                                        dax: "Drafted. It says you'll send the RFC notes Monday morning and thanks Sam for the patience. Want me to send it?")]
+
+/// The panel's top half with the COMMS row drawn over its slot, and the flyout out to the right when open.
+struct CommsScene: View {
+    let model: Model
+    let comms: CommsModel
+    let flyout: CommsFlyoutState
+    let spectrum: SpectrumMonitor
+    var light = false
+
+    static let panelWidth: CGFloat = 360
+    static let height: CGFloat = 900
+    static var width: CGFloat { panelWidth + FlyoutWindow.connector + CommsMetrics.panelSize.width + 24 }
+
+    var body: some View {
+        RootView(model: model)
+            .frame(width: Self.panelWidth, height: Self.height, alignment: .top)
+            .overlayPreferenceValue(TodoSlotFrame.self, alignment: .topLeading) { slot in
+                ZStack(alignment: .topLeading) {
+                    Color.clear
+                    if let slot {
+                        TodoRows(model: model, store: model.todos, flyout: TodoFlyoutState())
+                            .frame(width: slot.width, height: slot.height)
+                            .offset(x: slot.minX, y: slot.minY)
+                    }
+                }
+            }
+            .overlayPreferenceValue(CommsSlotFrame.self, alignment: .topLeading) { slot in
+                ZStack(alignment: .topLeading) {
+                    Color.clear
+                    if let slot {
+                        CommsRow(model: model, comms: comms, flyout: flyout)
+                            .frame(width: slot.width, height: slot.height)
+                            .offset(x: slot.minX, y: slot.minY)
+                        if comms.isOpen { panel(slot) }
+                    }
+                }
+            }
+            .frame(width: Self.width, height: Self.height, alignment: .topLeading)
+            .background(wallpaper)
+    }
+
+    /// Where CommsFlyoutWindow puts it: centered on the row, kept on screen, joined by the connector.
+    private func panel(_ slot: CGRect) -> some View {
+        let size = CommsMetrics.panelSize
+        let r = TodoGeometry.detailRect(anchorY: slot.midY, x: slot.maxX + FlyoutWindow.connector, size: size,
+                                        bounds: CGRect(x: 0, y: 0, width: Self.width, height: Self.height))
+        return CommsPanel(model: model, comms: comms, spectrum: spectrum,
+                          arm: TodoArm(y: slot.midY - r.minY, length: r.minX - slot.maxX))
+            .frame(width: r.width, height: r.height)
+            .offset(x: r.minX, y: r.minY)
+            .environment(\.colorScheme, .dark)
+    }
+
+    /// A stand-in desktop: dusk blues, or a pale one to check the text halo.
+    private var wallpaper: some View {
+        LinearGradient(colors: light ? [Color(hex: "#C9D6E3"), Color(hex: "#E8E1D3")] : [Color(hex: "#101828"), Color(hex: "#1E3A4C")],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+@MainActor
+/// `crop` keeps only the top of the view, where COMMS and its flyout are.
+func render(_ view: some View, width: CGFloat, height: CGFloat, crop: CGFloat, scale: CGFloat, to path: String) {
+    let size = CGSize(width: width, height: height)
+    let host = NSHostingView(rootView: view.frame(width: width, height: height))
+    host.frame = CGRect(origin: .zero, size: size)
+    let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+    window.isOpaque = false
+    window.backgroundColor = .clear
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.contentView = host
+    for _ in 0..<3 {
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    }
+    let shown = CGRect(x: 0, y: host.isFlipped ? 0 : height - crop, width: width, height: crop)
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width * scale), pixelsHigh: Int(crop * scale),
+                                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                     colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else {
+        print("render failed: \(path)"); exit(1)
+    }
+    rep.size = shown.size
+    host.cacheDisplay(in: shown, to: rep)
+    try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
+    print("wrote \(path) \(rep.pixelsWide)x\(rep.pixelsHigh)")
+}
+
+MainActor.assumeIsolated {
+    let fonts = CommandLine.arguments[1]
+    let out = CommandLine.arguments[2]
+    for f in try! FileManager.default.contentsOfDirectory(atPath: fonts) where f.hasSuffix(".ttf") {
+        CTFontManagerRegisterFontsForURL(URL(fileURLWithPath: fonts + "/" + f) as CFURL, .process, nil)
+    }
+    try! FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+    let model = demoModel()
+    let spectrum = SpectrumMonitor()
+    spectrum.showStill(demoSpectrum())
+    let denials = [
+        PermissionDenial(toolName: "mcp__5fcb4fbd-7fec-4c08-a148-ee709caf9134__slack_send_message", toolUseID: "t1", detail: nil),
+        PermissionDenial(toolName: "Write", toolUseID: "t2", detail: "/tmp/rfc-notes.md"),
+    ]
+    let scenes: [(String, CommsState, [CommsExchange], Float, String?, Bool, Bool)] = [
+        ("standby", .standby, [], 0, nil, false, false),
+        ("mic-prompt", .standby, [], 0, "ALLOW THE MICROPHONE WHEN MACOS ASKS", true, false),
+        ("listening", .listening, earlier, 0.62, nil, true, false),
+        ("transcribing", .transcribing, earlier, 0, nil, true, false),
+        ("working", .working, pending, 0, nil, true, false),
+        ("speaking", .speaking, answered, 0, nil, true, false),
+        ("speaking-light", .speaking, answered, 0, nil, true, true),
+        ("needs-approval", .needsApproval(denials), answered, 0, nil, true, false),
+        ("error", .error(CommsProblem(title: "MLX-AUDIO OFFLINE", fix: "Start it with: voicemode service start mlx-audio")),
+         earlier, 0, nil, true, false),
+        ("history", .standby, Array(repeating: answered, count: 3).enumerated().flatMap { n, list in
+            list.map { CommsExchange(id: n * 2 + $0.id, you: $0.you, dax: $0.dax) } }, 0, nil, true, false),
+    ]
+    for (name, state, exchanges, level, notice, open, light) in scenes {
+        let comms = demoComms()
+        comms.stage(state, exchanges: exchanges, level: level, workingSince: Date().addingTimeInterval(-12), notice: notice, open: open)
+        let flyout = CommsFlyoutState()
+        flyout.phase = open ? .open : .closed
+        render(CommsScene(model: model, comms: comms, flyout: flyout, spectrum: spectrum, light: light),
+               width: CommsScene.width, height: CommsScene.height, crop: 400, scale: 2, to: "\(out)/comms-\(name).png")
+    }
+    try? FileManager.default.removeItem(at: scratch)
+}
