@@ -2,7 +2,8 @@ import Foundation
 
 /// One `claude -p` process for one turn. It writes your request to stdin as a stream-json message and keeps
 /// stdin open, so it can answer the CLI's permission prompts, until the result arrives. It decodes stdout
-/// line by line and resolves at a successful result: the CLI takes most of a second more to save the
+/// line by line, passing her reply's text and each tool call to `progress` as they stream, and resolves at a
+/// successful result: the CLI takes most of a second more to save the
 /// conversation and exit, which `exited(within:)` waits for before the next turn. Anything else resolves
 /// once the process has exited and its output has been read. The turn's time limit stops while a question
 /// waits for you. All state lives on `queue`.
@@ -18,12 +19,15 @@ final class ClaudeProcess: @unchecked Sendable {
     private let prompt: String
     private let timeout: TimeInterval
     private let permissions: @Sendable (PermissionEvent) -> Void
+    private let progress: @Sendable (TurnProgress) -> Void
 
     private var input: FileHandle?
     private var lines = LineBuffer()
     private var sessionID: String?
     private var final: ClaudeResult?
     private var text = ""
+    /// A tool call came after the last text: the next text block starts with a blank line.
+    private var breakBeforeText = false
     private var stderr = Data()
     private var outputDone = false
     private var errorDone = false
@@ -40,13 +44,15 @@ final class ClaudeProcess: @unchecked Sendable {
     private var exitWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(executable: String, arguments: [String], workdir: String, prompt: String, timeout: TimeInterval,
-         permissions: @escaping @Sendable (PermissionEvent) -> Void) {
+         permissions: @escaping @Sendable (PermissionEvent) -> Void,
+         progress: @escaping @Sendable (TurnProgress) -> Void = { _ in }) {
         self.executable = executable
         self.arguments = arguments
         self.workdir = workdir
         self.prompt = prompt
         self.timeout = timeout
         self.permissions = permissions
+        self.progress = progress
     }
 
     func result() async throws -> ClaudeTurn {
@@ -200,7 +206,15 @@ final class ClaudeProcess: @unchecked Sendable {
         case .started(let id)?:
             sessionID = id
         case .textDelta(let t)?:
-            text += t
+            guard final == nil, !t.isEmpty else { return }
+            let piece = breakBeforeText && !text.isEmpty ? "\n\n" + t : t
+            breakBeforeText = false
+            text += piece
+            progress(.text(piece))
+        case .toolUse(let calls)?:
+            guard final == nil else { return }
+            breakBeforeText = true
+            progress(.tools(calls))
         case .result(let r)?:
             final = r
             // The turn is over; with stdin closed, claude exits.

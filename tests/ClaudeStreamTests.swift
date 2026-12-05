@@ -36,8 +36,10 @@ func testDecodesPlainTurn() throws {
 
 func testDecodesDeniedTool() throws {
     let events = try fixtureEvents("claude-denied")
-    let tools = events.flatMap { if case .toolUse(let names) = $0 { return names }; return [] }
-    check(tools == ["Write"], "tool uses \(tools)")
+    let tools = events.flatMap { if case .toolUse(let calls) = $0 { return calls }; return [] }
+    check(tools.map(\.name) == ["Write"], "tool uses \(tools)")
+    // The input comes with it, for the status line.
+    check(tools.first?.input?["file_path"]?.string == "/tmp/probe.txt", "tool input \(String(describing: tools.first?.input))")
     guard case .result(let r)? = events.last(where: { if case .result = $0 { return true }; return false }) else {
         return check(false, "no result event")
     }

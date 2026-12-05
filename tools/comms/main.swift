@@ -12,7 +12,8 @@ import SwiftUI
 }
 
 @MainActor final class SilentAgent: CommsAgent {
-    func send(_ prompt: String, resume: String?, permissions: @escaping @MainActor (PermissionEvent) -> Void) async throws -> ClaudeTurn {
+    func send(_ prompt: String, resume: String?, permissions: @escaping @MainActor (PermissionEvent) -> Void,
+              progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn {
         throw ClaudeRunError.cancelled
     }
     func answer(_ request: PermissionRequest, allow: Bool) {}

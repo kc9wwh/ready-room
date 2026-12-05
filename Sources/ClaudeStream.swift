@@ -33,8 +33,8 @@ enum ClaudeEvent: Equatable, Sendable, Decodable {
     case started(sessionID: String)
     /// A piece of her reply as it streams.
     case textDelta(String)
-    /// An assistant message calling tools, by tool name.
-    case toolUse([String])
+    /// An assistant message calling tools, with their inputs.
+    case toolUse([ToolCall])
     case result(ClaudeResult)
     /// A tool needs a yes or no (`control_request` / `can_use_tool`).
     case permissionRequest(PermissionRequest)
@@ -62,7 +62,8 @@ enum ClaudeEvent: Equatable, Sendable, Decodable {
                 self = .other
             }
         case "assistant" where raw.parent_tool_use_id == nil:
-            let tools = (raw.message?.content ?? []).filter { $0.type == "tool_use" }.compactMap(\.name)
+            let tools = (raw.message?.content ?? []).filter { $0.type == "tool_use" }
+                .compactMap { block in block.name.map { ToolCall(name: $0, input: block.input) } }
             self = tools.isEmpty ? .other : .toolUse(tools)
         case "result":
             self = .result(ClaudeResult(
@@ -134,6 +135,7 @@ enum ClaudeEvent: Equatable, Sendable, Decodable {
     private struct Block: Decodable {
         let type: String?
         let name: String?
+        let input: JSONValue?
     }
 
     private struct Denial: Decodable {
@@ -141,6 +143,14 @@ enum ClaudeEvent: Equatable, Sendable, Decodable {
         let tool_use_id: String?
         let tool_input: JSONValue?
     }
+}
+
+/// What a turn shows while it runs, before its result: her reply's text as it streams, and each tool call.
+enum TurnProgress: Equatable, Sendable {
+    /// A piece of her reply. One that follows a tool call starts with a blank line, so her text blocks don't run
+    /// together.
+    case text(String)
+    case tools([ToolCall])
 }
 
 /// Splits a byte stream into lines, holding back a line until its newline arrives.

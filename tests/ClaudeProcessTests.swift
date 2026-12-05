@@ -10,6 +10,7 @@ let claudeProcessTests: [(String, () throws -> Void)] = [
     ("testProcessFinishesAtTheResult", testProcessFinishesAtTheResult),
     ("testProcessErrorResultWaitsForExit", testProcessErrorResultWaitsForExit),
     ("testProcessStoppedIfItWontExit", testProcessStoppedIfItWontExit),
+    ("testProcessStreamsProgress", testProcessStreamsProgress),
 ]
 
 // ClaudeProcess against a stand-in `claude`: a bash script that speaks the same stream-json, so the stdin
@@ -197,5 +198,33 @@ func testProcessStoppedIfItWontExit() throws {
         guard case .success? = finish(run) else { return check(false, "turn failed") }
         guard let waited = waitForExit(run, within: 0.3) else { return check(false, "never stopped") }
         check(waited < 3, "stopping took \(waited)s")
+    }
+}
+
+private final class Progressed: @unchecked Sendable {
+    private let lock = NSLock()
+    private var events: [TurnProgress] = []
+    func add(_ e: TurnProgress) { lock.lock(); events.append(e); lock.unlock() }
+    var all: [TurnProgress] { lock.lock(); defer { lock.unlock() }; return events }
+}
+
+func testProcessStreamsProgress() throws {
+    // Words, a tool call, then more words: the deltas and the call come out as they stream, and the second
+    // block starts with a blank line, in the progress and in streamedText alike.
+    func delta(_ t: String) -> String {
+        #"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\#(t)"}}}"#
+    }
+    let tool = #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tu1","name":"Read","input":{"file_path":"/tmp/notes.md"}}]}}"#
+    let script = ["read -r said", "echo '\(fakeInit)'", "echo '\(delta("Let me "))'", "echo '\(delta("check."))'",
+                  "echo '\(tool)'", "echo '\(delta("Found it."))'", "echo '\(fakeResult)'", "cat >/dev/null"].joined(separator: "\n")
+    let path = try fakeClaude(script)
+    onMain {
+        let seen = Progressed()
+        let run = ClaudeProcess(executable: path, arguments: [], workdir: FileManager.default.temporaryDirectory.path,
+                                prompt: "check", timeout: 20, permissions: { _ in }, progress: { seen.add($0) })
+        guard case .success(let turn)? = finish(run) else { return check(false, "turn didn't finish") }
+        let read = ToolCall(name: "Read", input: .object(["file_path": .string("/tmp/notes.md")]))
+        check(seen.all == [.text("Let me "), .text("check."), .tools([read]), .text("\n\nFound it.")], "progress \(seen.all)")
+        check(turn.streamedText == "Let me check.\n\nFound it.", "streamed \(turn.streamedText.debugDescription)")
     }
 }

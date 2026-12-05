@@ -2,7 +2,9 @@ import Combine
 import Foundation
 
 // COMMS: hold to talk to Dax. One turn is listen → transcribe (mlx-audio) → ask (`claude -p`) → speak
-// (mlx-audio, her cloned voice). The model drives the turn through four small protocols, so the real
+// (mlx-audio, her cloned voice). She speaks each sentence as soon as it has streamed (SentenceStream,
+// CommsVoice), and the status line says which tool she's using (ToolStatus). Pressing the hotkey or TALK while
+// she's busy cuts her off and listens. The model drives the turn through four small protocols, so the real
 // microphone, speech server, CLI and speakers stay in thin adapters and tests can use fakes.
 
 enum MicAccess { case granted, undetermined, denied }
@@ -15,8 +17,10 @@ enum MicAccess { case granted, undetermined, denied }
 
 @MainActor protocol CommsAgent: AnyObject {
     /// Runs one turn. `permissions` hears, on the main thread, each tool that needs a yes or no; the turn
-    /// waits until `answer` gives one.
-    func send(_ prompt: String, resume: String?, permissions: @escaping @MainActor (PermissionEvent) -> Void) async throws -> ClaudeTurn
+    /// waits until `answer` gives one. `progress` hears her reply's text and tool calls as they stream, also on
+    /// the main thread and before the turn returns.
+    func send(_ prompt: String, resume: String?, permissions: @escaping @MainActor (PermissionEvent) -> Void,
+              progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn
     func answer(_ request: PermissionRequest, allow: Bool)
     func cancel()
 }
@@ -127,13 +131,19 @@ final class CommsModel: ObservableObject {
     @Published var hotkeyHint: String?
     /// How many questions are waiting, the one shown included.
     @Published private(set) var approvalsWaiting = 0
+    /// What she's doing while she works, from her latest tool call ("SEARCHING SLACK"); nil once she's
+    /// writing her answer, and between turns.
+    @Published private(set) var activity: String?
     /// A pinned panel doesn't close by itself.
     @Published var pinned = false {
         didSet { pinned ? cancelAutoClose() : scheduleAutoClose() }
     }
 
     /// Replies are shown, not spoken. Resets at launch, and on moving to the flyout, which has no MUTE to show it.
-    @Published var muted = false
+    /// Muting while she talks stops her at once.
+    @Published var muted = false {
+        didSet { if muted && !oldValue { voice?.hush() } }
+    }
     /// DOCK / POP OUT: the app writes dax.display; the model doesn't write config itself.
     var onSwitchDisplay: ((DaxDisplay) -> Void)?
 
@@ -173,6 +183,14 @@ final class CommsModel: ObservableObject {
     private var pending: [PermissionRequest] = []
     /// Tool uses you said no to, so the result's denials don't ask you again.
     private var deniedHere: Set<String> = []
+    /// The turn in flight: `claude` is running (from working until its result).
+    private var agentRunning = false
+    /// Its result has arrived, so cutting it short counts as done rather than ended.
+    private var answered = false
+    /// Her voice for the turn in flight, and her reply as it streams.
+    private var voice: CommsVoice?
+    private var sentences = SentenceStream()
+    private var liveReply = ""
     private static let micPrompt = "ALLOW THE MICROPHONE WHEN MACOS ASKS"
 
     init(config: DaxConfig, speech: CommsSpeech, agent: CommsAgent, recorder: CommsRecorder, player: CommsPlayer,
@@ -190,9 +208,12 @@ final class CommsModel: ObservableObject {
 
     /// The hotkey went down: the mic starts at once, so the first word isn't lost, but the panel shows only
     /// once the hold has lasted long enough to count.
+    /// While she's busy, the press cuts her off first, so a tap just stops her.
     func hotkeyPressed() {
-        // Ignored while TALK is already recording or she's busy, so its release can't end someone else's turn.
-        guard config.enabled, state != .listening, !state.isBusy, hold.press(at: now()) != nil else { return }
+        // Ignored while TALK is already recording, so its release can't end someone else's turn, and while a
+        // question waits for APPROVE or DENY.
+        guard config.enabled, state != .listening, !isAwaiting, hold.press(at: now()) != nil else { return }
+        if state.isBusy { cutIn() }
         beginListening(revealAfter: HoldToTalk.minimumHold)
     }
 
@@ -204,15 +225,19 @@ final class CommsModel: ObservableObject {
         }
     }
 
-    /// The COMMS button and the menu: the first click listens, the second sends.
+    /// The COMMS button and the menu: the first click listens (cutting her off if she's busy), the second sends.
     func toggle() {
         guard config.enabled else { return }
         if state == .listening {
             finishListening()
-        } else {
+        } else if canTalk {
+            if state.isBusy { cutIn() }
             beginListening(revealAfter: 0)
         }
     }
+
+    /// Whether TALK and the hotkey start listening: always, except while a question waits for APPROVE or DENY.
+    var canTalk: Bool { config.enabled && !isAwaiting }
 
     /// The close cap or Esc: ends the turn (mic, Claude, her voice) and puts the surface away.
     func close() {
@@ -227,22 +252,38 @@ final class CommsModel: ObservableObject {
 
     /// END: stops the turn (mic, Claude, her voice; denies what's waiting) and leaves the surface out.
     func endTurn() {
+        stopTurn()
+        hold = HoldToTalk()
+        revealWork?.cancel()
+        cancelAutoClose()
+        notice = nil
+        state = .standby
+        setFocus(false)
+    }
+
+    /// Barge-in: the turn ends as END ends it, but the hotkey's hold and Spotify's pause stay, because you're
+    /// about to talk.
+    private func cutIn() {
+        stopTurn()
+        state = .standby
+    }
+
+    /// Stops the turn in flight, or the mic: what END and a cut-in share.
+    private func stopTurn() {
         endCurrentExchange()
         turnID += 1
         turnTask?.cancel()
         turnTask = nil
         denyPending()
         agent.cancel()
+        voice?.stop()
+        voice = nil
         player.stop()
         if state == .listening { recorder.cancel() }
-        hold = HoldToTalk()
-        revealWork?.cancel()
-        cancelAutoClose()
+        agentRunning = false
+        activity = nil
         level = 0
         workingSince = nil
-        notice = nil
-        state = .standby
-        setFocus(false)
     }
 
     func switchDisplay(to display: DaxDisplay) { onSwitchDisplay?(display) }
@@ -393,30 +434,41 @@ final class CommsModel: ObservableObject {
             workingSince = now()
             pending = []
             deniedHere = []
+            startVoice(id)
 
             let turn = try await ask(Self.message(said: said, briefing: config.briefing ? briefing?() : nil), id)
             guard isCurrent(id) else { return }
+            agentRunning = false
             workingSince = nil
             pending = []
             approvalsWaiting = 0
+            activity = nil
             if let r = turn.result, r.isError {
                 return fail(CommsProblem(title: "CLAUDE ERROR", fix: r.text.isEmpty ? r.subtype : r.text))
             }
-            let reply = (turn.result?.text ?? turn.streamedText).trimmingCharacters(in: .whitespacesAndNewlines)
+            // Progress arrives before the result; these only guard against text that never streamed: a tail, or
+            // the final answer.
+            if !liveReply.isEmpty, turn.streamedText.count > liveReply.count, turn.streamedText.hasPrefix(liveReply) {
+                heard(String(turn.streamedText.dropFirst(liveReply.count)))
+            }
+            if !liveReply.isEmpty, let final = turn.result?.text.trimmingCharacters(in: .whitespacesAndNewlines),
+               !final.isEmpty, !liveReply.contains(final) {
+                heard("\n\n" + final)
+            }
+            let streamed = !liveReply.isEmpty
+            let reply = (streamed ? liveReply : turn.result?.text ?? turn.streamedText).trimmingCharacters(in: .whitespacesAndNewlines)
             if let i = exchanges.firstIndex(where: { $0.id == exchange }) { exchanges[i].dax = reply }
+            answered = true
 
-            let chunks = muted ? [] : SpeechText.chunks(SpeechText.plain(reply))
-            if !chunks.isEmpty {
+            // The rest of her reply: its last sentence, or all of it if nothing streamed.
+            say(streamed ? sentences.flush() : SpeechText.chunks(SpeechText.plain(reply)))
+            if let voice, voice.isBusy {
                 state = .speaking
-                // Synthesizes the next chunk while the one before plays.
-                for chunk in chunks {
-                    let audio = try await speech.speak(chunk)
-                    guard isCurrent(id) else { return }
-                    try player.enqueue(audio)
-                }
-                await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in player.finish { done.resume() } }
+                await voice.drain()
                 guard isCurrent(id) else { return }
             }
+            if let error = voice?.error { return fail(Self.problem(for: error, config: config)) }
+            voice = nil
             let denials = (turn.result?.denials ?? []).filter { !deniedHere.contains($0.toolUseID) }
             setStatus(denials.isEmpty ? .done : .denied)
             currentExchange = nil
@@ -446,6 +498,51 @@ final class CommsModel: ObservableObject {
         return nextMissionID
     }
 
+    // MARK: Her reply as it streams
+
+    private func startVoice(_ id: Int) {
+        let voice = CommsVoice(speech: speech, player: player)
+        voice.onPlaying = { [weak self] on in self?.voicePlaying(on, turn: id) }
+        self.voice = voice
+        sentences = SentenceStream()
+        liveReply = ""
+        answered = false
+        activity = nil
+        agentRunning = true
+    }
+
+    private func progress(_ event: TurnProgress, turn id: Int) {
+        guard id == turnID, agentRunning else { return }
+        switch event {
+        case .text(let piece):
+            heard(piece)
+        case .tools(let calls):
+            activity = ToolStatus.line(calls)
+            // What she said before the call is all she'll say until it's done.
+            say(sentences.flush())
+        }
+    }
+
+    /// A piece of her reply: into the log line, and into her voice once a sentence is complete.
+    private func heard(_ piece: String) {
+        activity = nil
+        liveReply += piece
+        if let id = currentExchange, let i = exchanges.firstIndex(where: { $0.id == id }) { exchanges[i].dax = liveReply }
+        say(sentences.append(piece))
+    }
+
+    private func say(_ chunks: [String]) {
+        guard !muted, let voice else { return }
+        chunks.forEach { voice.say($0) }
+    }
+
+    /// Speaking while her audio plays; back to working when it runs out before `claude` is done.
+    private func voicePlaying(_ on: Bool, turn id: Int) {
+        guard id == turnID else { return }
+        if on, state == .working { state = .speaking }
+        if !on, state == .speaking, agentRunning { state = .working }
+    }
+
     /// What goes to Claude: the panel's briefing, when there is one, then what you said.
     nonisolated static func message(said: String, briefing: String?) -> String {
         guard let briefing, !briefing.isEmpty else { return said }
@@ -457,11 +554,12 @@ final class CommsModel: ObservableObject {
         let cfg = config
         let resume = sessions.current(now: now(), daily: cfg.newSessionDaily, workdir: cfg.workdir)
         let asked: @MainActor (PermissionEvent) -> Void = { [weak self] event in self?.permission(event, turn: id) }
-        var turn = try await agent.send(said, resume: resume, permissions: asked)
+        let streamed: @MainActor (TurnProgress) -> Void = { [weak self] event in self?.progress(event, turn: id) }
+        var turn = try await agent.send(said, resume: resume, permissions: asked, progress: streamed)
         if resume != nil, turn.isStaleResume {
             guard isCurrent(id) else { throw ClaudeRunError.cancelled }
             sessions.clear()
-            turn = try await agent.send(said, resume: nil, permissions: asked)
+            turn = try await agent.send(said, resume: nil, permissions: asked, progress: streamed)
         }
         if let session = turn.sessionID ?? turn.result?.sessionID, session != resume, turn.result?.isError != true {
             try? sessions.save(DaxSession(id: session, started: now(), workdir: cfg.workdir))
@@ -489,7 +587,7 @@ final class CommsModel: ObservableObject {
         switch event {
         case .asked(let r):
             // A question from a turn that's over gets a no.
-            guard id == turnID, state == .working || isAwaiting else { return agent.answer(r, allow: false) }
+            guard id == turnID, agentRunning else { return agent.answer(r, allow: false) }
             pending.append(r)
         case .withdrawn(let requestID):
             pending.removeAll { $0.requestID == requestID }
@@ -502,16 +600,17 @@ final class CommsModel: ObservableObject {
         return false
     }
 
-    /// The oldest question, or back to working once none are left. The panel stays out while one waits.
+    /// The oldest question, or back to working (or speaking) once none are left. The panel stays out while one
+    /// waits.
     private func showNextQuestion() {
         approvalsWaiting = pending.count
-        guard state == .working || isAwaiting else { return }
+        guard agentRunning else { return }
         if let next = pending.first {
             if state != .awaitingApproval(next) { state = .awaitingApproval(next) }
             setStatus(.waiting)
             open()
-        } else {
-            state = .working
+        } else if isAwaiting {
+            state = voice?.isPlaying == true ? .speaking : .working
             setStatus(.active)
         }
     }
@@ -522,10 +621,9 @@ final class CommsModel: ObservableObject {
         if let m = missions.firstIndex(where: { $0.id == exchanges[i].mission }) { missions[m].status = status }
     }
 
-    /// The turn is cut short: it counts as done if she had already answered, otherwise ended.
+    /// The turn is cut short: it counts as done if her answer had arrived, otherwise ended.
     private func endCurrentExchange() {
-        guard let id = currentExchange else { return }
-        let answered = exchanges.first { $0.id == id }?.dax != nil
+        guard currentExchange != nil else { return }
         setStatus(answered ? .done : .ended)
         currentExchange = nil
     }
@@ -540,6 +638,10 @@ final class CommsModel: ObservableObject {
     private func fail(_ problem: CommsProblem) {
         if problem.title == Self.offlineNote { standbyNote = Self.offlineNote }
         denyPending()
+        voice?.stop()
+        voice = nil
+        agentRunning = false
+        activity = nil
         player.stop()
         setStatus(.fault)
         currentExchange = nil
@@ -587,8 +689,9 @@ final class CommsModel: ObservableObject {
     func stage(_ state: CommsState, exchanges: [CommsExchange], level: Float = 0, workingSince: Date? = nil,
                notice: String? = nil, open: Bool = true, waiting: Int = 0,
                exchangeCount: Int? = nil, channelOpened: Date? = nil,
-               missions: [CommsMission] = [], openMission: Int? = nil) {
+               missions: [CommsMission] = [], openMission: Int? = nil, activity: String? = nil) {
         self.state = state
+        self.activity = activity
         approvalsWaiting = waiting
         self.exchanges = exchanges
         self.missions = missions
