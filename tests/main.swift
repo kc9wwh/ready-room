@@ -14,7 +14,7 @@ func run(_ name: String, _ body: () throws -> Void) {
     do { try body() } catch { failures.append("\(name) — threw \(error)") }
 }
 
-let allTests: [(String, () throws -> Void)] = modelTests + geometryTests + fileTests + editorTests
+let allTests: [(String, () throws -> Void)] = modelTests + geometryTests + fileTests + editorTests + commsSidePanelTests
     + claudeStreamTests + claudeControlTests + claudeProcessTests + audioResampleTests + voiceProfileTests + holdToTalkTests + daxSessionTests + speechTextTests + commsSupportTests
     + commsModelTests + daxDisplayTests + vizSignalTests
 for (name, body) in allTests { run(name, body) }

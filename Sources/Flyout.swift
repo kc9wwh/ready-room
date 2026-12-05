@@ -146,9 +146,14 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
     }
 
     /// In front while it has the keyboard; otherwise back onto the desktop, still open, until clicked again.
+    /// The level rule shared by every grow-out window: floating only while focused, else on the desktop.
+    static func overlayLevel(focused: Bool) -> NSWindow.Level {
+        focused ? .floating : desktopOverlayLevel
+    }
+
     private func updateLevel() {
         let focused = NSApp.isActive && panel.isKeyWindow
-        panel.level = focused ? .floating : desktopOverlayLevel
+        panel.level = Self.overlayLevel(focused: focused)
         state.focused = focused
     }
 }
