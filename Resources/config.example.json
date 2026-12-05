@@ -50,6 +50,7 @@
     "turnTimeoutSeconds": 300,
     "autoCloseSeconds": 8,
     "newSessionDaily": true,
-    "pauseSpotify": true
+    "pauseSpotify": true,
+    "briefing": true
   }
 }

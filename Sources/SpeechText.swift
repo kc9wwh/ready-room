@@ -1,10 +1,12 @@
 import Foundation
 
 /// Turns her reply into what the voice should say: markdown goes, links read as their text, bare URLs as
-/// "a link", and the text is cut into chunks of at most `maxChunk` characters at sentence ends, because
-/// Qwen3-TTS voice clones speed up on long inputs.
+/// "a link", and the text is cut into one sentence per chunk: her first sentence plays while the next is
+/// synthesized, rather than after the whole reply, and Qwen3-TTS voice clones speed up on long inputs.
 enum SpeechText {
     static let maxChunk = 250
+    /// A sentence shorter than this ("Sure thing.") is joined to the next.
+    static let minChunk = 24
 
     static func plain(_ markdown: String) -> String {
         var text = markdown.replacingOccurrences(of: "\r\n", with: "\n")
@@ -66,16 +68,16 @@ enum SpeechText {
         return out
     }
 
-    /// Whole sentences packed into chunks of at most `max` characters; a longer sentence is split at a
-    /// comma, semicolon or space near the limit.
-    static func chunks(_ text: String, max: Int = maxChunk) -> [String] {
+    /// One sentence per chunk, a very short one joined to what follows; a sentence over `max` characters is
+    /// split at a comma, semicolon or space near the limit.
+    static func chunks(_ text: String, max: Int = maxChunk, min: Int = minChunk) -> [String] {
         var out: [String] = []
         var current = ""
         for sentence in sentences(text) {
             for piece in split(sentence, max: max) {
                 if current.isEmpty {
                     current = piece
-                } else if current.count + 1 + piece.count <= max {
+                } else if current.count < min && current.count + 1 + piece.count <= max {
                     current += " " + piece
                 } else {
                     out.append(current)

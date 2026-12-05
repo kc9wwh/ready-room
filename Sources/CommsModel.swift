@@ -121,6 +121,8 @@ final class CommsModel: ObservableObject {
     var config: DaxConfig
     /// True while COMMS wants quiet (listening through speaking), false after; pauses and resumes Spotify.
     var onAudioFocus: ((Bool) -> Void)?
+    /// What the panel shows right now, as a block to start her message with (DaxBriefing).
+    var briefing: (() -> String?)?
 
     private let speech: CommsSpeech
     private let agent: CommsAgent
@@ -340,7 +342,7 @@ final class CommsModel: ObservableObject {
             pending = []
             deniedHere = []
 
-            let turn = try await ask(said, id)
+            let turn = try await ask(Self.message(said: said, briefing: config.briefing ? briefing?() : nil), id)
             guard isCurrent(id) else { return }
             workingSince = nil
             pending = []
@@ -371,6 +373,12 @@ final class CommsModel: ObservableObject {
             guard isCurrent(id) else { return }
             fail(Self.problem(for: error, config: config))
         }
+    }
+
+    /// What goes to Claude: the panel's briefing, when there is one, then what you said.
+    nonisolated static func message(said: String, briefing: String?) -> String {
+        guard let briefing, !briefing.isEmpty else { return said }
+        return briefing + "\n\n" + said
     }
 
     /// Resumes today's conversation; if Claude Code no longer has it, starts a new one.

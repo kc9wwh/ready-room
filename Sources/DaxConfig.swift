@@ -22,6 +22,9 @@ struct DaxConfig: Equatable {
     var autoCloseSeconds: Double = 8
     var newSessionDaily = true
     var pauseSpotify = true
+    /// Starts each message with what the panel shows (time, weather, calendar, tasks), so she can answer
+    /// from it without looking anything up.
+    var briefing = true
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         workdir = Self.expand("~/repos/dax", home: home)
@@ -47,6 +50,7 @@ struct DaxConfig: Equatable {
         autoCloseSeconds = max(0, min(600, num(d["autoCloseSeconds"]) ?? autoCloseSeconds))
         newSessionDaily = (d["newSessionDaily"] as? Bool) ?? newSessionDaily
         pauseSpotify = (d["pauseSpotify"] as? Bool) ?? pauseSpotify
+        briefing = (d["briefing"] as? Bool) ?? briefing
     }
 
     /// `~` and `~/…` become absolute, and a trailing slash goes.

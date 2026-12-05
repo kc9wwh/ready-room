@@ -5,6 +5,7 @@ let speechTextTests: [(String, () throws -> Void)] = [
     ("testLinksAndURLs", testLinksAndURLs),
     ("testChunksAtSentences", testChunksAtSentences),
     ("testChunksNeverExceedCap", testChunksNeverExceedCap),
+    ("testChunksOneSentenceEach", testChunksOneSentenceEach),
 ]
 
 func testMarkdownStripped() {
@@ -41,4 +42,14 @@ func testChunksNeverExceedCap() {
     check(chunks.joined(separator: " ").split(separator: " ").count == long.split(separator: " ").count, "words lost or added")
     let noSpaces = String(repeating: "x", count: 600)
     check(SpeechText.chunks(noSpaces, max: 250).allSatisfy { $0.count <= 250 }, "unbroken text over the cap")
+}
+
+func testChunksOneSentenceEach() {
+    // Her first sentence plays while the next is synthesized, so it isn't held back for the whole reply.
+    let reply = "It's 41 degrees and overcast right now. The high today is 45, with a slight chance of rain this evening."
+    let c = SpeechText.chunks(reply)
+    check(c == ["It's 41 degrees and overcast right now.", "The high today is 45, with a slight chance of rain this evening."], "chunks \(c)")
+    // A sentence of a word or two is joined to the next, so no chunk is that short.
+    let short = SpeechText.chunks("Sure thing. It's 41 degrees and overcast right now. Bring a coat if you head out.")
+    check(short == ["Sure thing. It's 41 degrees and overcast right now.", "Bring a coat if you head out."], "short sentence \(short)")
 }
