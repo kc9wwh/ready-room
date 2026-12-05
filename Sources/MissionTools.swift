@@ -5,6 +5,10 @@ import Foundation
 /// when something's wrong.
 enum MissionTools {
     static let titleLimit = 40
+    /// The MCP server names, so Claude Code calls the tools `mcp__ready-room__start_mission` and
+    /// `mcp__ready-room-mission__issue_link`.
+    static let daxServer = "ready-room"
+    static let missionServer = "ready-room-mission"
 
     static let dax: [MCPTool] = [
         MCPTool(name: "start_mission",

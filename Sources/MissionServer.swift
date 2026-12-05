@@ -6,8 +6,8 @@ import Network
 /// made at launch (Dax's) or per run (each mission's, which also says whose folder it is). Claude Code reads the URL
 /// and token from a 0600 config file passed with `--mcp-config`.
 final class MissionServer: @unchecked Sendable {
-    static let daxName = "ready-room"
-    static let missionName = "ready-room-mission"
+    static let daxName = MissionTools.daxServer
+    static let missionName = MissionTools.missionServer
 
     private let control: MissionControl
     private let queue = DispatchQueue(label: "ready-room.mission-server")
@@ -193,4 +193,9 @@ private final class LockedBox<T>: @unchecked Sendable {
     init(_ value: T) { self.value = value }
     func get() -> T { lock.withLock { value } }
     func set(_ v: T) { lock.withLock { value = v } }
+}
+
+/// Lets the mission runner reach the server that's built after it, without keeping it alive.
+final class WeakRef<T: AnyObject>: @unchecked Sendable {
+    weak var value: T?
 }

@@ -12,6 +12,8 @@ let commsSupportTests: [(String, () throws -> Void)] = [
     ("testTranscriptionRequest", testTranscriptionRequest),
     ("testSpeechRequest", testSpeechRequest),
     ("testClaudeArguments", testClaudeArguments),
+    ("testArgumentsWithMissions", testArgumentsWithMissions),
+    ("testArgumentsWithoutMissions", testArgumentsWithoutMissions),
     ("testClaudePathOrder", testClaudePathOrder),
 ]
 
@@ -153,6 +155,24 @@ func testClaudeArguments() {
     }
     check(ClaudeRunner.spokenStyle.contains("markdown") && ClaudeRunner.spokenStyle.contains("URL"), "spoken style rules")
     check(ClaudeRunner.spokenStyle.contains("<ready-room>"), "she's told what the briefing block is")
+}
+
+func testArgumentsWithMissions() {
+    let args = ClaudeRunner.arguments(resume: "abc-123", spokenStyle: "Speak briefly.", missions: "/t/d.json")
+    check(Array(args.drop { $0 != "--mcp-config" }.prefix(2)) == ["--mcp-config", "/t/d.json"], "mcp config: \(args)")
+    check(Array(args.drop { $0 != "--allowedTools" }.prefix(2)) == ["--allowedTools",
+          "mcp__ready-room__start_mission,mcp__ready-room__list_missions,mcp__ready-room__message_mission,mcp__ready-room__cancel_mission"],
+          "allowed: \(args)")
+    check(Array(args.drop { $0 != "--append-system-prompt" }.prefix(2)) == ["--append-system-prompt", "Speak briefly.\n\n" + ClaudeRunner.missionGuide],
+          "guide: \(args)")
+    check(Array(args.drop { $0 != "--resume" }.prefix(2)) == ["--resume", "abc-123"], "resume: \(args)")
+    check(ClaudeRunner.missionGuide.hasPrefix("Away missions: for anything that will take more than about a minute"), "guide text")
+}
+
+func testArgumentsWithoutMissions() {
+    let today = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+                 "--permission-prompt-tool", "stdio", "--append-system-prompt", "Speak briefly."]
+    check(ClaudeRunner.arguments(resume: nil, spokenStyle: "Speak briefly.", missions: nil) == today, "changed without missions")
 }
 
 func testClaudePathOrder() {

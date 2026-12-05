@@ -13,6 +13,11 @@ final class CommsController {
     let spectrum = SpectrumMonitor()
     /// One, shared by both surfaces: the side panel's VOICE and the flyout strip's small visualizer.
     let viz: VizDriver
+    /// The away missions: their cards, runs and questions.
+    let missions: MissionControl
+    private let missionRunner: MissionRunner
+    private let missionServer: MissionServer
+    private var missionsStarted = false
     private let app: Model
     private let speech: MLXAudio
     private let runner: ClaudeRunner
@@ -48,6 +53,12 @@ final class CommsController {
         let cfg = app.cfg.dax
         speech = MLXAudio(config: cfg)
         runner = ClaudeRunner(config: cfg)
+        // The runner asks the server for each run's config; the server needs the control, which needs the runner.
+        let serverRef = WeakRef<MissionServer>()
+        missionRunner = MissionRunner(config: cfg, missionConfig: { serverRef.value?.missionConfig(for: $0) })
+        missions = MissionControl(agent: missionRunner, store: .standard, root: cfg.workdir + "/missions")
+        missionServer = MissionServer(control: missions)
+        serverRef.value = missionServer
         comms = CommsModel(config: cfg, speech: speech, agent: runner, recorder: recorder,
                            player: VoicePlayer(spectrum: spectrum))
         viz = VizDriver(comms: comms, spectrum: spectrum)
@@ -60,7 +71,34 @@ final class CommsController {
             AppConfig.setDax("display", "\"\(display.rawValue)\"")
             self?.app.tick()
         }
-        comms.briefing = { [weak app] in app.map { Self.briefing($0).text } }
+        comms.briefing = { [weak app, weak missions] in
+            guard let app else { return nil }
+            var briefing = Self.briefing(app)
+            if let missions {
+                briefing.missions = missions.briefingLines()
+                missions.markReported()
+            }
+            return briefing.text
+        }
+        startMissions(cfg)
+    }
+
+    /// Her mission tools, once COMMS is on. If the server can't start, she runs without them.
+    private func startMissions(_ cfg: DaxConfig) {
+        guard cfg.enabled, !missionsStarted else { return }
+        missionsStarted = true
+        do {
+            runner.missionsConfig = try missionServer.start()
+        } catch {
+            runner.missionsConfig = nil
+            NSLog("Ready Room: away missions are off; the mission server didn't start: %@", error.localizedDescription)
+        }
+    }
+
+    /// Quitting: open mission questions get a no, runs stop, and the server closes.
+    func shutdown() {
+        missions.shutdown()
+        missionServer.stop()
     }
 
     /// The panel as it is now, for the top of her message. A section that's off, or a calendar Ready Room
@@ -146,6 +184,8 @@ final class CommsController {
         comms.config = cfg
         speech.config = cfg
         runner.config = cfg
+        missionRunner.config = cfg
+        startMissions(cfg)
         recorder.maxSeconds = cfg.maxRecordSeconds
         // The display mode, the visualizer or COMMS itself may have changed: put her where the config says.
         flyoutWindow?.sync()

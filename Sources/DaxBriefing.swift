@@ -52,11 +52,18 @@ struct DaxBriefing {
     var tasks: [TodoItem]?
     var hour24 = false
     var calendar = Calendar.current
+    /// One line per away mission card (`MissionControl.briefingLines`); nil or empty leaves the block out.
+    var missions: [String]?
 
     var text: String {
         let lines = ["<ready-room>", "Now: \(format(now, "EEEE, MMMM d, yyyy")), \(time(now)) \(zone)."]
-            + weatherLines + calendarLines + taskLines + ["</ready-room>"]
+            + weatherLines + calendarLines + taskLines + missionLines + ["</ready-room>"]
         return lines.joined(separator: "\n")
+    }
+
+    private var missionLines: [String] {
+        guard let missions, !missions.isEmpty else { return [] }
+        return ["Away missions:"] + missions.map { "- \($0)" }
     }
 
     // MARK: Weather
