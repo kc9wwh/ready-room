@@ -1,0 +1,22 @@
+import Foundation
+
+/// When the COMMS side panel floats over the app in front. It never takes the keyboard when it shows, so at
+/// desktop level it would open behind that app. It floats while she's live, and for a linger after her turn ends
+/// or after it opens while she's idle, so a reply or a fault can be read before it drops back to the desktop.
+/// The linger is `dax.autoCloseSeconds` (0: none). CommsController owns the deadline and re-checks when it passes.
+enum CommsSidePanelFloat {
+    /// Whether it floats now. `isOpen`: the panel is shown; a hidden panel never floats.
+    static func floats(state: CommsState, isOpen: Bool, lingerUntil: Date?, now: Date) -> Bool {
+        guard isOpen else { return false }
+        if state.isLive { return true }
+        guard let until = lingerUntil else { return false }
+        return now < until
+    }
+
+    /// Whether a change starts the linger: the panel came out while she's idle, or her state moved to an idle one
+    /// (standby, needs approval, a fault) while it's out. A repeat with nothing changed, as on a move, doesn't.
+    static func startsLinger(wasOpen: Bool, isOpen: Bool, previous: CommsState, state: CommsState) -> Bool {
+        guard isOpen, !state.isLive else { return false }
+        return !wasOpen || previous != state
+    }
+}

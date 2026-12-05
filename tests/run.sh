@@ -9,6 +9,7 @@ swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name TodoT
   Sources/TodoModel.swift Sources/TodoGeometry.swift Sources/TodoFile.swift Sources/TodoStore.swift Sources/TodoEditor.swift \
   Sources/Util.swift Sources/DaxConfig.swift Sources/ClaudeStream.swift Sources/ClaudeControl.swift Sources/ClaudeRunner.swift Sources/ClaudeProcess.swift Sources/VoiceProfile.swift \
   Sources/HoldToTalk.swift Sources/DaxSession.swift Sources/SpeechText.swift Sources/WAV.swift Sources/AudioResample.swift Sources/OutputLatency.swift Sources/MLXAudio.swift \
-  Sources/CommsModel.swift Sources/Weather.swift Sources/Config.swift Sources/DaxBriefing.swift \
+  Sources/CommsMission.swift Sources/CommsModel.swift Sources/VizSignal.swift Sources/CommsSidePanelGeometry.swift Sources/CommsSidePanelFloat.swift Sources/OverlayLevel.swift \
+  Sources/Weather.swift Sources/Config.swift Sources/DaxBriefing.swift \
   tests/*.swift -o build/todo-tests
 build/todo-tests

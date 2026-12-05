@@ -9,6 +9,8 @@ struct CommsFlyoutRoot: View {
     @ObservedObject var comms: CommsModel
     @ObservedObject var state: CommsFlyoutState
     let spectrum: SpectrumMonitor
+    /// Not observed here: only the strip's small visualizer redraws as it publishes frames.
+    let viz: VizDriver
 
     var body: some View {
         GeometryReader { _ in
@@ -16,9 +18,12 @@ struct CommsFlyoutRoot: View {
             let r = state.panelRect
             // Reaches back to the flyout window's left edge, which is the COMMS row's right edge.
             let arm = TodoArm(y: (state.anchorY - r.minY) / s, length: r.minX / s)
+            let cfg = comms.config
             ZStack(alignment: .topLeading) {
                 Color.clear
-                CommsPanel(model: model, comms: comms, spectrum: spectrum, arm: arm, contentShown: state.phase == .open)
+                CommsPanel(model: model, comms: comms, spectrum: spectrum, arm: arm, contentShown: state.phase == .open,
+                           meters: cfg.visualizerInFlyout ? .visualizer(cfg.visualizer, viz) : .bars,
+                           dock: { comms.switchDisplay(to: .panel) })
                     .flyoutScaled(size: r.size, scale: s)
                     .modifier(FlyoutGrow(phase: state.phase, rect: r, anchorY: state.anchorY, scale: s))
             }
@@ -34,18 +39,22 @@ struct CommsPanel: View {
     let spectrum: SpectrumMonitor
     var arm: TodoArm? = nil
     var contentShown = true
+    /// What the strip draws while she listens and speaks: bars, or the chosen visualizer at mini size.
+    var meters: StripMeters = .bars
+    /// DOCK ▸ in the title bar, when set: moves her to the side panel.
+    var dock: (() -> Void)? = nil
 
     var body: some View {
         let t = model.theme
         TodoPanelFrame(theme: t, cfg: model.cfg, title: "COMMS · \(comms.config.name)",
                        footer: comms.hotkeyHint.map { "HOLD \($0) TO TALK" } ?? "CLICK TALK TO TALK",
-                       arm: arm, contentShown: contentShown, railOverride: commsHex(comms.state, t),
+                       arm: arm, contentShown: contentShown, railOverride: commsHex(comms.state, t), dock: dock,
                        pinned: comms.pinned, togglePin: { comms.pinned.toggle() }, close: { comms.close() }) {
             VStack(alignment: .leading, spacing: 8) {
                 CommsLog(theme: t, exchanges: comms.exchanges, name: comms.config.name, hint: comms.hotkeyHint)
                     .frame(maxHeight: .infinity)
                 Rectangle().fill(t("lineDim")).frame(height: 2)
-                CommsStrip(theme: t, comms: comms, spectrum: spectrum)
+                CommsStrip(theme: t, comms: comms, spectrum: spectrum, meters: meters)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -110,11 +119,23 @@ struct CommsLog: View {
     }
 }
 
+/// What the strip draws beside its words while she listens, works and speaks.
+enum StripMeters {
+    /// The mic level, a working sweep and her voice's spectrum: the flyout as first built.
+    case bars
+    /// The chosen visualizer, small, beside the label while listening and speaking; the rest as `.bars`.
+    case visualizer(DaxVisualizerKind, VizDriver)
+    /// Words only, for the side panel, whose VOICE section draws the visualizer above the strip.
+    case none
+}
+
 /// What's happening now, under the conversation.
 struct CommsStrip: View {
     let theme: Theme
     @ObservedObject var comms: CommsModel
-    let spectrum: SpectrumMonitor
+    /// Her voice's spectrum, drawn by `.bars` while she speaks.
+    var spectrum: SpectrumMonitor? = nil
+    var meters: StripMeters = .bars
 
     var body: some View {
         let t = theme
@@ -131,13 +152,19 @@ struct CommsStrip: View {
                     label("STANDING BY", t("dim"))
                 }
             case .listening:
-                Meter(percent: Double(comms.level) * 100, color: Color(hex: hex), off: t("dim").opacity(0.28), segments: 20)
-                label("LISTENING · RELEASE OR CLICK SEND", Color(hex: hex))
+                let listening = label("LISTENING · RELEASE OR CLICK SEND", Color(hex: hex))
+                switch meters {
+                case .bars:
+                    Meter(percent: Double(comms.level) * 100, color: Color(hex: hex), off: t("dim").opacity(0.28), segments: 20)
+                    listening
+                case .visualizer(let kind, let driver): beside(kind, driver, listening)
+                case .none: listening
+                }
             case .transcribing:
-                WorkingSweep(color: t("info"), off: t("dim").opacity(0.28))
+                if !wordsOnly { WorkingSweep(color: t("info"), off: t("dim").opacity(0.28)) }
                 label("TRANSCRIBING", t("info"))
             case .working:
-                WorkingSweep(color: t("info"), off: t("dim").opacity(0.28))
+                if !wordsOnly { WorkingSweep(color: t("info"), off: t("dim").opacity(0.28)) }
                 if let since = comms.workingSince {
                     TimelineView(.periodic(from: since, by: 1)) { ctx in
                         label("WORKING · \(elapsedText(ctx.date.timeIntervalSince(since)))", t("info"))
@@ -146,8 +173,18 @@ struct CommsStrip: View {
                     label("WORKING", t("info"))
                 }
             case .speaking:
-                SpectrumBars(spectrum: spectrum, theme: t)
-                label("\(comms.config.name) SPEAKING", t("info"))
+                let speaking = label("\(comms.config.name) SPEAKING", t("info"))
+                switch meters {
+                case .bars:
+                    if let spectrum { SpectrumBars(spectrum: spectrum, theme: t) }
+                    speaking
+                case .visualizer(let kind, let driver): beside(kind, driver, speaking)
+                case .none:
+                    speaking
+                    if let line = replyStart {
+                        Text(line).font(lfont(15)).foregroundColor(t("text")).lineLimit(1).truncationMode(.tail)
+                    }
+                }
             case .awaitingApproval(let r):
                 HStack(spacing: 8) {
                     label("\(comms.config.name) WANTS TO USE", t("warn"))
@@ -159,7 +196,8 @@ struct CommsStrip: View {
                     TodoPill(theme: t, label: "APPROVE", hex: t.hexValue("warn"), on: true, width: 84) { comms.approve() }
                     TodoPill(theme: t, label: "DENY", hex: t.hexValue("pill"), on: true, width: 64) { comms.deny() }
                     Spacer()
-                    fix("ESC DENIES AND ENDS")
+                    // In the side panel, Esc hides the panel instead.
+                    if !wordsOnly { fix("ESC DENIES AND ENDS") }
                 }
                 .padding(.top, 2)
             case .needsApproval(let denials):
@@ -177,6 +215,24 @@ struct CommsStrip: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// `.none`: no working sweep and no Esc hint, which the flyout's strip keeps.
+    private var wordsOnly: Bool {
+        if case .none = meters { return true }
+        return false
+    }
+
+    /// The first line of her reply, while she speaks it.
+    private var replyStart: String? {
+        comms.exchanges.last?.dax?.split(whereSeparator: \.isNewline).first.map(String.init)
+    }
+
+    private func beside(_ kind: DaxVisualizerKind, _ driver: VizDriver, _ text: some View) -> some View {
+        HStack(spacing: 10) {
+            StripVisualizer(kind: kind, driver: driver, theme: theme)
+            text
+        }
+    }
+
     private var settingsPath: String {
         (comms.config.workdir as NSString).abbreviatingWithTildeInPath + "/.claude/settings.json"
     }
@@ -187,6 +243,17 @@ struct CommsStrip: View {
 
     private func fix(_ text: String) -> some View {
         Text(text).font(lfont(13)).foregroundColor(theme("dim")).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The strip's small visualizer, in a view of its own so only it redraws as the driver publishes frames.
+private struct StripVisualizer: View {
+    let kind: DaxVisualizerKind
+    @ObservedObject var driver: VizDriver
+    let theme: Theme
+
+    var body: some View {
+        DaxVisualizer(kind: kind, frame: driver.frame, theme: theme, height: VizSignal.miniHeight)
     }
 }
 

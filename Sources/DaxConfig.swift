@@ -1,5 +1,22 @@
 import Foundation
 
+/// Where Dax appears: a flyout out of the COMMS row, or a side panel on the right edge.
+enum DaxDisplay: String, CaseIterable { case flyout, panel }
+
+/// The animation that shows her state.
+enum DaxVisualizerKind: String, CaseIterable {
+    case ring, bloom, mesh, scope
+
+    var menuTitle: String {
+        switch self {
+        case .ring: return "Sensor Ring"
+        case .bloom: return "Bloom"
+        case .mesh: return "Ripple Field"
+        case .scope: return "Signal Trace"
+        }
+    }
+}
+
 /// The `dax` block of config.json: COMMS, the push-to-talk voice assistant. Every key is optional.
 struct DaxConfig: Equatable {
     var enabled = false
@@ -18,10 +35,15 @@ struct DaxConfig: Equatable {
     var voice = ""
     var maxRecordSeconds: Double = 60
     var turnTimeoutSeconds: Double = 300
-    /// How long the panel stays after she stops talking; 0 keeps it until closed.
+    /// How long the flyout stays after she stops talking; 0 keeps it until closed. Also how long the side panel
+    /// floats in front after she finishes, or after it opens while she's idle; 0, not at all.
     var autoCloseSeconds: Double = 8
     var newSessionDaily = true
     var pauseSpotify = true
+    var display: DaxDisplay = .flyout
+    var visualizer: DaxVisualizerKind = .ring
+    /// The flyout shows the visualizer instead of bars.
+    var visualizerInFlyout = true
     /// Starts each message with what the panel shows (time, weather, calendar, tasks), so she can answer
     /// from it without looking anything up.
     var briefing = true
@@ -50,6 +72,9 @@ struct DaxConfig: Equatable {
         autoCloseSeconds = max(0, min(600, num(d["autoCloseSeconds"]) ?? autoCloseSeconds))
         newSessionDaily = (d["newSessionDaily"] as? Bool) ?? newSessionDaily
         pauseSpotify = (d["pauseSpotify"] as? Bool) ?? pauseSpotify
+        if let v = str(d["display"])?.trimmingCharacters(in: .whitespaces).lowercased(), let x = DaxDisplay(rawValue: v) { display = x }
+        if let v = str(d["visualizer"])?.trimmingCharacters(in: .whitespaces).lowercased(), let x = DaxVisualizerKind(rawValue: v) { visualizer = x }
+        visualizerInFlyout = (d["visualizerInFlyout"] as? Bool) ?? visualizerInFlyout
         briefing = (d["briefing"] as? Bool) ?? briefing
     }
 
@@ -63,5 +88,106 @@ struct DaxConfig: Equatable {
         }
         while p.count > 1 && p.hasSuffix("/") { p.removeLast() }
         return p
+    }
+}
+
+// MARK: - In-place writer
+
+extension DaxConfig {
+    /// The config text with `dax.<key>` set to `literal` (JSON text: "\"panel\"", "true"), or nil if there's no
+    /// `dax` object. Only that value changes; the rest of the text stays byte for byte, a leading UTF-8 byte order
+    /// mark included.
+    static func settingKey(_ key: String, to literal: String, in text: String) -> String? {
+        let b = Array(text.utf8)
+        let root = skipSpace(b, b.starts(with: utf8BOM) ? utf8BOM.count : 0)
+        guard root < b.count, b[root] == UInt8(ascii: "{"),
+              let dax = valueSpan("dax", inObjectAt: root, in: b), b[dax.lowerBound] == UInt8(ascii: "{") else { return nil }
+        if let old = valueSpan(key, inObjectAt: dax.lowerBound, in: b) {
+            return splice(b, old, literal)
+        }
+        let after = dax.lowerBound + 1
+        let at = after..<after
+        let first = skipSpace(b, after)
+        let entry = "\"\(key)\": \(literal)"
+        if first >= b.count || b[first] == UInt8(ascii: "}") { return splice(b, at, entry) }
+        var eol = after
+        while eol < b.count, b[eol] == 0x20 || b[eol] == 0x09 { eol += 1 }
+        if eol < b.count, b[eol] == 0x0A || b[eol] == 0x0D {
+            // The first key is on its own line: copy that line's break and indent.
+            var lineStart = eol
+            while lineStart < b.count, b[lineStart] == 0x0A || b[lineStart] == 0x0D { lineStart += 1 }
+            let breaks = String(decoding: b[eol..<lineStart], as: UTF8.self)
+            let indent = String(decoding: b[lineStart..<first], as: UTF8.self)
+            return splice(b, at, "\(breaks)\(indent)\(entry),")
+        }
+        return splice(b, at, "\(entry), ")
+    }
+
+    private static let utf8BOM: [UInt8] = [0xEF, 0xBB, 0xBF]
+
+    private static func splice(_ b: [UInt8], _ r: Range<Int>, _ s: String) -> String {
+        String(decoding: b[..<r.lowerBound] + Array(s.utf8) + b[r.upperBound...], as: UTF8.self)
+    }
+
+    private static func skipSpace(_ b: [UInt8], _ from: Int) -> Int {
+        var i = from
+        while i < b.count, [0x20, 0x09, 0x0A, 0x0D].contains(b[i]) { i += 1 }
+        return i
+    }
+
+    /// The index just past the string that starts at `from` (a quote), honouring `\` escapes.
+    private static func skipString(_ b: [UInt8], _ from: Int) -> Int? {
+        var i = from + 1
+        while i < b.count {
+            if b[i] == UInt8(ascii: "\\") { i += 2; continue }
+            if b[i] == UInt8(ascii: "\"") { return i + 1 }
+            i += 1
+        }
+        return nil
+    }
+
+    /// The index just past the JSON value that starts at `from`.
+    private static func skipValue(_ b: [UInt8], _ from: Int) -> Int? {
+        guard from < b.count else { return nil }
+        if b[from] == UInt8(ascii: "\"") { return skipString(b, from) }
+        if b[from] == UInt8(ascii: "{") || b[from] == UInt8(ascii: "[") {
+            var depth = 0, i = from
+            while i < b.count {
+                switch b[i] {
+                case UInt8(ascii: "\""):
+                    guard let e = skipString(b, i) else { return nil }
+                    i = e
+                    continue
+                case UInt8(ascii: "{"), UInt8(ascii: "["): depth += 1
+                case UInt8(ascii: "}"), UInt8(ascii: "]"):
+                    depth -= 1
+                    if depth == 0 { return i + 1 }
+                default: break
+                }
+                i += 1
+            }
+            return nil
+        }
+        var i = from
+        while i < b.count, ![0x2C, 0x7D, 0x5D, 0x20, 0x09, 0x0A, 0x0D].contains(b[i]) { i += 1 }
+        return i > from ? i : nil
+    }
+
+    /// The span of `key`'s value among the direct members of the object that starts at `start`.
+    private static func valueSpan(_ key: String, inObjectAt start: Int, in b: [UInt8]) -> Range<Int>? {
+        let want = Array(key.utf8)
+        var i = skipSpace(b, start + 1)
+        while i < b.count, b[i] == UInt8(ascii: "\"") {
+            guard let keyEnd = skipString(b, i) else { return nil }
+            var v = skipSpace(b, keyEnd)
+            guard v < b.count, b[v] == UInt8(ascii: ":") else { return nil }
+            v = skipSpace(b, v + 1)
+            guard let end = skipValue(b, v) else { return nil }
+            if Array(b[i + 1..<keyEnd - 1]) == want { return v..<end }
+            i = skipSpace(b, end)
+            guard i < b.count, b[i] == UInt8(ascii: ",") else { return nil }
+            i = skipSpace(b, i + 1)
+        }
+        return nil
     }
 }

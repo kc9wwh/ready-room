@@ -57,6 +57,7 @@ struct CommsExchange: Identifiable, Equatable {
     let id: Int
     let you: String
     var dax: String?
+    var status: MissionStatus = .active
 }
 
 enum CommsState: Equatable {
@@ -77,6 +78,9 @@ enum CommsState: Equatable {
         case .standby, .listening, .needsApproval, .error: return false
         }
     }
+
+    /// A turn is under way, listening included: from the mic opening until she's done or it's ended.
+    var isLive: Bool { isBusy || self == .listening }
 
     var label: String {
         switch self {
@@ -102,6 +106,10 @@ final class CommsModel: ObservableObject {
     @Published private(set) var level: Float = 0
     @Published private(set) var exchanges: [CommsExchange] = []
     @Published private(set) var workingSince: Date?
+    /// The first exchange of this conversation; nil after `newConversation`.
+    @Published private(set) var channelOpened: Date?
+    /// Every exchange this conversation, not capped by `historyLimit`.
+    @Published private(set) var exchangeCount = 0
     /// Whether the COMMS panel should be out.
     @Published private(set) var isOpen = false
     /// A passing word that isn't a fault, like the first-run microphone prompt.
@@ -118,7 +126,21 @@ final class CommsModel: ObservableObject {
         didSet { pinned ? cancelAutoClose() : scheduleAutoClose() }
     }
 
-    var config: DaxConfig
+    /// Replies are shown, not spoken. Resets at launch, and on moving to the flyout, which has no MUTE to show it.
+    @Published var muted = false
+    /// DOCK / POP OUT: the app writes dax.display; the model doesn't write config itself.
+    var onSwitchDisplay: ((DaxDisplay) -> Void)?
+
+    /// Switching surface while it's out keeps the turn and the questions; only the auto-close rule changes.
+    var config: DaxConfig {
+        didSet {
+            guard config.display != oldValue.display else { return }
+            if config.display == .flyout { muted = false }
+            guard isOpen else { return }
+            if config.display == .flyout { scheduleAutoClose() } else { cancelAutoClose() }
+        }
+    }
+    var isPanelMode: Bool { config.display == .panel }
     /// True while COMMS wants quiet (listening through speaking), false after; pauses and resumes Spotify.
     var onAudioFocus: ((Bool) -> Void)?
     /// What the panel shows right now, as a block to start her message with (DaxBriefing).
@@ -137,6 +159,8 @@ final class CommsModel: ObservableObject {
     private var revealWork: DispatchWorkItem?
     private var closeWork: DispatchWorkItem?
     private var nextExchangeID = 0
+    /// The exchange of the turn in flight, once it exists.
+    private var currentExchange: Int?
     private var hasFocus = false
     /// Questions from this turn, oldest (the one shown) first.
     private var pending: [PermissionRequest] = []
@@ -183,8 +207,20 @@ final class CommsModel: ObservableObject {
         }
     }
 
-    /// The close cap or Esc: ends the turn (mic, Claude, her voice) and puts the panel away.
+    /// The close cap or Esc: ends the turn (mic, Claude, her voice) and puts the surface away.
     func close() {
+        endTurn()
+        isOpen = false
+        notice = nil
+        setFocus(false)
+    }
+
+    /// Whether END has a turn to stop: from the mic opening until she's done.
+    var canEnd: Bool { state.isLive }
+
+    /// END: stops the turn (mic, Claude, her voice; denies what's waiting) and leaves the surface out.
+    func endTurn() {
+        endCurrentExchange()
         turnID += 1
         turnTask?.cancel()
         turnTask = nil
@@ -199,19 +235,20 @@ final class CommsModel: ObservableObject {
         workingSince = nil
         notice = nil
         state = .standby
-        isOpen = false
         setFocus(false)
     }
+
+    func switchDisplay(to display: DaxDisplay) { onSwitchDisplay?(display) }
 
     /// The status line in the panel: shows the conversation so far, or puts it away. Putting it away
     /// mid-turn only hides it; the turn carries on.
     func togglePanel() {
         guard config.enabled else { return }
         if isOpen {
-            if state.isBusy || state == .listening { hide() } else { close() }
+            if isPanelMode { hide() } else if state.isBusy || state == .listening { hide() } else { close() }
         } else {
             open()
-            scheduleAutoClose()
+            if !isPanelMode { scheduleAutoClose() }
         }
     }
 
@@ -231,9 +268,11 @@ final class CommsModel: ObservableObject {
 
     /// Forgets the conversation; the next turn starts a new one.
     func newConversation() {
-        close()
+        if isPanelMode { endTurn() } else { close() }
         sessions.clear()
         exchanges = []
+        exchangeCount = 0
+        channelOpened = nil
     }
 
     // MARK: Listening
@@ -337,6 +376,9 @@ final class CommsModel: ObservableObject {
             nextExchangeID += 1
             let exchange = nextExchangeID
             exchanges = Array((exchanges + [CommsExchange(id: exchange, you: said)]).suffix(Self.historyLimit))
+            currentExchange = exchange
+            if exchangeCount == 0 { channelOpened = now() }
+            exchangeCount += 1
             state = .working
             workingSince = now()
             pending = []
@@ -353,7 +395,7 @@ final class CommsModel: ObservableObject {
             let reply = (turn.result?.text ?? turn.streamedText).trimmingCharacters(in: .whitespacesAndNewlines)
             if let i = exchanges.firstIndex(where: { $0.id == exchange }) { exchanges[i].dax = reply }
 
-            let chunks = SpeechText.chunks(SpeechText.plain(reply))
+            let chunks = muted ? [] : SpeechText.chunks(SpeechText.plain(reply))
             if !chunks.isEmpty {
                 state = .speaking
                 // Synthesizes the next chunk while the one before plays.
@@ -366,6 +408,8 @@ final class CommsModel: ObservableObject {
                 guard isCurrent(id) else { return }
             }
             let denials = (turn.result?.denials ?? []).filter { !deniedHere.contains($0.toolUseID) }
+            setStatus(denials.isEmpty ? .done : .denied)
+            currentExchange = nil
             state = denials.isEmpty ? .standby : .needsApproval(denials)
             setFocus(false)
             if denials.isEmpty { scheduleAutoClose() }
@@ -437,10 +481,25 @@ final class CommsModel: ObservableObject {
         guard state == .working || isAwaiting else { return }
         if let next = pending.first {
             if state != .awaitingApproval(next) { state = .awaitingApproval(next) }
+            setStatus(.waiting)
             open()
         } else {
             state = .working
+            setStatus(.active)
         }
+    }
+
+    private func setStatus(_ status: MissionStatus) {
+        guard let id = currentExchange, let i = exchanges.firstIndex(where: { $0.id == id }) else { return }
+        exchanges[i].status = status
+    }
+
+    /// The turn is cut short: it counts as done if she had already answered, otherwise ended.
+    private func endCurrentExchange() {
+        guard let id = currentExchange else { return }
+        let answered = exchanges.first { $0.id == id }?.dax != nil
+        setStatus(answered ? .done : .ended)
+        currentExchange = nil
     }
 
     private func denyPending() {
@@ -454,6 +513,8 @@ final class CommsModel: ObservableObject {
         if problem.title == Self.offlineNote { standbyNote = Self.offlineNote }
         denyPending()
         player.stop()
+        setStatus(.fault)
+        currentExchange = nil
         workingSince = nil
         level = 0
         state = .error(problem)
@@ -471,7 +532,7 @@ final class CommsModel: ObservableObject {
 
     private func scheduleAutoClose() {
         cancelAutoClose()
-        guard isOpen, !pinned, config.autoCloseSeconds > 0 else { return }
+        guard isOpen, !pinned, !isPanelMode, config.autoCloseSeconds > 0 else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.pinned, !self.state.isBusy, self.state != .listening else { return }
             if case .needsApproval = self.state { return }
@@ -494,11 +555,15 @@ final class CommsModel: ObservableObject {
     }
 
     /// Puts the model in a given state without running a turn; for offline renders (tools/comms) only.
+    /// `exchangeCount` defaults to `exchanges.count`.
     func stage(_ state: CommsState, exchanges: [CommsExchange], level: Float = 0, workingSince: Date? = nil,
-               notice: String? = nil, open: Bool = true, waiting: Int = 0) {
+               notice: String? = nil, open: Bool = true, waiting: Int = 0,
+               exchangeCount: Int? = nil, channelOpened: Date? = nil) {
         self.state = state
         approvalsWaiting = waiting
         self.exchanges = exchanges
+        self.exchangeCount = exchangeCount ?? exchanges.count
+        self.channelOpened = channelOpened
         self.level = level
         self.workingSince = workingSince
         self.notice = notice

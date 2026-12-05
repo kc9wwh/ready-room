@@ -1,0 +1,115 @@
+import AppKit
+import SwiftUI
+
+// COMMS's dedicated right-side panel: one transparent borderless window at the screen's right edge, hosting
+// whatever content it's given. The sections inside clip in and out with masks driven by `state.revealed`; the
+// window frame never animates. It's separate from FlyoutWindow and never joins `FlyoutWindow.current`, but shares
+// its panel setup (`makeFlyoutPanel`) and level rule (`OverlayLevel`). It never takes the keyboard when it shows,
+// so its owner sets `floatsUnfocused` to float it over the app in front (`CommsSidePanelFloat` says when).
+// See .claude/skills/lcars-overlay-windows/SKILL.md.
+
+/// What the panel's SwiftUI content reads: whether the sections are revealed, whether it has the keyboard, scale.
+@MainActor
+final class CommsSidePanelState: ObservableObject {
+    /// Drives every section's reveal mask.
+    @Published var revealed = false
+    @Published var focused = false
+    @Published var scale: CGFloat = 1
+    /// The window is ordered in, its close included. Off, VOICE stops observing the visualizer driver.
+    @Published var onScreen = false
+}
+
+@MainActor
+final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
+    /// Made once `self` exists, as the panel's delegate: set at the end of `init`, never nil after.
+    private(set) var panel: FlyoutPanel!
+    private let state: CommsSidePanelState
+    private var ordering: DispatchWorkItem?
+    /// Where the window was last framed.
+    private var placed: CommsSidePanelPlacement?
+
+    /// Esc while the panel has the keyboard.
+    var onCancel: (() -> Void)? {
+        get { panel.onCancel }
+        set { panel.onCancel = newValue }
+    }
+    /// Float over other apps even without the keyboard (it never takes focus when it shows).
+    var floatsUnfocused = false {
+        didSet { if floatsUnfocused != oldValue { updateLevel() } }
+    }
+
+    init<Content: View>(state: CommsSidePanelState, content: Content) {
+        self.state = state
+        super.init()
+        // Float while Ready Room is really the active app and the panel has focus (or while its owner asks).
+        panel = makeFlyoutPanel(width: CommsSidePanelMetrics.width, content: content, delegate: self) { [weak self] in
+            self?.updateLevel()
+        }
+    }
+
+    /// Places the panel on `screen` and reveals it. Never takes the keyboard: only a click does. Safe to call again
+    /// and again: only a first show orders it front, a new screen or scale re-frames it in place, and the same
+    /// place does nothing, so a repeat never lifts it over a window clicked since.
+    func show(on screen: NSScreen, scale: CGFloat) {
+        // Shown again during the close delay: keep the window, and the masks reverse from where they are.
+        ordering?.cancel()
+        ordering = nil
+        let next = CommsSidePanelPlacement(frame: CommsSidePanelMetrics.frame(in: screen.visibleFrame, scale: scale), scale: scale)
+        switch CommsSidePanelPlacement.step(visible: panel.isVisible, last: placed, next: next) {
+        case .orderIn:
+            place(next)
+            state.onScreen = true
+            panel.orderFrontRegardless()
+        case .reframe:
+            place(next)
+        case .keep:
+            break
+        }
+        if !state.revealed {
+            state.revealed = true
+            // Shown again mid-close: the level held for the close goes back to what the rule says (never a raise).
+            updateLevel()
+        }
+    }
+
+    private func place(_ placement: CommsSidePanelPlacement) {
+        placed = placement
+        state.scale = placement.scale
+        panel.setFrame(placement.frame, display: true)
+    }
+
+    /// Clips the sections out, then orders the window out once the last one is gone (unless shown again).
+    func hide() {
+        guard panel.isVisible || state.revealed else { return }
+        state.revealed = false
+        ordering?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.panel.orderOut(nil)
+                self.state.onScreen = false
+                self.ordering = nil
+                self.updateLevel()
+            }
+        }
+        ordering = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + CommsSidePanelMetrics.closeTotal, execute: work)
+    }
+
+    // MARK: Float while focused
+
+    func windowDidBecomeKey(_ notification: Notification) { updateLevel() }
+    func windowDidResignKey(_ notification: Notification) { updateLevel() }
+
+    /// In front while it has the keyboard, or while its owner asks to float without it; otherwise on the desktop.
+    /// It holds its level while it clips away. Starting to float while it's out lifts it over the app in front
+    /// once; a repeat `show` never does (`OverlayLevel.decide`).
+    private func updateLevel() {
+        let focused = NSApp.isActive && panel.isKeyWindow
+        state.focused = focused
+        let next = OverlayLevel.decide(focused: focused, floats: floatsUnfocused, shown: state.revealed && panel.isVisible,
+                                       visible: panel.isVisible, current: OverlayLevel(panel.level))
+        if panel.level != next.level.windowLevel { panel.level = next.level.windowLevel }
+        if next.raise { panel.orderFrontRegardless() }
+    }
+}

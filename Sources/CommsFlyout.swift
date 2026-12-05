@@ -20,18 +20,29 @@ final class CommsFlyoutState: ObservableObject, FlyoutAnimating {
 @MainActor
 final class CommsFlyoutWindow {
     private let model: Model
+    private let comms: CommsModel
     private let state: CommsFlyoutState
     private let slot: CommsSlotWindow
     private let window: FlyoutWindow
     private var watch: AnyCancellable?
     private var floatWatch: AnyCancellable?
-    private var shown = false
+    /// Out on screen (or growing out). The controller reads it to know whether the strip's visualizer shows.
+    private(set) var shown = false {
+        didSet { if shown != oldValue { onShownChange?() } }
+    }
+    /// After `shown` changes. This window's own `isOpen` sink can land after the controller's, so the
+    /// controller re-checks the visualizer driver here rather than reading `shown` too early.
+    var onShownChange: (() -> Void)?
 
-    init(model: Model, comms: CommsModel, state: CommsFlyoutState, slot: CommsSlotWindow, spectrum: SpectrumMonitor) {
+    /// The slot doesn't move this window itself: the controller owns `slot.onMove` and calls `relayout()`.
+    init(model: Model, comms: CommsModel, state: CommsFlyoutState, slot: CommsSlotWindow, spectrum: SpectrumMonitor,
+         viz: VizDriver) {
         self.model = model
+        self.comms = comms
         self.state = state
         self.slot = slot
-        window = FlyoutWindow(state: state, content: CommsFlyoutRoot(model: model, comms: comms, state: state, spectrum: spectrum))
+        window = FlyoutWindow(state: state, content: CommsFlyoutRoot(model: model, comms: comms, state: state, spectrum: spectrum,
+                                                                     viz: viz))
         // Esc ends the turn, like the close cap.
         window.onCancel = { [weak comms] in comms?.close() }
         // TASKS opened: put the panel away; a turn in progress carries on.
@@ -47,11 +58,15 @@ final class CommsFlyoutWindow {
             .sink { [weak self] floats in
                 DispatchQueue.main.async { self?.window.floatsUnfocused = floats }
             }
-        slot.onMove = { [weak self] in self?.relayout() }
     }
 
+    /// Runs the show rule again after a config change (the display mode, COMMS on or off). Call it outside an
+    /// `isOpen` publish, where `comms.isOpen` already holds the current value.
+    func sync() { show(comms.isOpen) }
+
+    /// Out only in flyout mode; in panel mode the side panel follows `isOpen` instead.
     private func show(_ open: Bool) {
-        guard open, model.showComms, slot.frame != nil else {
+        guard open, model.showComms, comms.config.display == .flyout, slot.frame != nil else {
             guard shown else { return }
             shown = false
             window.close()

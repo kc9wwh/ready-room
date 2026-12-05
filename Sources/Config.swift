@@ -127,6 +127,13 @@ struct AppConfig {
         }
         try? text.write(to: url, atomically: true, encoding: .utf8)
     }
+
+    /// Sets `dax.<key>` in the file in place; `literal` is JSON text ("\"panel\"", "true"). No `dax` block, no write.
+    static func setDax(_ key: String, _ literal: String) {
+        guard let text = try? String(contentsOf: url, encoding: .utf8),
+              let updated = DaxConfig.settingKey(key, to: literal, in: text) else { return }
+        try? updated.write(to: url, atomically: true, encoding: .utf8)
+    }
 }
 
 /// Title rules from `agenda.excludeTitles`: plain text matches anywhere in the title (case-insensitive);

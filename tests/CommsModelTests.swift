@@ -1,6 +1,12 @@
 import Foundation
 
 let commsModelTests: [(String, () throws -> Void)] = [
+    ("testMissionDoneAndCounts", testMissionDoneAndCounts),
+    ("testMissionWaitsThenFinishes", testMissionWaitsThenFinishes),
+    ("testMissionDeniedAndFault", testMissionDeniedAndFault),
+    ("testMissionEndedOrDoneOnClose", testMissionEndedOrDoneOnClose),
+    ("testNoMissionBeforeTranscript", testNoMissionBeforeTranscript),
+    ("testMissionTitleIsOneLine", testMissionTitleIsOneLine),
     ("testTurnSpeaksReplyAndSavesSession", testTurnSpeaksReplyAndSavesSession),
     ("testEmptyTranscriptSkipsClaude", testEmptyTranscriptSkipsClaude),
     ("testStaleSessionRetriesFresh", testStaleSessionRetriesFresh),
@@ -10,6 +16,13 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testHotkeyTapStartsNothing", testHotkeyTapStartsNothing),
     ("testMicAccessFirstRun", testMicAccessFirstRun),
     ("testAutoCloseUnlessPinned", testAutoCloseUnlessPinned),
+    ("testPanelModeNeverAutoCloses", testPanelModeNeverAutoCloses),
+    ("testPanelToggleHidesAndTurnCarriesOn", testPanelToggleHidesAndTurnCarriesOn),
+    ("testEndTurnKeepsSurfaceOut", testEndTurnKeepsSurfaceOut),
+    ("testMutedReplyIsNotSpoken", testMutedReplyIsNotSpoken),
+    ("testNewConversationInPanelModeStaysOpen", testNewConversationInPanelModeStaysOpen),
+    ("testSwitchingDisplayMidApprovalKeepsQuestion", testSwitchingDisplayMidApprovalKeepsQuestion),
+    ("testSwitchDisplayAsksTheApp", testSwitchDisplayAsksTheApp),
     ("testTogglePanelShowsHistory", testTogglePanelShowsHistory),
     ("testApprovalAllowedMidTurn", testApprovalAllowedMidTurn),
     ("testPanelDenialIsNotNeedsApproval", testPanelDenialIsNotNeedsApproval),
@@ -19,6 +32,9 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testHotkeyTapKeepsClickRecording", testHotkeyTapKeepsClickRecording),
     ("testOtherZeroTurnErrorKeepsSession", testOtherZeroTurnErrorKeepsSession),
     ("testFloatsAboveAppsWhileLive", testFloatsAboveAppsWhileLive),
+    ("testMuteResetsInTheFlyout", testMuteResetsInTheFlyout),
+    ("testCanEndWhileListeningOrBusy", testCanEndWhileListeningOrBusy),
+    ("testMissionCounts", testMissionCounts),
     ("testBriefingLeadsTheMessage", testBriefingLeadsTheMessage),
 ]
 
@@ -117,8 +133,18 @@ func ask(_ id: String, _ tool: String = "Write", _ detail: String? = "/tmp/probe
     var enqueued = 0
     var stopped = 0
     func enqueue(_ wav: Data) throws { enqueued += 1 }
-    func finish(_ done: @escaping () -> Void) { done() }
-    func stop() { stopped += 1 }
+    /// Keeps a turn in `.speaking` until `stop()`.
+    var holdFinish = false
+    private var held: (() -> Void)?
+    func finish(_ done: @escaping () -> Void) {
+        if holdFinish { held = done } else { done() }
+    }
+    func stop() {
+        stopped += 1
+        let done = held
+        held = nil
+        done?()
+    }
 }
 
 func turn(_ text: String, session: String = "s-1", isError: Bool = false, turns: Int = 1,
@@ -141,9 +167,10 @@ struct CommsRig {
     private let focusLog = Box<[Bool]>([])
     let clock = Box(at(2026, 12, 4, 14, 22))
 
-    init(autoClose: Double = 0) {
+    init(autoClose: Double = 0, display: DaxDisplay = .flyout) {
         var cfg = DaxConfig(json: ["enabled": true, "workdir": "/Users/you/repos/dax"])
         cfg.autoCloseSeconds = autoClose
+        cfg.display = display
         let clock = self.clock
         model = CommsModel(config: cfg, speech: speech, agent: agent, recorder: recorder, player: player,
                            sessions: sessions, now: { clock.value })
@@ -481,6 +508,166 @@ func testOtherZeroTurnErrorKeepsSession() throws {
     }
 }
 
+func testMissionDoneAndCounts() {
+    onMain {
+        let rig = CommsRig()
+        rig.talk()
+        check(spin { rig.model.state == .standby && !rig.speech.spoken.isEmpty }, "turn \(rig.model.state)")
+        check(rig.model.exchanges.last?.status == .done, "status \(String(describing: rig.model.exchanges.last?.status))")
+        check(rig.model.exchangeCount == 1 && rig.model.channelOpened == at(2026, 12, 4, 14, 22), "stats")
+        rig.model.newConversation()
+        check(rig.model.exchangeCount == 0 && rig.model.channelOpened == nil, "stats survived new conversation")
+    }
+}
+
+func testMissionWaitsThenFinishes() {
+    onMain {
+        let rig = CommsRig()
+        rig.agent.asks = [ask("r1")]
+        rig.agent.turns = [turn("Written.")]
+        rig.talk()
+        check(spin { awaiting(rig.model) != nil }, "not awaiting \(rig.model.state)")
+        check(rig.model.exchanges.last?.status == .waiting, "not waiting")
+        rig.model.approve()
+        check(spin { rig.model.state == .standby }, "turn \(rig.model.state)")
+        check(rig.model.exchanges.last?.status == .done, "not done")
+    }
+}
+
+func testMissionDeniedAndFault() {
+    onMain {
+        let rig = CommsRig()
+        let denial = PermissionDenial(toolName: "mcp__slack__send_message", toolUseID: "t", detail: nil)
+        rig.agent.turns = [turn("I need your OK.", denials: [denial]), turn("Credit balance too low", isError: true, turns: 1)]
+        rig.talk()
+        check(spin { if case .needsApproval = rig.model.state { return true }; return false }, "state \(rig.model.state)")
+        check(rig.model.exchanges.last?.status == .denied, "not denied")
+        rig.talk()
+        check(spin { if case .error = rig.model.state { return true }; return false }, "state \(rig.model.state)")
+        check(rig.model.exchanges.last?.status == .fault, "not fault")
+    }
+}
+
+func testMissionEndedOrDoneOnClose() {
+    onMain {
+        let rig = CommsRig()
+        rig.agent.hang = true
+        rig.talk()
+        check(spin { rig.model.state == .working }, "turn \(rig.model.state)")
+        rig.model.close()
+        check(rig.model.exchanges.last?.status == .ended, "closed mid-work not ended")
+
+        rig.agent.hang = false
+        rig.agent.turns = [turn("On it.")]
+        rig.player.holdFinish = true
+        rig.talk()
+        check(spin { rig.model.state == .speaking }, "not speaking \(rig.model.state)")
+        rig.model.close()
+        check(rig.model.exchanges.last?.status == .done, "closed mid-speech not done")
+    }
+}
+
+func testNoMissionBeforeTranscript() {
+    onMain {
+        let rig = CommsRig()
+        rig.speech.transcript = ""
+        rig.talk()
+        check(spin { if case .error = rig.model.state { return true }; return false }, "state \(rig.model.state)")
+        check(rig.model.exchanges.isEmpty && rig.model.exchangeCount == 0, "a row for nothing said")
+    }
+}
+
+func testMissionTitleIsOneLine() {
+    check(missionTitle("  Draft a reply\n\nto Sam\t about   the RFC  ") == "Draft a reply to Sam about the RFC", "title")
+}
+
+func testPanelModeNeverAutoCloses() {
+    onMain {
+        let rig = CommsRig(autoClose: 0.05, display: .panel)
+        rig.talk()
+        check(spin { rig.model.state == .standby && !rig.speech.spoken.isEmpty }, "turn \(rig.model.state)")
+        spin(0.2) { false }
+        check(rig.model.isOpen, "panel auto-closed")
+    }
+}
+
+func testPanelToggleHidesAndTurnCarriesOn() {
+    onMain {
+        let rig = CommsRig(display: .panel)
+        rig.agent.hang = true
+        rig.talk()
+        check(spin { rig.model.state == .working }, "turn \(rig.model.state)")
+        rig.model.togglePanel()
+        check(!rig.model.isOpen && rig.model.state == .working && !rig.agent.cancelled, "hide ended the turn")
+        rig.model.togglePanel()
+        check(rig.model.isOpen, "didn't reopen")
+    }
+}
+
+func testEndTurnKeepsSurfaceOut() {
+    onMain {
+        let rig = CommsRig(display: .panel)
+        rig.agent.asks = [ask("r1")]
+        rig.agent.hang = true
+        rig.talk()
+        check(spin { awaiting(rig.model) != nil }, "not awaiting \(rig.model.state)")
+        rig.model.endTurn()
+        check(rig.agent.cancelled && rig.agent.answers.first?.allow == false, "turn not ended or question not denied")
+        check(rig.model.state == .standby && rig.model.isOpen, "after END: \(rig.model.state) open \(rig.model.isOpen)")
+        check(rig.model.exchanges.last?.status == .ended, "END not ENDED")
+    }
+}
+
+func testMutedReplyIsNotSpoken() {
+    onMain {
+        let rig = CommsRig()
+        rig.model.muted = true
+        rig.agent.turns = [turn("Three meetings today.")]
+        rig.talk()
+        check(spin { rig.model.state == .standby && rig.model.exchanges.last?.dax != nil }, "turn \(rig.model.state)")
+        check(rig.speech.spoken.isEmpty, "spoke while muted")
+        check(rig.model.exchanges.last?.dax == "Three meetings today." && rig.model.exchanges.last?.status == .done, "reply lost")
+    }
+}
+
+func testNewConversationInPanelModeStaysOpen() {
+    onMain {
+        let rig = CommsRig(display: .panel)
+        rig.talk()
+        check(spin { rig.model.state == .standby && !rig.model.exchanges.isEmpty }, "turn \(rig.model.state)")
+        rig.model.newConversation()
+        check(rig.model.isOpen && rig.model.exchanges.isEmpty, "panel closed or history kept")
+    }
+}
+
+func testSwitchingDisplayMidApprovalKeepsQuestion() {
+    onMain {
+        let rig = CommsRig(autoClose: 0.05, display: .panel)
+        rig.agent.asks = [ask("r1")]
+        rig.agent.turns = [turn("Done.")]
+        rig.talk()
+        check(spin { awaiting(rig.model) != nil }, "not awaiting \(rig.model.state)")
+        var cfg = rig.model.config
+        cfg.display = .flyout
+        rig.model.config = cfg
+        spin(0.2) { false }
+        check(awaiting(rig.model)?.requestID == "r1" && rig.model.isOpen, "switch lost the question: \(rig.model.state)")
+        rig.model.approve()
+        check(spin { rig.model.state == .standby }, "turn \(rig.model.state)")
+        check(spin { !rig.model.isOpen }, "flyout mode didn't resume auto-close")
+    }
+}
+
+func testSwitchDisplayAsksTheApp() {
+    onMain {
+        let rig = CommsRig()
+        var asked: [DaxDisplay] = []
+        rig.model.onSwitchDisplay = { asked.append($0) }
+        rig.model.switchDisplay(to: .panel)
+        check(asked == [.panel], "asked \(asked)")
+    }
+}
+
 func testFloatsAboveAppsWhileLive() {
     // The panel never takes the keyboard, so it has to float to be seen over the app you're in.
     let ask = ask("r1")
@@ -501,6 +688,55 @@ func testFloatsAboveAppsWhileLive() {
     }
 }
 
+func testMuteResetsInTheFlyout() {
+    onMain {
+        // MUTE is only on the side panel: the flyout can't show it or turn it off, so it never carries over.
+        let rig = CommsRig(display: .panel)
+        rig.model.muted = true
+        var cfg = rig.model.config
+        cfg.visualizer = .bloom
+        rig.model.config = cfg
+        check(rig.model.muted, "another setting reset MUTE")
+        cfg.display = .flyout
+        rig.model.config = cfg
+        check(!rig.model.muted, "MUTE carried into the flyout")
+        rig.model.muted = true
+        cfg.display = .panel
+        rig.model.config = cfg
+        check(rig.model.muted, "moving to the panel reset MUTE")
+    }
+}
+
+func testCanEndWhileListeningOrBusy() {
+    onMain {
+        let rig = CommsRig(display: .panel)
+        check(!rig.model.canEnd, "END in standby")
+        // END stops the mic too: listening counts.
+        rig.model.toggle()
+        check(rig.model.state == .listening && rig.model.canEnd, "no END while listening: \(rig.model.state)")
+        rig.model.endTurn()
+        check(rig.recorder.cancelled == 1 && rig.model.state == .standby && rig.model.isOpen, "END while listening: \(rig.model.state)")
+        check(!rig.model.canEnd, "END after the turn ended")
+        rig.agent.hang = true
+        rig.talk()
+        check(spin { rig.model.state == .working } && rig.model.canEnd, "no END while working: \(rig.model.state)")
+        rig.model.endTurn()
+        rig.agent.hang = false
+        rig.agent.turns = [turn("Credit balance too low", isError: true, turns: 1)]
+        rig.talk()
+        check(spin { if case .error = rig.model.state { return true }; return false }, "state \(rig.model.state)")
+        check(!rig.model.canEnd, "END on a fault")
+    }
+}
+
+func testMissionCounts() {
+    check(MissionCounts([]) == MissionCounts(active: 0, finished: 0), "empty list")
+    check(MissionCounts([]).label == "0 ACTIVE · 0 FINISHED", "empty label \(MissionCounts([]).label)")
+    // Waiting on a yes or no is still going; denied, faulted and ended rows are finished, not done.
+    let rows: [MissionStatus] = [.done, .denied, .fault, .ended, .active, .waiting]
+    check(MissionCounts(rows) == MissionCounts(active: 2, finished: 4), "counts \(MissionCounts(rows))")
+    check(MissionCounts(rows).label == "2 ACTIVE · 4 FINISHED", "label \(MissionCounts(rows).label)")
+}
 func testBriefingLeadsTheMessage() {
     onMain {
         let rig = CommsRig()

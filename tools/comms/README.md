@@ -9,3 +9,5 @@ mkdir -p build/comms-renders && build/comms Resources/Fonts build/comms-renders
 ```
 
 Writes `comms-<state>.png` (1580×800): the top of the panel with the flyout out to the right.
+
+Also writes `viz-ring.png` (3480×776): the sensor ring at 260 pt and 58 pt in each mode (speaking, listening, working, standby, approval, fault). Frames are stepped through `VizEngine` by hand, so no timer runs.

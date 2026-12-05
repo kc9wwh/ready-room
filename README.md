@@ -23,7 +23,7 @@ To update: `git fetch --tags && git checkout <new tag> && ./install.sh`. To remo
 
 The panel ignores clicks so it never gets in your way. The exceptions are the TASKS section, the COMMS row and the AUDIO section's previous / play-pause / next buttons, which take clicks and sit just above your desktop icons. Everything else interactive is in its menu bar item:
 
-- **Talk to Dax** and **New Conversation**, when COMMS is on (see [COMMS](#comms))
+- **Talk to Dax**, **New Conversation**, **Dax Appears In** (the flyout or a side panel) and **Visualizer**, when COMMS is on (see [COMMS](#comms))
 - **New Task…** and **Backlog** open the task panel (see [Tasks](#tasks))
 - **Join** the meeting in progress, or the next one with a Zoom, Meet, Teams or Webex link
 - **Play/Pause**, **Next Track** and **Previous Track** for Spotify, while the Spotify app is open
@@ -85,10 +85,14 @@ When writing it:
 COMMS is push-to-talk with a voice assistant: hold a hotkey, say something, let go, and she answers out loud. What you say goes to [Claude Code](https://docs.claude.com/en/docs/claude-code/overview) (`claude -p`) running in a folder you choose, and the reply is spoken back in a cloned voice. Speech to text and text to speech run on your Mac through [mlx-audio](https://github.com/Blaizzy/mlx-audio), as [VoiceMode](https://github.com/mbailey/voicemode) sets it up. It's off until you set `dax.enabled`.
 
 - **Hold ⌃⌥D** (or click **TALK**), speak, and let go (or click **SEND**). A tap shorter than 0.3 seconds does nothing, so a slip doesn't start a turn.
-- The panel grows out of the TALK button with the conversation so far, a level meter while you talk, a sweep and a timer while she works, and the spectrum of her voice while she speaks. Its rail changes color with the state.
+- By default she appears in a flyout that grows out of the TALK button, with the conversation so far, a small voice visualizer while you talk and she speaks, and a sweep and a timer while she works. Its rail changes color with the state.
 - It never takes the keyboard from the app you're in. Click it to scroll or select text. **PIN** keeps it open; otherwise it goes away `dax.autoCloseSeconds` after she finishes. Click the status line to bring it back. Esc or the close cap stops everything: the mic, Claude and her voice.
+- **Dax Appears In › Side Panel** in the menu, or **DOCK ▸** on the flyout, gives her a column of her own on the right edge of the screen instead: her state and when the conversation started, a large voice visualizer, each request and how it went (**MISSIONS**), the conversation so far (**LOG**), and whether mlx-audio is up (**SYS**). **◂ POP OUT** sends her back to the flyout. Switching mid-turn moves her without stopping the turn or losing a question that's waiting.
+- The side panel opens when you talk to her and stays out until you put it away: **HIDE ✕**, Esc once you've clicked into it, or the COMMS row's status line, which also brings it back. A turn in progress carries on while it's away, and it never closes by itself. Like the flyout, it doesn't take the keyboard when it opens. It floats above your windows while she listens, works and talks, and for `dax.autoCloseSeconds` after she finishes (or after you open it while she's idle), so you can read her reply; then it goes back onto the desktop behind them until you click it or talk to her again.
+- On the side panel, **END** stops the turn (the mic, Claude, her voice and any question waiting) but leaves the panel out. **MUTE** shows her replies as text without speaking them, until you click it again or Ready Room restarts. **NEW CONVO** starts a new conversation, ending any turn in progress.
+- **Visualizer** in the menu picks how her voice is drawn: **Sensor Ring**, **Bloom**, **Ripple Field** or **Signal Trace**. It moves only while you talk and while she works or speaks. **Show in Flyout Too** puts the small one in the flyout; turn it off for a level meter and her voice's spectrum instead.
 - One conversation carries on from turn to turn (`claude --resume`). By default a new one starts each day; **New Conversation** in the menu starts one now.
-- Tools that folder's `.claude/settings.json` allows just run. Anything else that Claude Code would ask about is asked on the panel instead: it shows the tool and what it wants to touch (**AWAITING APPROVAL**, rail in amber) and the turn waits, with its time limit paused, until you click **APPROVE** or **DENY**. Approving lets that one call run, in the same turn. Denying tells her no and not to try another way. Esc or the close cap denies and ends the turn. Ready Room never passes `--dangerously-skip-permissions` or a permission mode, and never writes to that settings file.
+- Tools that folder's `.claude/settings.json` allows just run. Anything else that Claude Code would ask about is asked on the panel instead: it shows the tool and what it wants to touch (**AWAITING APPROVAL**, rail in amber) and the turn waits, with its time limit paused, until you click **APPROVE** or **DENY**. Approving lets that one call run, in the same turn. Denying tells her no and not to try another way. On the flyout, Esc or the close cap denies and ends the turn; on the side panel, **END** does. Ready Room never passes `--dangerously-skip-permissions` or a permission mode, and never writes to that settings file.
 - Asking on the panel uses the control messages Claude Code exchanges with the Claude Agent SDK over stdin and stdout (`--input-format stream-json --permission-prompt-tool stdio`). They aren't a documented CLI contract, so a future Claude Code could change them. If that happens, the tool is refused rather than run, and the panel shows what she wanted (**NEEDS APPROVAL**) so you can allow it in `.claude/settings.json` or do it in Claude Code.
 - Each message starts with a short briefing of what the panel shows: the time, the weather and forecast, today's and tomorrow's events, and your open tasks. She answers "what's the weather?" or "what's next?" from it rather than looking it up, which can take her fifteen seconds. It goes in the message, not her system prompt, so Claude's cache over the conversation keeps working. A section that's turned off, or a calendar Ready Room can't read, is left out. `dax.briefing: false` turns it off.
 - Her reply is spoken a sentence at a time: the first plays while the next is turned into speech. Her turn ends at Claude Code's result, without waiting for the CLI to save the conversation and exit; the next turn waits for that, if it hasn't finished.
@@ -108,9 +112,12 @@ The first time, macOS asks whether Ready Room may use the microphone. To change 
 | `voice` | `~/.voicemode/voices/dax` | A VoiceMode voice profile: `default.wav` plus `voice.md` with the clip's transcript. |
 | `maxRecordSeconds` | `60` | Longest you can talk in one turn. |
 | `turnTimeoutSeconds` | `300` | How long Claude gets before the turn is stopped. |
-| `autoCloseSeconds` | `8` | How long the panel stays after she finishes; `0` keeps it until you close it. |
+| `autoCloseSeconds` | `8` | How long the flyout stays after she finishes; `0` keeps it until you close it. The side panel stays out either way, and floats in front of your windows this long after she finishes; `0`, not at all. |
 | `newSessionDaily` | `true` | Start a new conversation each day. `false` keeps one going until **New Conversation**. |
 | `pauseSpotify` | `true` | Pause Spotify while you talk to her. |
+| `display` | `"flyout"` | Where Dax appears: `flyout` grows out of the COMMS row; `panel` is a side panel on the right edge. |
+| `visualizer` | `"ring"` | `ring`, `bloom`, `mesh` or `scope`. |
+| `visualizerInFlyout` | `true` | The flyout uses the visualizer instead of bars. |
 | `briefing` | `true` | Start each message with what the panel shows, so she can answer from it. |
 
 ## Configure
