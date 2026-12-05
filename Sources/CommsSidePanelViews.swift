@@ -1,0 +1,172 @@
+import SwiftUI
+
+// What the COMMS side panel draws: five RSections down the right edge of the screen (header, VOICE, MISSIONS,
+// LOG and SYS), each painting in from its right edge when the panel is revealed. Drawn the way the column is:
+// on the desktop, with no backdrop, text with Halo. CommsSidePanelWindow hosts it.
+
+struct CommsSidePanelRoot: View {
+    @ObservedObject var model: Model
+    @ObservedObject var comms: CommsModel
+    @ObservedObject var state: CommsSidePanelState
+    @ObservedObject var viz: VizDriver
+
+    var body: some View {
+        let t = model.theme
+        let rail = CommsSidePanelMetrics.rail
+        GeometryReader { geo in
+            let s = state.scale
+            CommsSidePanelStack {
+                CommsPanelHeader(theme: t, comms: comms, hour24: model.cfg.hour24, rail: rail)
+                    .modifier(SidePanelReveal(section: 0, revealed: state.revealed))
+                CommsVoiceSection(theme: t, comms: comms, viz: viz, rail: rail)
+                    .modifier(SidePanelReveal(section: 1, revealed: state.revealed))
+                CommsMissionsSection(theme: t, comms: comms, rail: rail)
+                    .modifier(SidePanelReveal(section: 2, revealed: state.revealed))
+                RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "LOG") {
+                    CommsLog(theme: t, exchanges: comms.exchanges, name: comms.config.name, hint: comms.hotkeyHint)
+                }
+                .modifier(SidePanelReveal(section: 3, revealed: state.revealed))
+                CommsSysSection(theme: t, comms: comms, stardate: "STARDATE \(stardate(model.now))", rail: rail)
+                    .modifier(SidePanelReveal(section: 4, revealed: state.revealed))
+            }
+            .foregroundColor(t("text"))
+            .frame(width: geo.size.width / s, height: geo.size.height / s)
+            .scaleEffect(s, anchor: .topLeading)
+        }
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+/// The five sections top to bottom, 4 pt apart: the header, VOICE and SYS at their own heights, MISSIONS at its
+/// own height so long as LOG keeps its minimum, and LOG whatever is left.
+struct CommsSidePanelStack: Layout {
+    static let spacing: CGFloat = 4
+    static let logMinimum: CGFloat = 120
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == CommsSidePanelMetrics.sections else { return }
+        let width = bounds.width
+        func natural(_ i: Int) -> CGFloat { subviews[i].sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        let header = natural(0), voice = natural(1), sys = natural(4)
+        let rest = max(0, bounds.height - header - voice - sys - Self.spacing * 4)
+        let missions = min(natural(2), max(0, rest - Self.logMinimum))
+        var y = bounds.minY
+        for (i, height) in [header, voice, missions, rest - missions, sys].enumerated() {
+            subviews[i].place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: width, height: height))
+            y += height + Self.spacing
+        }
+    }
+}
+
+/// Section `section`'s reveal: a mask anchored at the right edge that widens from nothing to the whole section,
+/// easing out on the way in and in on the way out, on the staggered timings in CommsSidePanelMetrics.
+struct SidePanelReveal: ViewModifier {
+    let section: Int
+    let revealed: Bool
+
+    func body(content: Content) -> some View {
+        let m = Reveal.margin
+        content
+            // One near-invisible backing per section, outside the text halo, so its empty parts take clicks.
+            .background(clickCatcher)
+            .mask {
+                GeometryReader { g in
+                    // Reaches past the section's top, bottom and left so the text halo isn't cropped.
+                    Rectangle()
+                        .frame(width: revealed ? g.size.width + m : 0, height: g.size.height + m * 2)
+                        .frame(width: g.size.width, height: g.size.height, alignment: .trailing)
+                }
+                // Only the mask animates, so nothing else that changes alongside `revealed` takes its curve.
+                .animation(curve, value: revealed)
+            }
+    }
+
+    /// Picked by where it's going: easing out while opening, easing in while closing.
+    private var curve: Animation {
+        typealias M = CommsSidePanelMetrics
+        return revealed ? .easeOut(duration: M.openDuration).delay(M.openDelay(section))
+                        : .easeIn(duration: M.closeDuration).delay(M.closeDelay(section))
+    }
+}
+
+/// Her name, her state, the hotkey and how long the channel has been open, under a title bar whose left end
+/// hides the panel or pops her back out to the flyout.
+struct CommsPanelHeader: View {
+    let theme: Theme
+    @ObservedObject var comms: CommsModel
+    let hour24: Bool
+    let rail: CGFloat
+
+    var body: some View {
+        let t = theme
+        let name = comms.config.name
+        RSection(theme: t, railWidth: rail, railHex: t.hexValue("railTop"), code: "01", top: true, barText: "COMMS · \(name)",
+                 barCaps: [RSectionCap(label: "HIDE ✕") { comms.hide() },
+                           RSectionCap(label: "◂ POP OUT") { comms.switchDisplay(to: .flyout) }]) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .center, spacing: 12) {
+                    Text(name).font(lfont(46, 600)).tracking(3).foregroundColor(t("accent")).lineLimit(1)
+                    Text(comms.state.label)
+                        .font(lfont(13, 600)).tracking(1).lineLimit(1).fixedSize()
+                        .padding(.horizontal, 10)
+                        .frame(height: 22)
+                        .surface(t, commsHex(comms.state, t), Capsule(), solid: true)
+                    Spacer(minLength: 0)
+                    if let hint = comms.hotkeyHint {
+                        Text(hint).font(lfont(13)).tracking(0.8).foregroundColor(t("dim")).fixedSize()
+                    }
+                }
+                Text(channelLine).font(lfont(13)).tracking(0.8).foregroundColor(t("dim")).lineLimit(1)
+            }
+        }
+    }
+
+    private var channelLine: String {
+        guard let opened = comms.channelOpened else { return "NO EXCHANGES YET" }
+        let n = comms.exchangeCount
+        return "SINCE \(clockText(opened, hour24)) · \(n) \(n == 1 ? "EXCHANGE" : "EXCHANGES")"
+    }
+}
+
+/// The visualizer, what's happening now in words, and the TALK, MUTE, NEW CONVO and END buttons.
+struct CommsVoiceSection: View {
+    let theme: Theme
+    @ObservedObject var comms: CommsModel
+    @ObservedObject var viz: VizDriver
+    let rail: CGFloat
+
+    var body: some View {
+        let t = theme
+        let kind = comms.config.visualizer
+        RSection(theme: t, railWidth: rail, railHex: commsHex(comms.state, t), code: "VOICE") {
+            VStack(alignment: .leading, spacing: 10) {
+                DaxVisualizer(kind: kind, frame: viz.frame, theme: t, height: VizSignal.panelHeight(kind))
+                    .frame(maxWidth: .infinity)
+                CommsStrip(theme: t, comms: comms, meters: .none)
+                    .fixedSize(horizontal: false, vertical: true)
+                buttons(t)
+            }
+        }
+    }
+
+    private func buttons(_ t: Theme) -> some View {
+        let listening = comms.state == .listening
+        return HStack(spacing: 6) {
+            // The column's TALK: SEND while listening, and nothing to do while she's busy.
+            TodoPill(theme: t, label: listening ? "SEND" : "TALK", hex: t.hexValue(listening ? "accent" : "pillNext"), on: true,
+                     enabled: !comms.state.isBusy, width: 64) { comms.toggle() }
+            TodoPill(theme: t, label: "MUTE", on: comms.muted) { comms.muted.toggle() }
+                .help(comms.muted ? "Muted: replies show as text. Click to hear them" : "Mute: show replies as text, unspoken")
+            TodoPill(theme: t, label: "NEW CONVO") { comms.newConversation() }
+            if comms.state.isBusy {
+                TodoPill(theme: t, label: "END", hex: t.hexValue("pill"), on: true) { comms.endTurn() }
+                    .help("End this turn and keep the panel open")
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}

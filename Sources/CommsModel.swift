@@ -531,11 +531,15 @@ final class CommsModel: ObservableObject {
     }
 
     /// Puts the model in a given state without running a turn; for offline renders (tools/comms) only.
+    /// `exchangeCount` defaults to `exchanges.count`.
     func stage(_ state: CommsState, exchanges: [CommsExchange], level: Float = 0, workingSince: Date? = nil,
-               notice: String? = nil, open: Bool = true, waiting: Int = 0) {
+               notice: String? = nil, open: Bool = true, waiting: Int = 0,
+               exchangeCount: Int? = nil, channelOpened: Date? = nil) {
         self.state = state
         approvalsWaiting = waiting
         self.exchanges = exchanges
+        self.exchangeCount = exchangeCount ?? exchanges.count
+        self.channelOpened = channelOpened
         self.level = level
         self.workingSince = workingSince
         self.notice = notice

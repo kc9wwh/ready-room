@@ -2,9 +2,9 @@ import AppKit
 import CoreText
 import SwiftUI
 
-/// Offline renders of the COMMS row and flyout in each state, over a stand-in wallpaper, so the look can be
-/// checked without the screen. Nothing listens, speaks, runs claude, or touches files outside the temp folder:
-/// the services are stubs, tasks and the session go to scratch files, and `Model.start()` never runs.
+/// Offline renders of the COMMS row, flyout and side panel in each state, over a stand-in wallpaper, so the look
+/// can be checked without the screen. Nothing listens, speaks, runs claude, or touches files outside the temp
+/// folder: the services are stubs, tasks and the session go to scratch files, and `Model.start()` never runs.
 
 @MainActor final class SilentSpeech: CommsSpeech {
     func transcribe(_ wav: Data) async throws -> String { "" }
@@ -221,17 +221,87 @@ struct VizSheet: View {
     }
 }
 
-/// Frames for each mode, stepped through the engine the way the driver would (no timer).
-func vizFrames() -> [VizFrame] {
-    func stepped(_ mode: VizMode, _ n: Int, bands: [Float] = [], level: Float = 0) -> VizFrame {
-        let engine = VizEngine()
-        var f = VizFrame.still(mode)
-        for _ in 0..<n { f = engine.step(VizInput(mode: mode, bands: bands, level: level)) }
-        return f
-    }
-    return [stepped(.speaking, 20, bands: demoSpectrum().levels), stepped(.listening, 20, level: 0.7), stepped(.working, 30),
-            .still(.standby), .still(.approval), .still(.error)]
+/// A frame stepped through the engine `n` times the way the driver would (no timer).
+func steppedFrame(_ mode: VizMode, _ n: Int, bands: [Float] = [], level: Float = 0) -> VizFrame {
+    let engine = VizEngine()
+    var f = VizFrame.still(mode)
+    for _ in 0..<n { f = engine.step(VizInput(mode: mode, bands: bands, level: level)) }
+    return f
 }
+
+/// Frames for each mode.
+func vizFrames() -> [VizFrame] {
+    [steppedFrame(.speaking, 20, bands: demoSpectrum().levels), steppedFrame(.listening, 20, level: 0.7), steppedFrame(.working, 30),
+     .still(.standby), .still(.approval), .still(.error)]
+}
+
+/// The frame the side panel's visualizer shows in a mode: moving ones stepped, the rest still.
+func panelFrame(_ mode: VizMode) -> VizFrame {
+    switch mode {
+    case .speaking: return steppedFrame(.speaking, 20, bands: demoSpectrum().levels)
+    case .listening: return steppedFrame(.listening, 20, level: 0.62)
+    case .working: return steppedFrame(.working, 30)
+    case .standby, .approval, .error: return .still(mode)
+    }
+}
+
+/// The side panel where CommsSidePanelWindow puts it on a 1728 × 1117 pt screen whose 37 pt menu bar is left
+/// out of the visible frame, over the stand-in wallpaper.
+struct SidePanelScene: View {
+    let model: Model
+    let comms: CommsModel
+    let state: CommsSidePanelState
+    let viz: VizDriver
+
+    static let width: CGFloat = 1728, height: CGFloat = 1117, menuBar: CGFloat = 37
+
+    var body: some View {
+        let visible = CGRect(x: 0, y: 0, width: Self.width, height: Self.height - Self.menuBar)
+        let f = CommsSidePanelMetrics.frame(in: visible, scale: 1)
+        ZStack(alignment: .topLeading) {
+            LinearGradient(colors: [Color(hex: "#101828"), Color(hex: "#1E3A4C")], startPoint: .topLeading, endPoint: .bottomTrailing)
+            // AppKit's frame runs bottom-up; the scene runs top-down.
+            CommsSidePanelRoot(model: model, comms: comms, state: state, viz: viz)
+                .frame(width: f.width, height: f.height)
+                .offset(x: f.minX, y: Self.height - f.maxY)
+        }
+        .frame(width: Self.width, height: Self.height)
+    }
+}
+
+/// One side panel render: the COMMS state, its missions and what else the panel reads.
+struct PanelScene {
+    let name: String
+    let state: CommsState
+    let exchanges: [CommsExchange]
+    var level: Float = 0
+    var waiting = 0
+    var count: Int? = nil
+    var standbyNote: String? = nil
+    var muted = false
+    var kind = DaxVisualizerKind.ring
+}
+
+let calendarDone = CommsExchange(id: 0, you: "What's next on my calendar?",
+                                 dax: "Launch readiness review at four, then family dinner at six.", status: .done)
+let ciDone = CommsExchange(id: 1, you: "Did CI pass on the open pull request?", dax: "All green. Want me to ask for a review?", status: .done)
+let summaryAsk = "Summarize #help-customers since Friday."
+let summaryReply = "Forty-one threads since Friday. Most are about single sign-on setup, and three need an engineer. Want the list?"
+let historyRows: [(String, String?, MissionStatus)] = [
+    ("What's next on my calendar?", "Launch readiness review at four.", .done),
+    ("Did CI pass on the open pull request?", "All green. Want me to ask for a review?", .done),
+    (summaryAsk, summaryReply, .done),
+    ("Post that summary in #team-updates.", "I couldn't post it: sending Slack messages needs your approval.", .denied),
+    ("How long until my next meeting?", "An hour and thirty-eight minutes.", .done),
+    ("Draft a reply to Sam saying I'll have the RFC notes by Monday.", "Drafted. Want me to send it?", .done),
+    ("Read me tomorrow's weather.", nil, .fault),
+    ("Check CI again.", nil, .ended),
+    ("Check CI again, please.", "Still green.", .done),
+    ("Book a room for the launch review.", "Booking rooms needs your approval, so I left it.", .denied),
+    ("What's left on my plate this afternoon?", "The launch review and two short replies.", .done),
+    ("Thanks, that's all for now.", "Standing by.", .done),
+]
+let longHistory = historyRows.enumerated().map { CommsExchange(id: $0.offset, you: $0.element.0, dax: $0.element.1, status: $0.element.2) }
 
 MainActor.assumeIsolated {
     let fonts = CommandLine.arguments[1]
@@ -281,6 +351,39 @@ MainActor.assumeIsolated {
     for (kind, name) in [(DaxVisualizerKind.ring, "ring"), (.bloom, "bloom"), (.mesh, "mesh"), (.scope, "scope")] {
         render(VizSheet(kind: kind, frames: vizStates, theme: model.theme), width: VizSheet.width(kind), height: VizSheet.height,
                crop: VizSheet.height, scale: 2, to: "\(out)/viz-\(name).png")
+    }
+    let speakingRows = [calendarDone, ciDone, CommsExchange(id: 2, you: summaryAsk, dax: summaryReply, status: .active)]
+    let panelScenes = [
+        PanelScene(name: "standby", state: .standby, exchanges: []),
+        PanelScene(name: "listening", state: .listening, exchanges: [calendarDone, ciDone], level: 0.62),
+        PanelScene(name: "working", state: .working, exchanges: [calendarDone, ciDone, CommsExchange(id: 2, you: summaryAsk, dax: nil)]),
+        PanelScene(name: "speaking", state: .speaking, exchanges: speakingRows),
+        PanelScene(name: "approval", state: .awaitingApproval(write),
+                   exchanges: [calendarDone, ciDone, CommsExchange(id: 2, you: summaryAsk, dax: summaryReply, status: .done),
+                               CommsExchange(id: 3, you: "Save that summary to my notes.", dax: nil, status: .waiting)], waiting: 1),
+        PanelScene(name: "error", state: .error(CommsProblem(title: "MLX-AUDIO OFFLINE", fix: "Start it with: voicemode service start mlx-audio")),
+                   exchanges: [calendarDone, ciDone, CommsExchange(id: 2, you: "Read me tomorrow's weather.", dax: nil, status: .fault)],
+                   standbyNote: CommsModel.offlineNote),
+        PanelScene(name: "history", state: .standby, exchanges: longHistory, count: 23, muted: true),
+    ] + [DaxVisualizerKind.bloom, .mesh, .scope].map { kind in
+        PanelScene(name: "speaking-\(kind.rawValue)", state: .speaking, exchanges: speakingRows, kind: kind)
+    }
+    let opened = Calendar.current.date(bySettingHour: 8, minute: 14, second: 0, of: model.now)!
+    for scene in panelScenes {
+        let comms = demoComms()
+        comms.config.visualizer = scene.kind
+        comms.stage(scene.state, exchanges: scene.exchanges, level: scene.level, workingSince: Date().addingTimeInterval(-12),
+                    waiting: scene.waiting, exchangeCount: scene.count, channelOpened: scene.exchanges.isEmpty ? nil : opened)
+        comms.standbyNote = scene.standbyNote
+        comms.muted = scene.muted
+        let viz = VizDriver(comms: comms, spectrum: spectrum)
+        // The driver posts its first still on the next turn of the run loop; let it land before replacing it.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        viz.showStill(panelFrame(VizMode(scene.state)))
+        let state = CommsSidePanelState()
+        state.revealed = true
+        render(SidePanelScene(model: model, comms: comms, state: state, viz: viz), width: SidePanelScene.width,
+               height: SidePanelScene.height, crop: SidePanelScene.height, scale: 2, to: "\(out)/comms-panel-\(scene.name).png")
     }
     try? FileManager.default.removeItem(at: scratch)
 }
