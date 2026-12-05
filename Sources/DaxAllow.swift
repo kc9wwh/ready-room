@@ -182,6 +182,7 @@ extension DaxConfig {
         let level1 = children(skills)
         let roots = [skills] + level1 + level1.flatMap(children)
         guard let found = roots.map({ "\($0)/\(script)" }).first(where: fm.fileExists) else { return [] }
-        return ["Bash(python3 \(found):*)", "Bash(python \(found):*)"]
+        // Missions run it with -I as often as without.
+        return ["Bash(python3 \(found):*)", "Bash(python \(found):*)", "Bash(python3 -I \(found):*)", "Bash(python -I \(found):*)"]
     }
 }

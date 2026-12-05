@@ -100,8 +100,9 @@ final class MissionRunner: MissionAgent {
         runs[id]?.cancel()
     }
 
+    /// Quitting: stops every run before Ready Room exits, waiting at most a second.
     func cancelAll() {
-        runs.values.forEach { $0.cancel() }
+        ClaudeProcess.stopAll(Array(runs.values), within: 1)
     }
 
     /// As `ClaudeRunner` finds it, resolved once per configured value.

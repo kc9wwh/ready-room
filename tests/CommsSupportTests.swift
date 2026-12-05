@@ -75,8 +75,9 @@ func testAllowFindsGongScript() throws {
     let script = scripts.appendingPathComponent("gong_link.py").path
     try Data("print()".utf8).write(to: URL(fileURLWithPath: script))
     let d = DaxConfig(json: [:], home: temp)
-    check(d.allow == DaxConfig.defaultAllow + ["Bash(python3 \(script):*)", "Bash(python \(script):*)"],
-          "allow \(d.allow.suffix(2))")
+    check(d.allow == DaxConfig.defaultAllow + ["Bash(python3 \(script):*)", "Bash(python \(script):*)",
+                                             "Bash(python3 -I \(script):*)", "Bash(python -I \(script):*)"],
+          "allow \(d.allow.suffix(4))")
     check(DaxConfig(json: ["allow": ["X"]], home: temp).allow == ["X"], "configured list replaced")
 }
 
