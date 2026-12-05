@@ -62,35 +62,22 @@ struct TodoFlyoutRoot: View {
     @ObservedObject var state: TodoFlyoutState
 
     static let space = "todoFlyout"
-    static let barHeight: CGFloat = 14
 
     var body: some View {
         GeometryReader { g in
             let s = state.scale
             let r = state.panelRect
             let open = state.phase == .open
-            let barH = Self.barHeight * s
-            let m = Reveal.margin * s
             ZStack(alignment: .topLeading) {
                 Color.clear
                 if let drawn = state.drawn {
-                    // One mask paints it all in: first the arm from the column (bar phase), then the panel,
-                    // from the bar's height to its own. It's a shadow's width larger all round, so the open
-                    // panel's shadow is never cut.
-                    let arm = r.minX
                     primary(drawn, window: g.size, s: s)
-                        .mask(alignment: .topLeading) {
-                            Rectangle()
-                                .frame(width: state.phase == .closed ? 0 : (open ? arm + r.width + m : arm),
-                                       height: open ? r.height + 2 * m : barH + 2 * m)
-                                .offset(x: -arm, y: open ? -m : state.anchorY - barH / 2 - m - r.minY)
-                        }
-                        .offset(x: r.minX, y: r.minY)
+                        .modifier(FlyoutGrow(phase: state.phase, rect: r, anchorY: state.anchorY, scale: s))
                     if case .backlogDetail = drawn, open, let cascade = cascadeRect(in: g.size) {
                         let lead = cascade.minX - r.maxX + 6 * s
-                        panelContent(TodoDetailPane(model: model, store: store, state: state, cascade: true,
-                                                    arm: TodoArm(y: ((state.cascadeY ?? r.midY) - cascade.minY) / s, length: lead / s)),
-                                     size: cascade.size, s: s)
+                        TodoDetailPane(model: model, store: store, state: state, cascade: true,
+                               arm: TodoArm(y: ((state.cascadeY ?? r.midY) - cascade.minY) / s, length: lead / s))
+                    .flyoutScaled(size: cascade.size, scale: s)
                             .offset(x: cascade.minX, y: cascade.minY)
                             .transition(.paintIn(lead: lead))
                     }
@@ -122,14 +109,7 @@ struct TodoFlyoutRoot: View {
                 }
             }
         }
-        panelContent(content, size: r.size, s: s)
-    }
-
-    /// Lays scale-1 content out at the panel's size, then scales it.
-    private func panelContent<V: View>(_ v: V, size: CGSize, s: CGFloat) -> some View {
-        v.frame(width: size.width / s, height: size.height / s)
-            .scaleEffect(s, anchor: .topLeading)
-            .frame(width: size.width, height: size.height, alignment: .topLeading)
+        content.flyoutScaled(size: r.size, scale: s)
     }
 
     /// Where a task opened from the backlog goes: beside the backlog, centered on its row, kept on screen.
@@ -138,7 +118,7 @@ struct TodoFlyoutRoot: View {
         let s = state.scale
         let r = state.panelRect
         let size = CGSize(width: TodoGeometry.detailSize.width * s, height: TodoGeometry.detailSize.height * s)
-        let x = r.maxX + TodoFlyoutWindow.connector * s
+        let x = r.maxX + FlyoutWindow.connector * s
         guard x + size.width <= window.width else { return nil }
         let bounds = CGRect(origin: .zero, size: window)
         return TodoGeometry.detailRect(anchorY: state.cascadeY ?? r.midY, x: x, size: size, bounds: bounds)
@@ -214,9 +194,9 @@ struct TodoPanelFrame<Content: View>: View {
             if let arm {
                 // Runs from the column into the middle of the rail.
                 Color.clear
-                    .frame(width: arm.length + rail / 2, height: TodoFlyoutRoot.barHeight)
+                    .frame(width: arm.length + rail / 2, height: FlyoutWindow.barHeight)
                     .surface(theme, railHex)
-                    .offset(x: -arm.length, y: arm.y - TodoFlyoutRoot.barHeight / 2)
+                    .offset(x: -arm.length, y: arm.y - FlyoutWindow.barHeight / 2)
             }
         }
     }

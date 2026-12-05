@@ -28,16 +28,13 @@ enum TodoFlyoutTarget: Equatable {
     }
 }
 
-/// How far the open/close animation has got: the connector bar extends first, then the panel grows.
-enum TodoFlyoutPhase: Int { case closed, bar, open }
-
 /// Shared by the TASKS rows, the menu bar and the flyout: which mode is open, and how the flyout is laid out.
 @MainActor
-final class TodoFlyoutState: ObservableObject {
+final class TodoFlyoutState: ObservableObject, FlyoutAnimating {
     @Published var target: TodoFlyoutTarget?
     /// What's drawn: the target while open, and the last one while it animates closed.
     @Published var drawn: TodoFlyoutTarget?
-    @Published var phase = TodoFlyoutPhase.closed
+    @Published var phase = FlyoutPhase.closed
     /// Edits the task in the detail panel (nil for the backlog alone).
     @Published var editor: TodoEditor?
     /// Whether the flyout has keyboard focus (and so floats above other windows).
@@ -66,46 +63,27 @@ final class TodoFlyoutState: ObservableObject {
     }
 }
 
-/// A borderless panel that can take keyboard focus and closes on Esc.
-final class TodoFlyoutPanel: NSPanel {
-    var onCancel: (() -> Void)?
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
-    override func cancelOperation(_ sender: Any?) { onCancel?() }
-}
-
+/// The TASKS flyout: which panel shows for which target, and where it goes. The window, its levels and
+/// the open and close animation are the shared `FlyoutWindow`.
 @MainActor
-final class TodoFlyoutWindow: NSObject, NSWindowDelegate {
-    /// Gap between the column and the flyout's panel, bridged by the connector bar (unscaled points).
-    static let connector: CGFloat = 26
-    static let barDuration = 0.12
-    static let growDuration = 0.3
-
+final class TodoFlyoutWindow {
     private let model: Model
     private let state: TodoFlyoutState
     private let rows: TodoRowsWindow
-    private let panel: TodoFlyoutPanel
+    private let window: FlyoutWindow
+    private var panel: FlyoutPanel { window.panel }
     private var watches: [AnyCancellable] = []
     private var shown: TodoFlyoutTarget?
-    private var closing: DispatchWorkItem?
 
     init(model: Model, state: TodoFlyoutState, rows: TodoRowsWindow) {
         self.model = model
         self.state = state
         self.rows = rows
-        panel = TodoFlyoutPanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 400),
-                                styleMask: [.borderless], backing: .buffered, defer: true)
-        super.init()
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.level = desktopOverlayLevel
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
-        panel.delegate = self
-        panel.onCancel = { [weak state] in state?.back() }
-        panel.contentView = FirstClickHostingView(rootView: TodoFlyoutRoot(model: model, store: model.todos, state: state))
+        window = FlyoutWindow(state: state, content: TodoFlyoutRoot(model: model, store: model.todos, state: state))
+        window.onCancel = { [weak state] in state?.back() }
+        // COMMS opened: TASKS closes, saving first.
+        window.onDisplaced = { [weak state] in state?.close() }
+        window.onResignKey = { [weak model] in model?.todos.flush() }
 
         // @Published fires before the value is stored: use the value handed over.
         watches.append(state.$target.removeDuplicates().sink { [weak self] t in
@@ -118,13 +96,6 @@ final class TodoFlyoutWindow: NSObject, NSWindowDelegate {
             DispatchQueue.main.async { self?.relayout() }
         })
         rows.onMove = { [weak self] in self?.relayout() }
-        // Float only while Ready Room is really the active app and the flyout has focus. macOS can refuse
-        // activation, and then the flyout must stay on the desktop rather than float without the keyboard.
-        for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.updateLevel() }
-            }
-        }
     }
 
     // MARK: Opening and closing
@@ -140,29 +111,9 @@ final class TodoFlyoutWindow: NSObject, NSWindowDelegate {
         store.editing = target.taskID
         prepareEditor(for: target)
         state.drawn = target
-        closing?.cancel()
-        closing = nil
-        let wasOpen = shown != nil
         shown = target
         relayout()
-        if !wasOpen {
-            state.phase = .closed
-            panel.orderFrontRegardless()
-            NSApp.activate()
-            panel.makeKey()
-            withAnimation(.easeOut(duration: Self.barDuration)) { state.phase = .bar }
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.barDuration) { [weak self] in
-                guard let self, self.shown != nil else { return }
-                withAnimation(.easeOut(duration: Self.growDuration)) { self.state.phase = .open }
-                DispatchQueue.main.asyncAfter(deadline: .now() + Self.growDuration) { [weak self] in self?.focusTitleIfNew() }
-            }
-        } else {
-            if !panel.isKeyWindow {
-                NSApp.activate()
-                panel.makeKey()
-            }
-            focusTitleIfNew()
-        }
+        window.open(focus: true) { [weak self] in self?.focusTitleIfNew() }
     }
 
     /// One editor per task; switching to another task (or to a new one) starts a fresh one.
@@ -201,19 +152,10 @@ final class TodoFlyoutWindow: NSObject, NSWindowDelegate {
     private func collapse() {
         guard shown != nil else { return }
         shown = nil
-        withAnimation(.easeIn(duration: 0.22)) { state.phase = .bar }
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            withAnimation(.easeIn(duration: Self.barDuration)) { self.state.phase = .closed }
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.barDuration) { [weak self] in
-                guard let self, self.shown == nil else { return }
-                self.panel.orderOut(nil)
-                self.state.drawn = nil
-                self.state.editor = nil
-            }
+        window.close { [weak self] in
+            self?.state.drawn = nil
+            self?.state.editor = nil
         }
-        closing = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: work)
     }
 
     /// A task that vanished (deleted here or in the file) closes its detail. Otherwise follow the list:
@@ -235,9 +177,8 @@ final class TodoFlyoutWindow: NSObject, NSWindowDelegate {
               let screen = NSScreen.screens.first(where: { $0.frame.intersects(rowsFrame) }) ?? NSScreen.main else { return }
         let s = CGFloat(model.cfg.scale)
         let vis = screen.visibleFrame
-        let win = CGRect(x: rowsFrame.maxX, y: vis.minY, width: max(0, vis.maxX - rowsFrame.maxX), height: vis.height)
-        panel.setFrame(win, display: true)
-        let x = win.minX + Self.connector * s
+        let win = window.cover(from: rowsFrame.maxX, on: screen)
+        let x = win.minX + FlyoutWindow.connector * s
         let bounds = CGRect(x: win.minX, y: win.minY, width: win.width, height: win.height)
 
         let anchor: CGFloat
@@ -273,22 +214,6 @@ final class TodoFlyoutWindow: NSObject, NSWindowDelegate {
 
     private func screenY(_ viewY: CGFloat, _ win: CGRect) -> CGFloat { win.maxY - viewY }
     private func scaled(_ size: CGSize, _ s: CGFloat) -> CGSize { CGSize(width: size.width * s, height: size.height * s) }
-
-    // MARK: Float while focused
-
-    func windowDidBecomeKey(_ notification: Notification) { updateLevel() }
-
-    func windowDidResignKey(_ notification: Notification) {
-        updateLevel()
-        model.todos.flush()
-    }
-
-    /// In front while it has the keyboard; otherwise back onto the desktop, still open, until clicked again.
-    private func updateLevel() {
-        let focused = NSApp.isActive && panel.isKeyWindow
-        panel.level = focused ? .floating : desktopOverlayLevel
-        state.focused = focused
-    }
 }
 
 enum TodoBacklogMetrics {

@@ -104,9 +104,9 @@ struct TodoRows: View {
         GeometryReader { g in
             let start = headerBarStart ?? 0
             Rectangle().fill(t("railCore"))
-                .frame(width: headerBarOut ? max(0, g.size.width - start + 4) : 0, height: TodoFlyoutRoot.barHeight)
+                .frame(width: headerBarOut ? max(0, g.size.width - start + 4) : 0, height: FlyoutWindow.barHeight)
                 .modifier(Raised())
-                .offset(x: start, y: (TodoMetrics.headerHeight - TodoFlyoutRoot.barHeight) / 2)
+                .offset(x: start, y: (TodoMetrics.headerHeight - FlyoutWindow.barHeight) / 2)
         }
     }
 
