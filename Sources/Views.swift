@@ -106,6 +106,8 @@ struct LSection<Content: View>: View {
     var barText = ""
     var barRight: String? = nil
     var pulse = false
+    /// Zeroes inner padding so content meets the rail and bottom bar flush (used by MEDIA's VIDEO view).
+    var flush = false
     /// Tabs under the code on the rail (MEDIA's AUDIO / VIDEO); the elbow moves to a block below them.
     var tabs: [RailTab] = []
     @ViewBuilder let content: Content
@@ -118,10 +120,10 @@ struct LSection<Content: View>: View {
             VStack(spacing: 0) {
                 if top { bar(atTop: true) }
                 content
-                    .padding(.top, top ? 10 : 6)
-                    .padding(.bottom, bottom ? 10 : 6)
-                    .padding(.leading, 14)
-                    .padding(.trailing, 4)
+                    .padding(.top, flush ? 0 : (top ? 10 : 6))
+                    .padding(.bottom, flush ? 0 : (bottom ? 10 : 6))
+                    .padding(.leading, flush ? 0 : 14)
+                    .padding(.trailing, flush ? 0 : 4)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .modifier(Halo())
                     .overlay(alignment: .topLeading) {
@@ -315,8 +317,8 @@ struct RootView: View {
                 // The AUDIO / VIDEO tabs are drawn here; MediaTabsWindow takes their clicks.
                 let tabs = [MediaMode.audio, .video].map { RailTab(label: $0.tab, active: cfg.media == $0) }
                 LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAtmos"), code: "MEDIA", bottom: true,
-                         barText: stardateBar, barRight: "READY ROOM", tabs: tabs) {
-                    if model.showVideo { VideoSlot(model: model) } else { SpotifyPanel(model: model) }
+                         barText: stardateBar, barRight: "READY ROOM", flush: true, tabs: tabs) {
+                    MediaPanel(model: model)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }

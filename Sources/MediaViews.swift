@@ -1,6 +1,7 @@
 import SwiftUI
 
-// The MEDIA section's own views: the AUDIO / VIDEO tabs on its rail, and the gap VIDEO leaves for the player.
+// The MEDIA section's own views: the AUDIO / VIDEO tabs on its rail, the animated AUDIO <-> VIDEO container,
+// and the gap VIDEO leaves for the player.
 
 /// A tab drawn on a section's rail, under its code. The panel draws it; MediaTabsWindow takes its clicks.
 struct RailTab: Identifiable {
@@ -21,8 +22,52 @@ struct VideoSlotFrame: PreferenceKey {
     static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) { value = nextValue() ?? value }
 }
 
+/// Smoothly interpolates MEDIA's content height between AUDIO and VIDEO, pinning AUDIO at the bottom and
+/// letting VIDEO report its live growing/shrinking slot frame to VideoWindow.
+struct MediaSlotLayout: Layout {
+    let expansion: Double
+    let hasAudio: Bool
+    let minAudioHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let w = proposal.width ?? 280
+        let audioH = hasAudio ? max(minAudioHeight, subviews[0].sizeThatFits(ProposedViewSize(width: w, height: nil)).height) : 0
+        let videoH = w / VideoSlot.aspect
+        return CGSize(width: w, height: MediaTransition.height(audio: audioH, video: videoH, expansion: expansion))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let audioH = hasAudio ? max(minAudioHeight, subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height) : 0
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.maxY - audioH),
+                          proposal: ProposedViewSize(width: bounds.width, height: audioH))
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY),
+                          proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+    }
+}
+
+struct MediaPanel: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        let p = model.mediaExpansion
+        // Content height below the 20 pt stardate bar when the rail forces its minimum, avoiding a jump if the analyzer is off.
+        let minAudioHeight = MediaSection.railMinHeight(tabs: 2, elbow: LCARSMetrics.elbow) - 20
+        MediaSlotLayout(expansion: p, hasAudio: model.showSpotify, minAudioHeight: minAudioHeight) {
+            SpotifyPanel(model: model)
+                .padding(.top, 6)
+                .padding(.bottom, 10)
+                .padding(.leading, 14)
+                .padding(.trailing, 4)
+                .opacity(max(0, 1 - p * 2.5))
+            VideoSlot(model: model)
+                .opacity(p)
+        }
+        .clipped()
+    }
+}
+
 /// The player's gap: about twice AUDIO's height, the shape that worked in the spike (320 × 260).
-/// Until a player covers it, it reads NO SIGNAL.
+/// Until a player covers it, it hugs the 22 pt inner corner and reads NO SIGNAL.
 struct VideoSlot: View {
     @ObservedObject var model: Model
 
@@ -30,9 +75,9 @@ struct VideoSlot: View {
 
     var body: some View {
         let t = model.theme
+        let corner = t.outline ? 0 : MediaSection.innerCorner
         Color.clear
-            .aspectRatio(VideoSlot.aspect, contentMode: .fit)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay {
                 VStack(spacing: 4) {
                     Text("NO SIGNAL").font(lfont(16)).tracking(1.2)
@@ -40,7 +85,11 @@ struct VideoSlot: View {
                 }
                 .foregroundColor(t("dim"))
             }
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(t("dim").opacity(0.3), lineWidth: 1))
+            .overlay(
+                UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: corner,
+                                       bottomTrailingRadius: 0, topTrailingRadius: 0)
+                    .stroke(t("dim").opacity(0.3), lineWidth: 1)
+            )
             .background(GeometryReader { g in
                 Color.clear.preference(key: VideoSlotFrame.self, value: g.frame(in: .named(RootView.space)))
             })

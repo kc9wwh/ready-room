@@ -9,7 +9,13 @@ import SwiftUI
 @MainActor
 final class Model: ObservableObject {
     @Published var now = Date()
-    @Published var cfg = AppConfig.load()
+    @Published var cfg = AppConfig.load() {
+        didSet {
+            if cfg.media != oldValue.media { animateMedia(to: cfg.media) }
+        }
+    }
+    /// 0 = AUDIO, 1 = VIDEO; animated when `cfg.media` changes so the section grows and shrinks smoothly.
+    @Published var mediaExpansion: Double = 0
     @Published var station: StationReading?
     @Published var forecast: Forecast?
     @Published var alerts: [WxAlert] = []
@@ -45,6 +51,11 @@ final class Model: ObservableObject {
     private var lastRun: [String: Date] = [:]
     private var configStamp: Date? = AppConfig.modificationDate()
     private var timer: Timer?
+    private var started = false
+    private var mediaTimer: Timer?
+    private var mediaFrom: Double = 0
+    private var mediaTo: Double = 0
+    private var mediaStart = Date()
     private var claudePaused = false
     private var claudeInFlight = false
     /// When the next usage request may go out, and how long the current 429 backoff is.
@@ -58,9 +69,11 @@ final class Model: ObservableObject {
     /// `todoFile` is only swapped for offline renders (tools/promo), so they never touch your real tasks.
     init(todoFile: TodoFile = .standard) {
         todos = TodoStore(file: todoFile)
+        mediaExpansion = cfg.media == .video ? 1 : 0
     }
 
     func start() {
+        started = true
         // The panel shows the store's warning line, so redraw when the store changes.
         todosWatch = todos.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         calendarStatus = calendar.status
@@ -134,7 +147,36 @@ final class Model: ObservableObject {
         c.media = mode
         cfg = c
         AppConfig.setMedia(mode)
-        onLayoutChange?()
+    }
+
+    private func animateMedia(to mode: MediaMode) {
+        let target = mode == .video ? 1.0 : 0.0
+        mediaTimer?.invalidate()
+        mediaTimer = nil
+        guard started else {
+            mediaExpansion = target
+            return
+        }
+        mediaFrom = mediaExpansion
+        mediaTo = target
+        mediaStart = Date()
+        let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
+            Task { @MainActor in
+                guard let self else {
+                    timer.invalidate()
+                    return
+                }
+                let step = MediaTransition.progress(from: self.mediaFrom, to: self.mediaTo,
+                                                    elapsed: Date().timeIntervalSince(self.mediaStart))
+                self.mediaExpansion = step.value
+                if step.done {
+                    timer.invalidate()
+                    self.mediaTimer = nil
+                }
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        mediaTimer = t
     }
 
     func spotifyCommand(_ command: SpotifyCommand) {
@@ -280,9 +322,9 @@ final class Model: ObservableObject {
     }
 
     /// The MEDIA section (formerly AUDIO): Spotify while it has a track, or the video once VIDEO is chosen.
-    var showMedia: Bool { MediaSection.shows(mode: cfg.media, spotifyShowing: showSpotify) }
-    var showAudio: Bool { cfg.media == .audio && showSpotify }
-    var showVideo: Bool { cfg.media == .video }
+    var showMedia: Bool { MediaSection.shows(mode: cfg.media, spotifyShowing: showSpotify) || mediaExpansion > 0 }
+    var showAudio: Bool { cfg.media == .audio && mediaExpansion == 0 && showSpotify }
+    var showVideo: Bool { cfg.media == .video || mediaExpansion > 0 }
 
     var condition: Condition { Weather.condition(station: station, forecast: forecast, alerts: alerts) }
 

@@ -27,6 +27,8 @@ enum MediaSection {
     static let codeHeight: CGFloat = 24
     static let tabHeight: CGFloat = 20
     static let gap: CGFloat = 4
+    /// Radius of the concave InnerCorner where a section meets its bottom bar.
+    static let innerCorner: CGFloat = 22
 
     static func tabsHeight(_ tabs: Int) -> CGFloat {
         tabs == 0 ? 0 : CGFloat(tabs) * tabHeight + CGFloat(tabs - 1) * gap
@@ -35,6 +37,12 @@ enum MediaSection {
     /// The least height that fits the rail's blocks; the section grows to it if its content is shorter.
     static func railMinHeight(tabs: Int, elbow: CGFloat) -> CGFloat {
         tabs == 0 ? 0 : codeHeight + tabsHeight(tabs) + elbow + 2 * gap
+    }
+
+    /// Bottom-left radius for VIDEO so it hugs the 22 pt InnerCorner without clipping during shrink.
+    static func videoCornerRadius(height: CGFloat, scale: CGFloat, outline: Bool) -> CGFloat {
+        guard !outline, height > 0, scale > 0 else { return 0 }
+        return min(innerCorner * scale, height / 2)
     }
 }
 
@@ -60,6 +68,51 @@ enum PlexWeb {
         min(1, max(minZoom, width / cssWidth))
     }
 
+    /// Fullscreen uses unzoomed 1.0 layout; mini mode zooms out so Plex keeps its full menu.
+    static func zoom(width: CGFloat, fullscreen: Bool) -> CGFloat {
+        fullscreen ? 1 : zoom(width: width)
+    }
+
+    /// Only re-frame the WKWebView while it's attached to our container and not in WebKit fullscreen.
+    static func shouldFrameWebView(fullscreen: Bool, attached: Bool) -> Bool {
+        !fullscreen && attached
+    }
+
     /// Pauses whatever Plex is playing; runs when VIDEO is put away, so it doesn't keep playing unseen.
     static let pauseScript = "document.querySelectorAll('video, audio').forEach(function (m) { m.pause(); }); true"
+    static let exitFullscreenScript = "if (document.fullscreenElement) { document.exitFullscreen(); } true"
+}
+
+/// Pure transition math for smoothly growing and shrinking MEDIA between AUDIO and VIDEO.
+enum MediaTransition {
+    static let growDuration: TimeInterval = 0.28
+    static let shrinkDuration: TimeInterval = 0.22
+
+    static func easeOut(_ t: Double) -> Double {
+        let c = max(0, min(1, t))
+        return 1 - pow(1 - c, 3)
+    }
+
+    static func easeInOut(_ t: Double) -> Double {
+        let c = max(0, min(1, t))
+        return c < 0.5 ? 4 * c * c * c : 1 - pow(-2 * c + 2, 3) / 2
+    }
+
+    static func progress(from: Double, to: Double, elapsed: TimeInterval) -> (value: Double, done: Bool) {
+        if abs(to - from) < 0.001 { return (to, true) }
+        let duration = to > from ? growDuration : shrinkDuration
+        let t = max(0, min(1, elapsed / duration))
+        let eased = to > from ? easeOut(t) : easeInOut(t)
+        return (from + (to - from) * eased, t >= 1)
+    }
+
+    static func height(audio: CGFloat, video: CGFloat, expansion: Double) -> CGFloat {
+        let p = max(0, min(1, expansion))
+        return audio + (video - audio) * CGFloat(p)
+    }
+
+    static func videoOpacity(expansion: Double, opening: Bool) -> Double {
+        let p = max(0, min(1, expansion))
+        return min(1, p * (opening ? 2.5 : 1.6))
+    }
 }

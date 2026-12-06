@@ -39,8 +39,12 @@ final class MediaTabsWindow {
         self.model = model
         panel = makeDesktopOverlayPanel(size: CGSize(width: 64, height: MediaSection.tabsHeight(2)),
                                         content: MediaTabs(model: model))
-        // @Published fires before the value is stored, so use the value handed over, on the next turn.
-        watch = model.$mediaTabsFrame.removeDuplicates().sink { [weak self] frame in
+        // @Published fires before the value is stored, so use the values handed over, on the next turn.
+        watch = Publishers.CombineLatest3(
+            model.$mediaTabsFrame.removeDuplicates(),
+            model.$cfg,
+            model.$mediaExpansion.map { $0 > 0 }.removeDuplicates()
+        ).sink { [weak self] frame, _, _ in
             DispatchQueue.main.async { self?.place(frame) }
         }
     }

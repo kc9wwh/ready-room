@@ -8,6 +8,9 @@ let mediaTests: [(String, () throws -> Void)] = [
     ("testSettingMediaKeepsRestOfConfig", testSettingMediaKeepsRestOfConfig),
     ("testPlexWebURLFromConfig", testPlexWebURLFromConfig),
     ("testPlexWebZoomFitsFullPlayerMenu", testPlexWebZoomFitsFullPlayerMenu),
+    ("testPlexWebFullscreenZoomAndFraming", testPlexWebFullscreenZoomAndFraming),
+    ("testVideoCornerRadius", testVideoCornerRadius),
+    ("testMediaTransitionInterpolation", testMediaTransitionInterpolation),
 ]
 
 func testMediaModeReadsConfig() {
@@ -65,4 +68,52 @@ func testPlexWebZoomFitsFullPlayerMenu() {
     check(PlexWeb.cssWidth >= 512, "wide enough for the subtitle menu")
     check(PlexWeb.zoom(width: 2000) == 1, "never zooms in")
     check(PlexWeb.zoom(width: 50) == PlexWeb.minZoom, "never unreadably small")
+}
+
+func testPlexWebFullscreenZoomAndFraming() {
+    check(PlexWeb.zoom(width: 280, fullscreen: false) == PlexWeb.zoom(width: 280), "mini zoom when not fullscreen")
+    check(PlexWeb.zoom(width: 280, fullscreen: false) < 1, "mini zoom is zoomed out")
+    check(PlexWeb.zoom(width: 280, fullscreen: true) == 1, "fullscreen uses 1.0 zoom")
+    check(PlexWeb.shouldFrameWebView(fullscreen: false, attached: true), "frames when attached and not fullscreen")
+    check(!PlexWeb.shouldFrameWebView(fullscreen: true, attached: true), "never frames while fullscreen")
+    check(!PlexWeb.shouldFrameWebView(fullscreen: false, attached: false), "never frames while detached")
+    check(!PlexWeb.shouldFrameWebView(fullscreen: true, attached: false), "never frames while detached & fullscreen")
+}
+
+func testVideoCornerRadius() {
+    check(MediaSection.videoCornerRadius(height: 220, scale: 1, outline: false) == MediaSection.innerCorner, "matches 22 pt inner corner")
+    check(MediaSection.videoCornerRadius(height: 220, scale: 2, outline: false) == 44, "scales inner corner")
+    check(MediaSection.videoCornerRadius(height: 20, scale: 1, outline: false) == 10, "clamps to half height while animating")
+    check(MediaSection.videoCornerRadius(height: 220, scale: 1, outline: true) == 0, "outline theme has no inner corner fill")
+    check(MediaSection.videoCornerRadius(height: 0, scale: 1, outline: false) == 0, "zero height has zero radius")
+}
+
+func testMediaTransitionInterpolation() {
+    let g0 = MediaTransition.progress(from: 0, to: 1, elapsed: 0)
+    check(g0.value == 0 && !g0.done, "grow starts at 0")
+    let gMid = MediaTransition.progress(from: 0, to: 1, elapsed: MediaTransition.growDuration / 2)
+    check(gMid.value > 0.5 && !gMid.done, "grow uses easeOut (> 0.5 at midpoint): \(gMid.value)")
+    let gEnd = MediaTransition.progress(from: 0, to: 1, elapsed: MediaTransition.growDuration)
+    check(gEnd.value == 1 && gEnd.done, "grow finishes at 1")
+
+    let s0 = MediaTransition.progress(from: 1, to: 0, elapsed: 0)
+    check(s0.value == 1 && !s0.done, "shrink starts at 1")
+    let sMid = MediaTransition.progress(from: 1, to: 0, elapsed: MediaTransition.shrinkDuration / 2)
+    check(sMid.value > 0 && sMid.value < 1 && !sMid.done, "shrink midway between 0 and 1: \(sMid.value)")
+    let sEnd = MediaTransition.progress(from: 1, to: 0, elapsed: MediaTransition.shrinkDuration)
+    check(sEnd.value == 0 && sEnd.done, "shrink finishes at 0")
+
+    let rev0 = MediaTransition.progress(from: 0.4, to: 0, elapsed: 0)
+    check(abs(rev0.value - 0.4) < 0.0001 && !rev0.done, "reversal starts from current value")
+    let revEnd = MediaTransition.progress(from: 0.4, to: 0, elapsed: MediaTransition.shrinkDuration)
+    check(revEnd.value == 0 && revEnd.done, "reversal ends at 0")
+
+    check(MediaTransition.height(audio: 100, video: 230, expansion: 0) == 100, "height at 0")
+    check(MediaTransition.height(audio: 100, video: 230, expansion: 0.5) == 165, "height at 0.5")
+    check(MediaTransition.height(audio: 100, video: 230, expansion: 1) == 230, "height at 1")
+
+    check(MediaTransition.videoOpacity(expansion: 0, opening: true) == 0, "opacity at 0")
+    check(MediaTransition.videoOpacity(expansion: 1, opening: true) == 1, "opacity at 1")
+    let midOp = MediaTransition.videoOpacity(expansion: 0.3, opening: false)
+    check(midOp >= 0 && midOp <= 1, "opacity clamped to 0...1")
 }
