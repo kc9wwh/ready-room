@@ -155,6 +155,8 @@ final class CommsModel: ObservableObject {
     var isPanelMode: Bool { config.display == .panel }
     /// True while COMMS wants quiet (listening through speaking), false after; pauses and resumes Spotify.
     var onAudioFocus: ((Bool) -> Void)?
+    /// Fired when listening begins, so another active voice can yield.
+    var onTurnStarts: (() -> Void)?
     /// What the panel shows right now, as a block to start her message with (DaxBriefing).
     var briefing: (() -> String?)?
     /// The COMMS row's mission light was clicked: show the cards. CommsController owns it.
@@ -262,6 +264,12 @@ final class CommsModel: ObservableObject {
         setFocus(false)
     }
 
+    /// Another voice is starting: stop Dax's active turn if one is under way.
+    func yieldVoice() {
+        guard state.isLive else { return }
+        endTurn()
+    }
+
     /// Barge-in: the turn ends as END ends it, but the hotkey's hold and Spotify's pause stay, because you're
     /// about to talk.
     private func cutIn() {
@@ -365,6 +373,7 @@ final class CommsModel: ObservableObject {
         case .granted:
             break
         }
+        onTurnStarts?()
         // Listening before the mic starts, so its first level isn't dropped.
         state = .listening
         do {

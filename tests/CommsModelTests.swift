@@ -38,7 +38,24 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testDockedPanelComesBack", testDockedPanelComesBack),
     ("testPutAwayPanelStaysAway", testPutAwayPanelStaysAway),
     ("testFlyoutDoesntReopen", testFlyoutDoesntReopen),
+    ("testCommsTurnStartsAndYield", testCommsTurnStartsAndYield),
 ]
+
+func testCommsTurnStartsAndYield() {
+    onMain {
+        let rig = CommsRig()
+        let starts = Box(0)
+        rig.model.onTurnStarts = { starts.value += 1 }
+        rig.agent.hang = true
+        rig.talk()
+        check(spin { !rig.agent.calls.isEmpty }, "didn't start")
+        check(starts.value == 1, "onTurnStarts \(starts.value)")
+        rig.model.yieldVoice()
+        check(rig.agent.cancelled && rig.model.state == .standby, "yieldVoice didn't end turn")
+        rig.model.yieldVoice()
+        check(rig.model.state == .standby && starts.value == 1, "idle yieldVoice changed state")
+    }
+}
 
 // MARK: Fakes
 

@@ -18,6 +18,16 @@ enum VizMode: Equatable {
         }
     }
 
+    init(_ state: DebriefState) {
+        switch state {
+        case .standby: self = .standby
+        case .listening: self = .listening
+        case .transcribing, .working: self = .working
+        case .speaking: self = .speaking
+        case .error: self = .error
+        }
+    }
+
     /// Whether anything moves; only these modes need a timer.
     var animates: Bool {
         switch self {
