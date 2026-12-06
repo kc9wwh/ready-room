@@ -6,6 +6,8 @@ let mediaTests: [(String, () throws -> Void)] = [
     ("testMediaSectionShows", testMediaSectionShows),
     ("testMediaRailFitsTabsAndElbow", testMediaRailFitsTabsAndElbow),
     ("testSettingMediaKeepsRestOfConfig", testSettingMediaKeepsRestOfConfig),
+    ("testPlexWebURLFromConfig", testPlexWebURLFromConfig),
+    ("testPlexWebZoomFitsFullPlayerMenu", testPlexWebZoomFitsFullPlayerMenu),
 ]
 
 func testMediaModeReadsConfig() {
@@ -45,4 +47,22 @@ func testSettingMediaKeepsRestOfConfig() {
     let again = AppConfig.settingTopLevel("media", to: MediaMode.audio.literal, in: out)
     check(again.contains("\"media\": \"audio\"") && !again.contains("\"video\""), "replaced: \(again)")
     check(again.contains("\"enabled\": true"), "rest kept")
+}
+
+func testPlexWebURLFromConfig() {
+    check(PlexWeb.url(config: nil) == PlexWeb.defaultURL, "missing: app.plex.tv")
+    check(PlexWeb.url(config: "http://plex.local:32400/web").absoluteString == "http://plex.local:32400/web", "own server")
+    check(PlexWeb.url(config: "  https://app.plex.tv/desktop  ") == PlexWeb.defaultURL, "trimmed")
+    check(PlexWeb.url(config: "file:///etc/passwd") == PlexWeb.defaultURL, "only http(s)")
+    check(PlexWeb.url(config: "") == PlexWeb.defaultURL, "empty")
+    check(PlexWeb.url(config: 7) == PlexWeb.defaultURL, "not a string")
+}
+
+func testPlexWebZoomFitsFullPlayerMenu() {
+    // The spike: Plex hides its subtitle menu below about 512 CSS px, so zoom out until the page is that wide.
+    let z = PlexWeb.zoom(width: 270)
+    check(abs(270 / z - PlexWeb.cssWidth) < 0.5, "lays out at cssWidth: \(z)")
+    check(PlexWeb.cssWidth >= 512, "wide enough for the subtitle menu")
+    check(PlexWeb.zoom(width: 2000) == 1, "never zooms in")
+    check(PlexWeb.zoom(width: 50) == PlexWeb.minZoom, "never unreadably small")
 }

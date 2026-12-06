@@ -43,6 +43,8 @@ struct AppConfig {
     var spotifyEnabled = true
     /// What the MEDIA section shows: Spotify (audio) or Plex (video). `"media"` in config.json.
     var media: MediaMode = .audio
+    /// Where VIDEO loads Plex Web from. `plex.url` in config.json.
+    var plexURL: URL = PlexWeb.defaultURL
     /// Spectrum analyzer in the AUDIO section, from a Core Audio tap of Spotify's output.
     var spotifyAnalyzer = true
     var tasksEnabled = true
@@ -107,6 +109,7 @@ struct AppConfig {
         c.spotifyEnabled = (spotify["enabled"] as? Bool) ?? c.spotifyEnabled
         c.spotifyAnalyzer = (spotify["analyzer"] as? Bool) ?? c.spotifyAnalyzer
         c.media = MediaMode(config: root["media"])
+        c.plexURL = PlexWeb.url(config: dict(root["plex"])["url"])
         c.tasksEnabled = (dict(root["tasks"])["enabled"] as? Bool) ?? c.tasksEnabled
         c.dax = DaxConfig(json: dict(root["dax"]))
         let pace = dict(root["pace"])

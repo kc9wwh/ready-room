@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let model = Model()
     private lazy var audioControls = AudioControlsWindow(model: model)
     private lazy var mediaTabs = MediaTabsWindow(model: model)
+    private lazy var video = VideoWindow(model: model)
     private let todoFlyout = TodoFlyoutState()
     private lazy var todoRows = TodoRowsWindow(model: model, flyout: todoFlyout)
     private lazy var todoFlyoutWindow = TodoFlyoutWindow(model: model, state: todoFlyout, rows: todoRows)
@@ -85,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         window = w
         audioControls.host = w
         mediaTabs.host = w
+        video.host = w
         todoRows.host = w
         _ = todoFlyoutWindow
         comms.attach(host: w)
@@ -106,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         window.setFrame(frame, display: true)
         audioControls.place()
         mediaTabs.place()
+        video.place()
         todoRows.place()
         comms.place()
     }

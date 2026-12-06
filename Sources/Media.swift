@@ -37,3 +37,29 @@ enum MediaSection {
         tabs == 0 ? 0 : codeHeight + tabsHeight(tabs) + elbow + 2 * gap
     }
 }
+
+/// Plex Web in the VIDEO slot: where it loads from, and how far to zoom it out.
+enum PlexWeb {
+    static let defaultURL = URL(string: "https://app.plex.tv/desktop")!
+
+    /// `plex.url` from config.json: app.plex.tv, or a server's own `/web`. Anything but http(s) is ignored.
+    static func url(config value: Any?) -> URL {
+        let text = ((value as? String) ?? "").trimmingCharacters(in: .whitespaces)
+        guard let u = URL(string: text), let scheme = u.scheme?.lowercased(),
+              scheme == "http" || scheme == "https", u.host != nil else { return defaultURL }
+        return u
+    }
+
+    /// Plex hides its subtitle and audio menu below about 512 CSS px (found in the spike), so the page is
+    /// zoomed out until it lays out this wide.
+    static let cssWidth: CGFloat = 520
+    static let minZoom: CGFloat = 0.45
+
+    /// Page zoom for a web view `width` points wide on screen.
+    static func zoom(width: CGFloat) -> CGFloat {
+        min(1, max(minZoom, width / cssWidth))
+    }
+
+    /// Pauses whatever Plex is playing; runs when VIDEO is put away, so it doesn't keep playing unseen.
+    static let pauseScript = "document.querySelectorAll('video, audio').forEach(function (m) { m.pause(); }); true"
+}
