@@ -38,6 +38,8 @@ final class Model: ObservableObject {
     @Published var mediaTabsFrame: CGRect?
     /// Where the MEDIA section left room for the video, in unscaled panel points (top-left origin).
     @Published var videoSlotFrame: CGRect?
+    /// Whether the On Deck library flyout is open (lights up the DECK rail tab).
+    @Published var deckOpen = false
 
     let calendar = CalendarSource()
     /// The AUDIO section's spectrum analyzer; runs only while Spotify is playing.

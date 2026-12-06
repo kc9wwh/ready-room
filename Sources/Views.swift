@@ -173,7 +173,7 @@ struct LSection<Content: View>: View {
                         .font(lfont(12, 600)).tracking(0.6).lineLimit(1)
                         .padding(.horizontal, 8)
                         .frame(maxWidth: .infinity, minHeight: MediaSection.tabHeight, maxHeight: MediaSection.tabHeight, alignment: .trailing)
-                        .surface(theme, theme.hexValue(tab.active ? "pillNow" : "pill"))
+                        .surface(theme, theme.hexValue(tab.active ? tab.activeHex : "pill"))
                 }
             }
             .background(GeometryReader { g in
@@ -314,8 +314,11 @@ struct RootView: View {
 
             if media {
                 // No barHex: the elbow and stardate bar take the rail's color, as the agenda's do.
-                // The AUDIO / VIDEO tabs are drawn here; MediaTabsWindow takes their clicks.
-                let tabs = [MediaMode.audio, .video].map { RailTab(label: $0.tab, active: cfg.media == $0) }
+                // The AUDIO / VIDEO (and DECK in VIDEO mode) tabs are drawn here; MediaTabsWindow takes their clicks.
+                let tabs = [
+                    RailTab(label: "AUDIO", active: cfg.media == .audio),
+                    RailTab(label: "VIDEO", active: cfg.media == .video),
+                ] + (cfg.media == .video ? [RailTab(label: "DECK", active: model.deckOpen, activeHex: "pillNext")] : [])
                 LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAtmos"), code: "MEDIA", bottom: true,
                          barText: stardateBar, barRight: "READY ROOM", flush: true, tabs: tabs) {
                     MediaPanel(model: model)

@@ -7,6 +7,7 @@ import SwiftUI
 struct RailTab: Identifiable {
     let label: String
     let active: Bool
+    var activeHex = "pillNow"
     var id: String { label }
 }
 

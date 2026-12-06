@@ -27,6 +27,7 @@ final class VideoWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
     private let maskLayer = CAShapeLayer()
     private var web: ViewscreenWebView?
     private var loaded: URL?
+    private var pendingItemURL: URL?
     private var ducked = false
     private var pausedForHide = false
     private var watch: AnyCancellable?
@@ -90,8 +91,10 @@ final class VideoWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
 
         let web = webView()
         if loaded != cfg.plexURL {
+            let targetURL = pendingItemURL ?? cfg.plexURL
+            pendingItemURL = nil
             loaded = cfg.plexURL
-            web.load(URLRequest(url: cfg.plexURL))
+            web.load(URLRequest(url: targetURL))
         }
         if panel.frame != fullFrame {
             panel.setFrame(fullFrame, display: true)
@@ -116,6 +119,21 @@ final class VideoWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
 
         if !panel.isVisible && !fullscreen { panel.orderFrontRegardless() }
         applyLevel()
+    }
+
+    /// Navigates Plex Web directly to an episode or movie selected in On Deck.
+    func openPlexItem(serverID: String, ratingKey: String) {
+        let hash = PlexAPI.itemWebHash(serverID: serverID, ratingKey: ratingKey)
+        let url = PlexAPI.itemWebURL(base: model.cfg.plexURL, serverID: serverID, ratingKey: ratingKey)
+        if let web, loaded == model.cfg.plexURL, web.url?.host == model.cfg.plexURL.host {
+            web.evaluateJavaScript(PlexAPI.navigateScript(hash: hash))
+        } else if let web {
+            pendingItemURL = nil
+            loaded = model.cfg.plexURL
+            web.load(URLRequest(url: url))
+        } else {
+            pendingItemURL = url
+        }
     }
 
     /// Lowers Plex Web media volume during a COMMS turn and restores it afterward.
