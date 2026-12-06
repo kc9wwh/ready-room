@@ -192,7 +192,7 @@ struct MissionCard: View {
     private func debriefPill(_ t: Theme) -> some View {
         let urgent = mission.flagsLeft > 0
         return TodoPill(theme: t, label: AwayMission.debriefLabel,
-                        hex: urgent ? t.hexValue("alert") : nil,
+                        hex: urgent ? t.hexValue("alert") : (isDebriefOpen ? t.hexValue("pill") : nil),
                         on: urgent || isDebriefOpen) {
             if isDebriefOpen {
                 missions.acknowledge(id: mission.id)

@@ -53,6 +53,8 @@ final class DebriefModel: ObservableObject {
     static let nothingNote = "NOTHING TO DEBRIEF YET"
 
     @Published private(set) var openID: String?
+    /// Last opened card id, kept across `close()` so the LCARS clip-out animation still draws the content.
+    private(set) var displayedID: String?
     @Published private(set) var state = DebriefState.standby
     @Published private(set) var level: Float = 0
     @Published private(set) var liveReply = ""
@@ -115,6 +117,7 @@ final class DebriefModel: ObservableObject {
             setFocus(false)
         }
         openID = id
+        displayedID = id
         missions.acknowledge(id: id)
         missions.watch(id)
         note = m.sessionID == nil ? Self.nothingNote : nil
@@ -131,6 +134,7 @@ final class DebriefModel: ObservableObject {
         stopLocalTurn()
         hold = HoldToTalk()
         openID = nil
+        displayedID = nil
         note = nil
         state = .standby
         missions.watch(nil)
@@ -183,6 +187,7 @@ final class DebriefModel: ObservableObject {
     /// For offline renders (`tools/comms`) only.
     func stage(openID: String?, state: DebriefState, liveReply: String = "", note: String? = nil) {
         self.openID = openID
+        self.displayedID = openID
         self.state = state
         self.liveReply = liveReply
         self.note = note
@@ -493,6 +498,7 @@ final class DebriefModel: ObservableObject {
         stopLocalTurn()
         hold = HoldToTalk()
         openID = nil
+        displayedID = nil
         note = nil
         state = .standby
         missions.watch(nil)

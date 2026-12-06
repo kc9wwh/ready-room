@@ -46,7 +46,8 @@ struct DebriefDisplay: View {
     var body: some View {
         let t = theme
         let rail = CommsSidePanelMetrics.rail
-        if let m = missions.missions.first(where: { $0.id == debrief.openID }) {
+        let activeID = debrief.openID ?? debrief.displayedID
+        if let m = missions.missions.first(where: { $0.id == activeID }) {
             let leaderName = m.leader?.name ?? "Away Team"
             let firstName = m.leader?.firstName ?? "LEADER"
             DebriefStack {
@@ -194,7 +195,6 @@ struct DebriefDisplay: View {
                 Text(text)
                     .font(lfont(15))
                     .foregroundColor(t(ticked ? "dim" : "text"))
-                    .strikethrough(ticked, color: t("dim"))
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
