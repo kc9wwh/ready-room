@@ -9,6 +9,7 @@ let awayMissionTests: [(String, () throws -> Void)] = [
     ("testNewFieldsRoundTrip", testNewFieldsRoundTrip),
     ("testFlagsLeftIgnoresStaleTicks", testFlagsLeftIgnoresStaleTicks),
     ("testDebriefKeepsLastTwenty", testDebriefKeepsLastTwenty),
+    ("testBlockInReply", testBlockInReply),
     ("testCardFitKeepsCardsThatWantJosh", testCardFitKeepsCardsThatWantJosh),
     ("testCardFitNewestWhenRanksTie", testCardFitNewestWhenRanksTie),
     ("testStoreMissingIsEmpty", testStoreMissingIsEmpty),
@@ -147,6 +148,13 @@ func testDebriefKeepsLastTwenty() {
     let lines = (1...25).map { DebriefLine(speaker: .josh, text: "\($0)") }
     let kept = AwayMission.trimmed(lines)
     check(kept.count == 20 && kept.first?.text == "6" && kept.last?.text == "25", "kept \(kept.map(\.text))")
+}
+
+func testBlockInReply() {
+    let reply = "Drafted.\n\n```mission-result\n{\"summary\":\"FR drafted\",\"links\":[],\"assumptions\":[]}\n```"
+    check(MissionResult.block(in: reply)?.summary == "FR drafted", "block read")
+    check(MissionResult.block(in: "Yes, it's customer-sanchez.") == nil, "no block")
+    check(MissionResult.block(in: "Fixed.\n```mission-result\n{\"summary\": \n```") == nil, "bad JSON")
 }
 
 func testCardRanks() {

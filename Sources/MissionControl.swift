@@ -3,7 +3,7 @@ import Foundation
 /// Runs away missions. One `claude -p` run per mission at a time; `id` is the mission's id.
 @MainActor protocol MissionAgent: AnyObject {
     /// `permissions` and `progress` hear the run's questions and tool calls on the main thread, before it returns.
-    func run(id: String, prompt: String, resume: String?, folder: String,
+    func run(id: String, prompt: String, resume: String?, folder: String, mode: MissionRunMode,
              permissions: @escaping @MainActor (PermissionEvent) -> Void,
              progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn
     func answer(id: String, _ request: PermissionRequest, allow: Bool)
@@ -262,7 +262,7 @@ enum MessageOutcome: Equatable {
             let outcome: Result<ClaudeTurn, Error>
             do {
                 outcome = .success(try await agent.run(
-                    id: id, prompt: prompt, resume: resume, folder: m.folder,
+                    id: id, prompt: prompt, resume: resume, folder: m.folder, mode: .work,
                     permissions: { [weak self] in self?.heard(id, token, $0) },
                     progress: { [weak self] in self?.progressed(id, token, $0) }))
             } catch {

@@ -39,6 +39,15 @@ let missionControlTests: [(String, () throws -> Void)] = [
         let prompt: String
         let resume: String?
         let folder: String
+        let mode: MissionRunMode
+
+        init(id: String, prompt: String, resume: String?, folder: String, mode: MissionRunMode = .work) {
+            self.id = id
+            self.prompt = prompt
+            self.resume = resume
+            self.folder = folder
+            self.mode = mode
+        }
     }
     struct Answer: Equatable {
         let id: String
@@ -53,10 +62,10 @@ let missionControlTests: [(String, () throws -> Void)] = [
     private var emits: [String: @MainActor (PermissionEvent) -> Void] = [:]
     private var progresses: [String: @MainActor (TurnProgress) -> Void] = [:]
 
-    func run(id: String, prompt: String, resume: String?, folder: String,
+    func run(id: String, prompt: String, resume: String?, folder: String, mode: MissionRunMode,
              permissions: @escaping @MainActor (PermissionEvent) -> Void,
              progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn {
-        calls.append(Call(id: id, prompt: prompt, resume: resume, folder: folder))
+        calls.append(Call(id: id, prompt: prompt, resume: resume, folder: folder, mode: mode))
         emits[id] = permissions
         progresses[id] = progress
         return try await withCheckedThrowingContinuation { open[id] = $0 }

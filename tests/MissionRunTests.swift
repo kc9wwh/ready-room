@@ -12,6 +12,7 @@ let missionRunTests: [(String, () throws -> Void)] = [
     ("testArgumentsResume", testArgumentsResume),
     ("testFirstPromptHasFolder", testFirstPromptHasFolder),
     ("testRunnerWaitsForTheLastSave", testRunnerWaitsForTheLastSave),
+    ("testTalkRulesNameTheLeader", testTalkRulesNameTheLeader),
 ]
 
 private let tagged = """
@@ -121,7 +122,7 @@ func testRunnerWaitsForTheLastSave() throws {
         let done = Box(0)
         func go(_ resume: String?) {
             Task { @MainActor in
-                _ = try? await runner.run(id: "M1", prompt: "go", resume: resume, folder: dir.path,
+                _ = try? await runner.run(id: "M1", prompt: "go", resume: resume, folder: dir.path, mode: .work,
                                           permissions: { _ in }, progress: { _ in })
                 done.value += 1
             }
@@ -135,4 +136,12 @@ func testRunnerWaitsForTheLastSave() throws {
         let text = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
         check(!text.contains("overlap"), "second run started while the first was saving: \(text)")
     }
+}
+
+func testTalkRulesNameTheLeader() {
+    let rules = MissionRules.forRun(folder: "/r/x", mode: .talk(leader: "Priya Okafor"))
+    check(rules.hasPrefix(MissionRules.text(folder: "/r/x")), "mission rules first")
+    check(rules.contains("You're Priya Okafor, the leader") && rules.contains("one to three short spoken sentences")
+          && rules.contains("don't add a mission-result block"), "talk rules")
+    check(MissionRules.forRun(folder: "/r/x", mode: .work) == MissionRules.text(folder: "/r/x"), "work runs unchanged")
 }

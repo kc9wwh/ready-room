@@ -1,5 +1,10 @@
 import Foundation
 
+enum MissionRunMode: Equatable {
+    case work
+    case talk(leader: String)
+}
+
 /// The system prompt appended to every mission run: nobody can answer it, so it decides, notes its
 /// assumptions, never sends anything, and ends with a result block Ready Room reads (`MissionResult.parse`).
 enum MissionRules {
@@ -14,6 +19,24 @@ enum MissionRules {
         - To build a pre-filled GitHub issue link, call the issue_link tool. Don't run code to encode it.
         - When you're done, end your reply with a fenced block tagged mission-result holding JSON: {"summary": "<one short sentence: what you made or found>", "links": [{"label": "<one word, like Draft, Issue or Call>", "target": "<URL or absolute path>"}], "assumptions": ["<a guess Josh should check before using the result>"]}. List at most three assumptions, most important first, and leave out notes on how you worked.
         """
+    }
+
+    static func talk(leader: String) -> String {
+        """
+        You're \(leader), the leader of this away team, talking with Josh out loud about your team's work.
+        - Answer in one to three short spoken sentences, in the first person, from what your team did. You may ask him one short question.
+        - No markdown, lists, links or file paths in what you say: it's read aloud, and the card already shows your links.
+        - If he only asks something, answer it and don't add a mission-result block. This replaces the mission rules' closing block for these turns.
+        - If he asks for a change, first say in one sentence what you'll do, then make it. When it's done, say in a sentence or two what changed, then end with a new mission-result block as the mission rules describe.
+        - The mission rules still apply: never send, post, file or push anything.
+        """
+    }
+
+    static func forRun(folder: String, mode: MissionRunMode) -> String {
+        switch mode {
+        case .work: return text(folder: folder)
+        case .talk(let leader): return text(folder: folder) + "\n\n" + talk(leader: leader)
+        }
     }
 }
 
@@ -61,7 +84,7 @@ final class MissionRunner: MissionAgent {
         self.missionConfig = missionConfig
     }
 
-    func run(id: String, prompt: String, resume: String?, folder: String,
+    func run(id: String, prompt: String, resume: String?, folder: String, mode: MissionRunMode,
              permissions: @escaping @MainActor (PermissionEvent) -> Void,
              progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn {
         let cfg = config
@@ -77,7 +100,8 @@ final class MissionRunner: MissionAgent {
             if saving[id] === last { saving[id] = nil }
         }
         guard !Task.isCancelled else { throw ClaudeRunError.cancelled }
-        let args = MissionArguments.make(resume: resume, model: cfg.missionModel, rules: MissionRules.text(folder: folder),
+        let args = MissionArguments.make(resume: resume, model: cfg.missionModel,
+                                         rules: MissionRules.forRun(folder: folder, mode: mode),
                                          allow: cfg.allow, mcpConfig: mcp)
         let run = ClaudeProcess(executable: path, arguments: args, workdir: cfg.workdir, prompt: prompt,
                                 timeout: cfg.missionTimeoutMinutes * 60,

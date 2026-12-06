@@ -214,6 +214,11 @@ enum MissionFolder {
 extension MissionResult {
     static let blockTag = "mission-result"
 
+    /// The last fenced block tagged `mission-result` whose JSON reads, else nil.
+    static func block(in reply: String) -> MissionResult? {
+        split(reply).blocks.reversed().lazy.compactMap(decode).first
+    }
+
     /// The last fenced block tagged `mission-result` in her final reply. Without one, or when its JSON won't
     /// read, the summary is the reply's last line (any result block left out) and there are no links.
     static func parse(_ reply: String) -> MissionResult {
