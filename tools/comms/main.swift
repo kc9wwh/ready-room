@@ -36,6 +36,7 @@ import SwiftUI
     func cancelAll() {}
     func ask(_ id: String, _ request: PermissionRequest) { emits[id]?(.asked(request)) }
     func doing(_ id: String, _ tool: String, _ input: JSONValue? = nil) { progresses[id]?(.tools([ToolCall(name: tool, input: input)])) }
+    func stream(_ id: String, _ p: TurnProgress) { progresses[id]?(p) }
 }
 
 @MainActor final class SilentRecorder: CommsRecorder {
@@ -66,10 +67,12 @@ func stagedMissions(_ name: String, _ cards: [AwayMission], agent: MissionAgent?
 }
 
 func card(_ id: String, _ title: String, _ description: String, _ status: AwayStatus, minutes: Double = 6, seen: Bool = false,
-          result: MissionResult? = nil, error: String? = nil) -> AwayMission {
+          result: MissionResult? = nil, error: String? = nil, leader: TeamLeader? = nil,
+          checked: [Int] = [], debrief: [DebriefLine] = []) -> AwayMission {
     AwayMission(id: id, title: title, description: description, brief: description, folder: "/tmp/\(id)", sessionID: "s-\(id)",
                 status: status, started: Date().addingTimeInterval(-minutes * 60), finished: status.isLive ? nil : Date(),
-                result: result, error: error, seen: seen, reported: false, held: [])
+                result: result, error: error, seen: seen, reported: false, held: [],
+                leader: leader, checked: checked, debrief: debrief)
 }
 
 func demoTasksFile() -> TodoFile {
@@ -297,19 +300,28 @@ struct SidePanelScene: View {
     let viz: VizDriver
     var missions: MissionControl = quietMissions
     var debrief: DebriefModel? = nil
+    var debriefViz: VizDriver? = nil
 
     static let width: CGFloat = 1728, height: CGFloat = 1117, menuBar: CGFloat = 37
 
     var body: some View {
         let visible = CGRect(x: 0, y: 0, width: Self.width, height: Self.height - Self.menuBar)
         let f = CommsSidePanelMetrics.frame(in: visible, scale: 1)
+        let df = DebriefMetrics.frame(panel: f, visible: visible, scale: 1)
+        let activeDebrief = debrief ?? DebriefModel(missions: missions, speech: SilentSpeech(), voiceFor: { _ in SilentSpeech() }, recorder: SilentRecorder(), player: SilentPlayer(), otherVoiceBusy: { false })
         ZStack(alignment: .topLeading) {
             LinearGradient(colors: [Color(hex: "#101828"), Color(hex: "#1E3A4C")], startPoint: .topLeading, endPoint: .bottomTrailing)
             // AppKit's frame runs bottom-up; the scene runs top-down.
             CommsSidePanelRoot(model: model, comms: comms, state: state, viz: viz,
-                               missions: missions, debrief: debrief ?? DebriefModel(missions: missions, speech: SilentSpeech(), voiceFor: { _ in SilentSpeech() }, recorder: SilentRecorder(), player: SilentPlayer(), otherVoiceBusy: { false }))
+                               missions: missions, debrief: activeDebrief)
                 .frame(width: f.width, height: f.height)
                 .offset(x: f.minX, y: Self.height - f.maxY)
+            if activeDebrief.openID != nil {
+                DebriefDisplayRoot(model: model, comms: comms, debrief: activeDebrief, state: state,
+                                   missions: missions, viz: debriefViz ?? viz)
+                    .frame(width: df.width, height: df.height)
+                    .offset(x: df.minX, y: Self.height - df.maxY)
+            }
         }
         .frame(width: Self.width, height: Self.height)
     }
@@ -464,7 +476,7 @@ MainActor.assumeIsolated {
     try? FileManager.default.removeItem(at: scratch)
 }
 
-/// The MISSIONS cards: every state, five at once, and assumptions open; and the COMMS row's light.
+/// The MISSIONS cards: every state, five at once, and the debrief display; and the COMMS row's light.
 @MainActor
 func renderMissionScenes(model: Model, spectrum: SpectrumMonitor, opened: Date, out: String) {
     // Three links, as a feature request mission returns them; a longer label shows its first word.
@@ -474,16 +486,27 @@ func renderMissionScenes(model: Model, spectrum: SpectrumMonitor, opened: Date, 
                                    MissionLink(label: "Gong call (12-01)", target: "https://app.gong.io/call?id=1")],
                            assumptions: ["No Gong snippet for that part of the call", "Labeled it customer-acme from Salesforce",
                                          "Treated SCIM groups as the ask, not SCIM users"])
+    let cleanFR = MissionResult(summary: "Checked okta-scim docs and verified the SSO guide.",
+                                links: [MissionLink(label: "Draft", target: "/tmp/M2/notes.md")],
+                                assumptions: ["Used fleetdm/fleet HEAD docs"])
+    let debriefLog = [
+        DebriefLine(speaker: .josh, text: "Is the customer label right?"),
+        DebriefLine(speaker: .leader, text: "Pylon lists Acme under customer-acme, and Salesforce matches that account."),
+        DebriefLine(speaker: .josh, text: "Got it. Did the Gong link point to the timestamp?"),
+    ]
     let finished = [
-        card("M1", "Acme SSO feature request", "FR from Tuesday's Acme call: SCIM group sync", .done, minutes: 14, result: fr),
-        card("M2", "Globex FileVault key rotation", "Bash script and a Fleet policy for Globex", .fault, minutes: 30,
-             error: "Stopped after 30 min"),
-        card("M3", "Initech TODO: macOS 26 support", "Research from Monday's call", .ended, minutes: 3, seen: true),
-        card("M4", "Umbrella bug report", "Login loop after the 4.62 upgrade", .running, minutes: 9),
+        card("M1", "Acme SSO feature request", "FR from Tuesday's Acme call: SCIM group sync", .done, minutes: 14, result: fr,
+             leader: TeamLeader(name: "Priya Okafor", voice: nil), checked: [0], debrief: debriefLog),
+        card("M2", "Okta SCIM doc check", "Verified SSO guide against current release", .done, minutes: 8, seen: true, result: cleanFR,
+             leader: TeamLeader(name: "Claire Holloway", voice: nil), checked: [0]),
+        card("M3", "Globex FileVault key rotation", "Bash script and a Fleet policy for Globex", .fault, minutes: 30,
+             error: "Stopped after 30 min", leader: TeamLeader(name: "Marcus Reid", voice: nil)),
+        card("M4", "Initech TODO: macOS 26 support", "Research from Monday's call", .running, minutes: 9,
+             leader: TeamLeader(name: "Owen Hale", voice: nil)),
     ]
     let write = PermissionRequest(requestID: "w1", toolName: "Write", toolUseID: "t-w1", detail: "~/repos/fleet-gitops/teams/globex.yml",
                                   input: .object(["file_path": .string(NSHomeDirectory() + "/repos/fleet-gitops/teams/globex.yml")]))
-    // Finished cards, one interrupted, and one running: five at once.
+    // Finished cards, one interrupted, and one running: five at once (DEBRIEF red on M1, normal on M2/M3/M4).
     let mixedAgent = StagedMissionAgent()
     let mixed = stagedMissions("mixed", finished, agent: mixedAgent)
     _ = mixed.start(title: "Hooli osquery table", description: "Extension for Hooli's EDR agent state", brief: "Build it")
@@ -505,20 +528,48 @@ func renderMissionScenes(model: Model, spectrum: SpectrumMonitor, opened: Date, 
     liveAgent.ask("M2", write)
     liveAgent.doing("M3", "mcp__claude_ai_Slack__slack_search_public")
     liveAgent.doing("M4", "mcp__github__search_issues")
-    let scenes: [(String, MissionControl, String?)] = [("missions", mixed, nil), ("missions-live", liveControl, nil),
-                                                      ("missions-assumptions", mixed, "M1")]
-    for (name, missions, open) in scenes {
+
+    // Change-in-progress scene: M1 is running a change requested via talk.
+    let changingAgent = StagedMissionAgent()
+    let changingControl = stagedMissions("changing", [
+        card("M1", "Acme SSO feature request", "FR from Tuesday's Acme call: SCIM group sync", .done, minutes: 14, result: fr,
+             leader: TeamLeader(name: "Priya Okafor", voice: nil), checked: [0], debrief: debriefLog),
+        card("M2", "Globex FileVault key rotation", "Bash script and a Fleet policy for Globex", .fault, minutes: 30,
+             error: "Stopped after 30 min", leader: TeamLeader(name: "Marcus Reid", voice: nil)),
+    ], agent: changingAgent)
+    _ = changingControl.talk(id: "M1", text: "Update the Gong link to 14:20.")
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    changingAgent.stream("M1", .text("I'll update that link in the draft."))
+    changingAgent.stream("M1", .tools([ToolCall(name: "Edit", input: .object(["file_path": .string("/tmp/M1/fr.md")]))]))
+
+    let scenes: [(String, MissionControl, String?, DebriefState, String)] = [
+        ("missions", mixed, nil, .standby, ""),
+        ("missions-live", liveControl, nil, .standby, ""),
+        ("debrief-standby", mixed, "M1", .standby, ""),
+        ("debrief-speaking", mixed, "M1", .speaking, "The Gong snippet starts at fourteen twenty, right where they asked for SCIM group sync."),
+        ("debrief-working", changingControl, "M1", .working, "I'll update that link in the draft."),
+        ("debrief-fault", mixed, "M3", .standby, ""),
+    ]
+    for (name, missions, openID, dState, liveReply) in scenes {
         let comms = demoComms()
         comms.config.display = .panel
         comms.stage(.standby, exchanges: [calendarDone, ciDone], channelOpened: opened)
         let viz = VizDriver(comms: comms, spectrum: spectrum)
+        let debrief = DebriefModel(missions: missions, speech: SilentSpeech(), voiceFor: { _ in SilentSpeech() },
+                                   recorder: SilentRecorder(), player: SilentPlayer(), otherVoiceBusy: { false })
+        debrief.stage(openID: openID, state: dState, liveReply: liveReply)
+        let dViz = VizDriver(mode: debrief.$state.map(VizMode.init).eraseToAnyPublisher(),
+                             initial: VizMode(dState), level: { 0 }, spectrum: spectrum)
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         viz.showStill(panelFrame(.standby))
+        dViz.showStill(panelFrame(VizMode(dState)))
         let state = CommsSidePanelState()
         state.revealed = true
         state.onScreen = true
-        render(SidePanelScene(model: model, comms: comms, state: state, viz: viz, missions: missions), width: SidePanelScene.width,
-               height: SidePanelScene.height, crop: SidePanelScene.height, scale: 2, to: "\(out)/comms-panel-\(name).png")
+        render(SidePanelScene(model: model, comms: comms, state: state, viz: viz,
+                              missions: missions, debrief: debrief, debriefViz: dViz),
+               width: SidePanelScene.width, height: SidePanelScene.height, crop: SidePanelScene.height, scale: 2,
+               to: "\(out)/comms-panel-\(name).png")
     }
     // The COMMS row in flyout mode with a card waiting: the blinking light after the status line.
     let comms = demoComms()

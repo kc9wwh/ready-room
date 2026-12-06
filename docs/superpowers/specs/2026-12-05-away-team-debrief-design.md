@@ -1,6 +1,6 @@
 # Away team debrief: design
 
-Status: for Josh's approval, 2026-12-05. Builds on away missions (`2026-12-05-away-missions-design.md`, PR #10).
+Status: Approved 2026-12-05. Builds on away missions (`2026-12-05-away-missions-design.md`, PR #10).
 Branch: `claude/away-team-debrief`, on top of `claude/away-missions`, as its own pull request.
 
 ## Why
