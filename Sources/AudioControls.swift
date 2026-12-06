@@ -108,7 +108,7 @@ final class AudioControlsWindow {
     func place() { place(model.audioControlsFrame) }
 
     private func place(_ slot: CGRect?) {
-        guard let host, let slot, model.showSpotify else {
+        guard let host, let slot, model.showAudio else {
             panel.orderOut(nil)
             return
         }

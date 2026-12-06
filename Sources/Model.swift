@@ -28,6 +28,10 @@ final class Model: ObservableObject {
     @Published var todoSlotFrame: CGRect?
     /// Where the panel left room for the COMMS row, in unscaled panel points (top-left origin).
     @Published var commsSlotFrame: CGRect?
+    /// Where the MEDIA rail drew its AUDIO / VIDEO tabs, in unscaled panel points (top-left origin).
+    @Published var mediaTabsFrame: CGRect?
+    /// Where the MEDIA section left room for the video, in unscaled panel points (top-left origin).
+    @Published var videoSlotFrame: CGRect?
 
     let calendar = CalendarSource()
     /// The AUDIO section's spectrum analyzer; runs only while Spotify is playing.
@@ -76,7 +80,7 @@ final class Model: ObservableObject {
         observeSpotify()
         // @Published hands over the new values before storing them, so use those rather than self's.
         spectrumWatch = Publishers.CombineLatest3($spotify, $spotifyRunning, $cfg).sink { [weak self] track, running, cfg in
-            self?.spectrum.setActive(cfg.spotifyEnabled && cfg.spotifyAnalyzer && running && track?.state == .playing)
+            self?.spectrum.setActive(cfg.spotifyEnabled && cfg.spotifyAnalyzer && cfg.media == .audio && running && track?.state == .playing)
         }
         tick(force: true)
     }
@@ -121,6 +125,16 @@ final class Model: ObservableObject {
                 spotifyError = e
             }
         }
+    }
+
+    /// Switches MEDIA now, then writes config.json (the file watch reloads the same value).
+    func setMedia(_ mode: MediaMode) {
+        guard cfg.media != mode else { return }
+        var c = cfg
+        c.media = mode
+        cfg = c
+        AppConfig.setMedia(mode)
+        onLayoutChange?()
     }
 
     func spotifyCommand(_ command: SpotifyCommand) {
@@ -264,6 +278,11 @@ final class Model: ObservableObject {
         guard cfg.spotifyEnabled, spotifyRunning, let s = spotify else { return false }
         return s.state != .stopped && !s.title.isEmpty
     }
+
+    /// The MEDIA section (formerly AUDIO): Spotify while it has a track, or the video once VIDEO is chosen.
+    var showMedia: Bool { MediaSection.shows(mode: cfg.media, spotifyShowing: showSpotify) }
+    var showAudio: Bool { cfg.media == .audio && showSpotify }
+    var showVideo: Bool { cfg.media == .video }
 
     var condition: Condition { Weather.condition(station: station, forecast: forecast, alerts: alerts) }
 

@@ -21,7 +21,7 @@ To update: `git fetch --tags && git checkout <new tag> && ./install.sh`. To remo
 
 ## Menu bar
 
-The panel ignores clicks so it never gets in your way. The exceptions are the TASKS section, the COMMS row and the AUDIO section's previous / play-pause / next buttons, which take clicks and sit just above your desktop icons. Everything else interactive is in its menu bar item:
+The panel ignores clicks so it never gets in your way. The exceptions are the TASKS section, the COMMS row, the MEDIA section's AUDIO / VIDEO tabs, and its previous / play-pause / next buttons, which take clicks and sit just above your desktop icons. Everything else interactive is in its menu bar item:
 
 - **Talk to Dax**, **New Mission**, **Dax Appears In** (the flyout or a side panel) and **Visualizer**, when COMMS is on (see [COMMS](#comms))
 - **New Task…** and **Backlog** open the task panel (see [Tasks](#tasks))
@@ -162,7 +162,8 @@ Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds 
 | `agenda` | `days` ahead, `includeAllDay`, `hideDeclined`, `excludeCalendars` (by name), and `excludeTitles`: hide events whose title contains a phrase (case-insensitive), or matches a regex written as `"/pattern/"`. |
 | `claude` | `enabled`: show 5-hour and weekly Claude plan usage. `refreshMinutes` (default 10, minimum 5): how often to ask. |
 | `antigravity` | `enabled`: show Antigravity's session and weekly quotas. The section appears once Antigravity has been seen running. |
-| `spotify` | `enabled`: show what the Spotify app is playing at the bottom of the panel, with previous, play/pause and next buttons there and in the menu bar. The section appears while Spotify is open with a track loaded. `analyzer` (default true): a spectrum analyzer under the track, drawn from Spotify's audio (macOS 14.2 or later). |
+| `spotify` | `enabled`: show what the Spotify app is playing in the MEDIA section at the bottom of the panel, with previous, play/pause and next buttons there and in the menu bar. In AUDIO mode the section appears while Spotify is open with a track loaded. `analyzer` (default true): a spectrum analyzer under the track, drawn from Spotify's audio (macOS 14.2 or later). |
+| `media` | `"audio"` (default) or `"video"`: what the MEDIA section shows, Spotify or the Plex viewscreen. The AUDIO and VIDEO tabs under MEDIA on the rail, and **Media** in the menu, switch it and write it here. |
 | `tasks` | `enabled`: show the TASKS section. |
 | `dax` | COMMS, the push-to-talk voice assistant; see [COMMS](#comms). |
 | `pace` | Colors usage meters by burn rate. A tick on each meter marks where an even pace would be: under it is normal, within `warnWithin` points below or up to `alertOver` points past it is yellow, further past is red. `enabled: false` falls back to fixed 70% / 90% thresholds. |
