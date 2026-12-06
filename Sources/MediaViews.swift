@@ -22,6 +22,11 @@ struct VideoSlotFrame: PreferenceKey {
     static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) { value = nextValue() ?? value }
 }
 
+/// Identifies audio vs. video slots in MediaSlotLayout so missing Spotify never shifts subview indices.
+struct MediaSlotKind: LayoutValueKey {
+    static let defaultValue = 0
+}
+
 /// Smoothly interpolates MEDIA's content height between AUDIO and VIDEO, pinning AUDIO at the bottom and
 /// letting VIDEO report its live growing/shrinking slot frame to VideoWindow.
 struct MediaSlotLayout: Layout {
@@ -31,17 +36,26 @@ struct MediaSlotLayout: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let w = proposal.width ?? 280
-        let audioH = hasAudio ? max(minAudioHeight, subviews[0].sizeThatFits(ProposedViewSize(width: w, height: nil)).height) : 0
-        let videoH = w / VideoSlot.aspect
-        return CGSize(width: w, height: MediaTransition.height(audio: audioH, video: videoH, expansion: expansion))
+        let audioView = subviews.first { $0[MediaSlotKind.self] == 0 }
+        let measured = audioView?.sizeThatFits(ProposedViewSize(width: w, height: nil)).height
+        let h = MediaSection.slotHeight(width: w, aspect: VideoSlot.aspect, audioHeight: measured,
+                                        hasAudio: hasAudio, minAudioHeight: minAudioHeight, expansion: expansion)
+        return CGSize(width: w, height: h)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let audioH = hasAudio ? max(minAudioHeight, subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height) : 0
-        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.maxY - audioH),
-                          proposal: ProposedViewSize(width: bounds.width, height: audioH))
-        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY),
-                          proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+        let audioView = subviews.first { $0[MediaSlotKind.self] == 0 }
+        let videoView = subviews.first { $0[MediaSlotKind.self] == 1 }
+        if let audioView {
+            let measured = audioView.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+            let audioH = hasAudio ? max(minAudioHeight, measured) : 0
+            audioView.place(at: CGPoint(x: bounds.minX, y: bounds.maxY - audioH),
+                            proposal: ProposedViewSize(width: bounds.width, height: audioH))
+        }
+        if let videoView {
+            videoView.place(at: CGPoint(x: bounds.minX, y: bounds.minY),
+                            proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+        }
     }
 }
 
@@ -53,14 +67,18 @@ struct MediaPanel: View {
         // Content height below the 20 pt stardate bar when the rail forces its minimum, avoiding a jump if the analyzer is off.
         let minAudioHeight = MediaSection.railMinHeight(tabs: 2, elbow: LCARSMetrics.elbow) - 20
         MediaSlotLayout(expansion: p, hasAudio: model.showSpotify, minAudioHeight: minAudioHeight) {
-            SpotifyPanel(model: model)
-                .padding(.top, 6)
-                .padding(.bottom, 10)
-                .padding(.leading, 14)
-                .padding(.trailing, 4)
-                .opacity(max(0, 1 - p * 2.5))
+            if p < 1 {
+                SpotifyPanel(model: model)
+                    .padding(.top, 6)
+                    .padding(.bottom, 10)
+                    .padding(.leading, 14)
+                    .padding(.trailing, 4)
+                    .opacity(max(0, 1 - p * 2.5))
+                    .layoutValue(key: MediaSlotKind.self, value: 0)
+            }
             VideoSlot(model: model)
                 .opacity(p)
+                .layoutValue(key: MediaSlotKind.self, value: 1)
         }
         .clipped()
     }

@@ -44,6 +44,13 @@ enum MediaSection {
         guard !outline, height > 0, scale > 0 else { return 0 }
         return min(innerCorner * scale, height / 2)
     }
+
+    static func slotHeight(width: CGFloat, aspect: CGFloat, audioHeight: CGFloat?,
+                           hasAudio: Bool, minAudioHeight: CGFloat, expansion: Double) -> CGFloat {
+        let audioH: CGFloat = hasAudio ? max(minAudioHeight, audioHeight ?? 0) : 0
+        let videoH = width / aspect
+        return MediaTransition.height(audio: audioH, video: videoH, expansion: expansion)
+    }
 }
 
 /// Plex Web in the VIDEO slot: where it loads from, and how far to zoom it out.

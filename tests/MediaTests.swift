@@ -11,6 +11,7 @@ let mediaTests: [(String, () throws -> Void)] = [
     ("testPlexWebFullscreenZoomAndFraming", testPlexWebFullscreenZoomAndFraming),
     ("testVideoCornerRadius", testVideoCornerRadius),
     ("testMediaTransitionInterpolation", testMediaTransitionInterpolation),
+    ("testMediaSlotHeightWithoutSpotify", testMediaSlotHeightWithoutSpotify),
 ]
 
 func testMediaModeReadsConfig() {
@@ -116,4 +117,21 @@ func testMediaTransitionInterpolation() {
     check(MediaTransition.videoOpacity(expansion: 1, opening: true) == 1, "opacity at 1")
     let midOp = MediaTransition.videoOpacity(expansion: 0.3, opening: false)
     check(midOp >= 0 && midOp <= 1, "opacity clamped to 0...1")
+}
+
+func testMediaSlotHeightWithoutSpotify() {
+    let aspect: CGFloat = 320.0 / 260.0
+    let expectedVideo = 280.0 / aspect
+
+    let hFull = MediaSection.slotHeight(width: 280, aspect: aspect, audioHeight: nil, hasAudio: false, minAudioHeight: 94, expansion: 1)
+    check(abs(hFull - expectedVideo) < 0.01, "full video height without Spotify: \(hFull)")
+
+    let hHalf = MediaSection.slotHeight(width: 280, aspect: aspect, audioHeight: nil, hasAudio: false, minAudioHeight: 94, expansion: 0.5)
+    check(abs(hHalf - expectedVideo * 0.5) < 0.01, "half video height without Spotify: \(hHalf)")
+
+    let hFloor = MediaSection.slotHeight(width: 280, aspect: aspect, audioHeight: 70, hasAudio: true, minAudioHeight: 94, expansion: 0)
+    check(hFloor == 94, "floors audio height to minAudioHeight: \(hFloor)")
+
+    let hTall = MediaSection.slotHeight(width: 280, aspect: aspect, audioHeight: 110, hasAudio: true, minAudioHeight: 94, expansion: 0)
+    check(hTall == 110, "uses taller measured audio height: \(hTall)")
 }
