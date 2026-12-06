@@ -15,6 +15,8 @@ let debriefModelTests: [(String, () throws -> Void)] = [
     ("testOpenOnlyFinishedOrTalking", testOpenOnlyFinishedOrTalking),
     ("testNoSessionCantTalk", testNoSessionCantTalk),
     ("testTalkToAnotherCardWhileOneChanges", testTalkToAnotherCardWhileOneChanges),
+    ("testAnswerAfterToolIsSpokenWhenDisplayOpen", testAnswerAfterToolIsSpokenWhenDisplayOpen),
+    ("testReportSpokenWhenPreambleStillPlayingAtEnd", testReportSpokenWhenPreambleStillPlayingAtEnd),
 ]
 
 @MainActor
@@ -283,5 +285,41 @@ func testTalkToAnotherCardWhileOneChanges() {
         rig.missions.settle()
         check(!rig.leaderSpeech.spoken.contains { $0.contains("M1 report") }, "M1 report spoken while on M2: \(rig.leaderSpeech.spoken)")
         check(rig.missions.mission("M1")?.seen == false, "M1 marked seen while on M2")
+    }
+}
+
+func testAnswerAfterToolIsSpokenWhenDisplayOpen() {
+    onMain {
+        let rig = DebriefRig()
+        rig.debrief.open(id: "M1")
+        rig.ask("Check findings.md")
+        check(spin { rig.missions.agent.calls.count == 1 }, "call")
+        rig.missions.agent.stream("M1", .text("Let me check."))
+        rig.missions.agent.stream("M1", .tools([ToolCall(name: "Read", input: nil)]))
+        rig.missions.agent.stream("M1", .text("Done, added the issue numbers."))
+        rig.missions.agent.finish("M1", turn("Let me check.\n\nDone, added the issue numbers."))
+        check(spin { rig.debrief.state == .standby && rig.leaderSpeech.spoken.contains { $0.contains("Done, added the issue numbers.") } },
+              "spoken \(rig.leaderSpeech.spoken)")
+    }
+}
+
+func testReportSpokenWhenPreambleStillPlayingAtEnd() {
+    onMain {
+        let rig = DebriefRig()
+        rig.player.holdFinish = true
+        rig.debrief.open(id: "M1")
+        rig.ask("Add issue numbers")
+        check(spin { rig.missions.agent.calls.count == 1 }, "call")
+        rig.missions.agent.stream("M1", .text("I am updating the findings file now. Hold on."))
+        check(spin { rig.debrief.state == .speaking }, "not speaking preamble")
+        rig.missions.agent.stream("M1", .tools([ToolCall(name: "Edit", input: nil)]))
+        rig.missions.agent.stream("M1", .text("Done. Added issue numbers."))
+        let full = "I am updating the findings file now. Hold on.\n\nDone. Added issue numbers.\n```mission-result\n{\"summary\":\"Updated\",\"links\":[],\"assumptions\":[]}\n```"
+        rig.missions.agent.finish("M1", turn(full))
+        rig.missions.settle()
+        rig.player.holdFinish = false
+        rig.player.playOut()
+        check(spin { rig.debrief.state == .standby && rig.leaderSpeech.spoken.contains { $0.contains("Done. Added issue numbers.") } },
+              "spoken \(rig.leaderSpeech.spoken)")
     }
 }

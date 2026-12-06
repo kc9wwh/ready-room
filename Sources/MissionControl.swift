@@ -412,8 +412,9 @@ enum TalkEnd: Equatable {
                     if let block = MissionResult.block(in: full) {
                         finish(id, result: block)
                         if watching == id { update(id) { $0.seen = true; $0.reported = true } }
-                        let rawReport = t.afterLastTool.isEmpty ? full : t.afterLastTool
-                        let report = FenceGate.visible(rawReport).trimmingCharacters(in: .whitespacesAndNewlines)
+                        let afterVisible = FenceGate.visible(t.afterLastTool).trimmingCharacters(in: .whitespacesAndNewlines)
+                        let fullVisible = FenceGate.visible(full).trimmingCharacters(in: .whitespacesAndNewlines)
+                        let report = !afterVisible.isEmpty ? afterVisible : (!fullVisible.isEmpty ? fullVisible : block.summary)
                         end = .changed(report: report)
                     } else {
                         restore(id, t.snapshot)

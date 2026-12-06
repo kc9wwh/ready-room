@@ -3,7 +3,7 @@ import Foundation
 
 /// Sizes, placement and reveal timings of the COMMS side panel (unscaled points; multiply by `layout.scale`).
 enum CommsSidePanelMetrics {
-    static let width: CGFloat = 390, right: CGFloat = 14, top: CGFloat = 6, bottom: CGFloat = 14, rail: CGFloat = 64
+    static let width: CGFloat = 360, right: CGFloat = 14, top: CGFloat = 6, bottom: CGFloat = 14, rail: CGFloat = 64
     static let sections = 5
     static let openDuration = 0.28, openStagger = 0.09, closeDuration = 0.2, closeStagger = 0.05
 
@@ -22,17 +22,34 @@ enum CommsSidePanelMetrics {
         let h = max(0, visible.height - (top + bottom) * scale)
         return CGRect(x: visible.maxX - inset - w, y: visible.minY + bottom * scale, width: w, height: h)
     }
+
+    /// Left-panel-matched placement: `margin`, `top` and `bottom` match `main.swift` (`width * scale` wide,
+    /// `screen.minY + bottom` to `visible.maxY - top` tall).
+    static func frame(screen: CGRect, visible: CGRect, width: CGFloat, margin: CGFloat,
+                      top: CGFloat, bottom: CGFloat, scale: CGFloat) -> CGRect {
+        let y = screen.minY + bottom
+        let h = max(200, visible.maxY - top - y)
+        let w = max(0, min(width * scale, visible.width - 2 * margin))
+        return CGRect(x: visible.maxX - margin - w, y: y, width: w, height: h)
+    }
 }
 
 enum DebriefMetrics {
-    static let width: CGFloat = 585, gap: CGFloat = 0
+    static let width: CGFloat = 585, connector: CGFloat = 26, barHeight: CGFloat = 14, gap: CGFloat = 0
+    static var windowWidth: CGFloat { width + connector }
 
     static func frame(panel: CGRect, visible: CGRect, scale: CGFloat) -> CGRect {
         let right = panel.minX - gap * scale
         let minLeft = visible.minX + CommsSidePanelMetrics.right * scale
         let room = max(0, right - minLeft)
-        let w = min(width * scale, room)
+        let w = min(windowWidth * scale, room)
         return CGRect(x: right - w, y: panel.minY, width: w, height: panel.height)
+    }
+
+    /// Top y (unscaled, top-left origin) for a debrief display of `height` centered on `anchorY` inside `boundsHeight`.
+    static func panelTop(anchorY: CGFloat, height: CGFloat, in boundsHeight: CGFloat) -> CGFloat {
+        let maxTop = max(0, boundsHeight - height)
+        return min(max(0, anchorY - height / 2), maxTop)
     }
 }
 

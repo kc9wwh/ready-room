@@ -318,7 +318,7 @@ struct SidePanelScene: View {
                 .offset(x: f.minX, y: Self.height - f.maxY)
             if activeDebrief.openID != nil {
                 DebriefDisplayRoot(model: model, comms: comms, debrief: activeDebrief, state: state,
-                                   missions: missions, viz: debriefViz ?? viz)
+                                   sidePanelState: state, missions: missions, viz: debriefViz ?? viz)
                     .frame(width: df.width, height: df.height)
                     .offset(x: df.minX, y: Self.height - df.maxY)
             }

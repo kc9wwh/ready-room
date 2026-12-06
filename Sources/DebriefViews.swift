@@ -16,36 +16,65 @@ struct DebriefDisplayRoot: View {
     @ObservedObject var comms: CommsModel
     @ObservedObject var debrief: DebriefModel
     @ObservedObject var state: CommsSidePanelState
+    @ObservedObject var sidePanelState: CommsSidePanelState
     let missions: MissionControl
     let viz: VizDriver
+    var layer = GlassLayer.inline
 
     var body: some View {
         let t = model.theme
+        let cfg = model.cfg
         GeometryReader { geo in
             let s = state.scale
-            DebriefDisplay(theme: t, debrief: debrief, missions: missions, viz: viz,
-                           kind: comms.config.visualizer, state: state)
-                .foregroundColor(t("text"))
-                .frame(width: geo.size.width / s, height: geo.size.height / s, alignment: .topLeading)
-                .scaleEffect(s, anchor: .topLeading)
+            let totalW = geo.size.width / s
+            let totalH = geo.size.height / s
+            let connector = min(DebriefMetrics.connector, totalW)
+            let panelW = max(0, totalW - connector)
+            let activeID = debrief.openID ?? debrief.displayedID
+            let anchorY = activeID.flatMap { sidePanelState.missionCardCenters[$0] }
+            let hex = debriefHex(debrief.state, t)
+
+            DebriefConnectorLayout(panelWidth: panelW, connector: connector, anchorY: anchorY) {
+                DebriefDisplay(theme: t, cfg: cfg, debrief: debrief, missions: missions, viz: viz,
+                               kind: comms.config.visualizer, state: state, rail: CGFloat(cfg.railWidth))
+                    .foregroundColor(t("text"))
+                    .background {
+                        PanelBackdrop(cfg: cfg, elbow: LCARSMetrics.elbow, legacyRadius: 40, railOnRight: true)
+                            .modifier(SidePanelReveal(section: 0, revealed: state.revealed))
+                    }
+
+                if layer != .underlay {
+                    Color.clear
+                        .surface(t, hex)
+                        .modifier(Raised())
+                        .modifier(ConnectorReveal(revealed: state.revealed))
+                } else {
+                    Color.clear
+                }
+            }
+            .frame(width: totalW, height: totalH, alignment: .topLeading)
+            .scaleEffect(s, anchor: .topLeading)
         }
         .environment(\.colorScheme, .dark)
+        .environment(\.glassLayer, layer)
     }
 }
 
-/// The LCARS away-team debrief display, flush against the side panel's left edge: top-aligned and as tall as
+/// The LCARS away-team debrief display, joined to its mission card by a horizontal LCARS bar and as tall as
 /// its content, up to the side panel's height.
 struct DebriefDisplay: View {
     let theme: Theme
+    let cfg: AppConfig
     @ObservedObject var debrief: DebriefModel
     @ObservedObject var missions: MissionControl
     let viz: VizDriver
     let kind: DaxVisualizerKind
     @ObservedObject var state: CommsSidePanelState
+    var rail: CGFloat = CommsSidePanelMetrics.rail
+    @Environment(\.glassLayer) private var layer
 
     var body: some View {
         let t = theme
-        let rail = CommsSidePanelMetrics.rail
         let activeID = debrief.openID ?? debrief.displayedID
         if let m = missions.missions.first(where: { $0.id == activeID }) {
             let leaderName = m.leader?.name ?? "Away Team"
@@ -64,6 +93,8 @@ struct DebriefDisplay: View {
                 }
                 .modifier(SidePanelReveal(section: 1, revealed: state.revealed))
             }
+            .padding(PanelBackdrop.inset(cfg))
+            .opacity(layer == .underlay ? 0 : 1)
         }
     }
 
@@ -204,13 +235,20 @@ struct DebriefDisplay: View {
     }
 }
 
-/// Top section at its natural height, LOG below it up to the remaining height of the window.
+/// Top section at its natural height, LOG below it up to the remaining height of the window; reports exact content height.
 private struct DebriefStack: Layout {
     static let spacing: CGFloat = 4
     static let minLogHeight: CGFloat = 92
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        proposal.replacingUnspecifiedDimensions()
+        let w = proposal.width ?? DebriefMetrics.width
+        guard subviews.count == 2 else { return CGSize(width: w, height: 0) }
+        let maxH = proposal.height ?? .infinity
+        let topH = subviews[0].sizeThatFits(ProposedViewSize(width: w, height: nil)).height
+        let availLog = max(0, maxH - topH - Self.spacing)
+        let wantedLog = subviews[1].sizeThatFits(ProposedViewSize(width: w, height: nil)).height
+        let logH = min(availLog, max(Self.minLogHeight, wantedLog))
+        return CGSize(width: w, height: min(maxH, topH + Self.spacing + logH))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -223,6 +261,51 @@ private struct DebriefStack: Layout {
         subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY), proposal: ProposedViewSize(width: w, height: topH))
         subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + topH + Self.spacing),
                           proposal: ProposedViewSize(width: w, height: logH))
+    }
+}
+
+/// Positions the debrief panel vertically around the mission card's `anchorY` and draws the LCARS connector bar
+/// from the side panel's left edge into the debrief display's right rail.
+private struct DebriefConnectorLayout: Layout {
+    let panelWidth: CGFloat
+    let connector: CGFloat
+    let anchorY: CGFloat?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let panelSize = subviews[0].sizeThatFits(ProposedViewSize(width: panelWidth, height: bounds.height))
+        let top = anchorY.map { DebriefMetrics.panelTop(anchorY: $0, height: panelSize.height, in: bounds.height) } ?? 0
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY + top),
+                          proposal: ProposedViewSize(width: panelWidth, height: panelSize.height))
+
+        let edgeInset = min(LCARSMetrics.elbow, panelSize.height / 2)
+        let rawBarY = anchorY ?? (top + panelSize.height / 2)
+        let barY = min(max(rawBarY, top + edgeInset), top + panelSize.height - edgeInset)
+        let barH = DebriefMetrics.barHeight
+        // Overlap slightly into the rail so scaling never shows a hairline gap.
+        let overlap: CGFloat = 4
+        subviews[1].place(at: CGPoint(x: bounds.minX + panelWidth - overlap, y: bounds.minY + barY - barH / 2),
+                          proposal: ProposedViewSize(width: connector + overlap, height: barH))
+    }
+}
+
+private struct ConnectorReveal: ViewModifier {
+    let revealed: Bool
+
+    func body(content: Content) -> some View {
+        let m = Reveal.margin
+        content.mask {
+            GeometryReader { g in
+                Rectangle()
+                    .frame(width: revealed ? g.size.width + m : 0, height: g.size.height + m * 2)
+                    .frame(width: g.size.width, height: g.size.height, alignment: .trailing)
+            }
+            .animation(revealed ? .easeOut(duration: 0.12) : .easeIn(duration: 0.14).delay(0.22), value: revealed)
+        }
     }
 }
 

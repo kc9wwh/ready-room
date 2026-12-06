@@ -17,14 +17,17 @@ final class CommsSidePanelState: ObservableObject {
     @Published var scale: CGFloat = 1
     /// The window is ordered in, its close included. Off, VOICE stops observing the visualizer driver.
     @Published var onScreen = false
+    /// Unscaled vertical midpoints of mission cards inside the side panel, keyed by mission id.
+    @Published var missionCardCenters: [String: CGFloat] = [:]
 }
 
 @MainActor
 final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
     /// Made once `self` exists, as the panel's delegate: set at the end of `init`, never nil after.
     private(set) var panel: FlyoutPanel!
+    private let underlay: GlassUnderlayPanel?
     private let state: CommsSidePanelState
-    private let frameBuilder: (CGRect, CGFloat) -> CGRect
+    private let frameBuilder: (CGRect, CGRect, CGFloat) -> CGRect
     private var ordering: DispatchWorkItem?
     /// Where the window was last framed.
     private var placed: CommsSidePanelPlacement?
@@ -39,11 +42,19 @@ final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
         didSet { if floatsUnfocused != oldValue { updateLevel() } }
     }
 
-    init<Content: View>(state: CommsSidePanelState, content: Content,
-                        width: CGFloat = CommsSidePanelMetrics.width,
-                        frame: @escaping (CGRect, CGFloat) -> CGRect = CommsSidePanelMetrics.frame) {
+    convenience init<Content: View>(state: CommsSidePanelState, content: Content,
+                                    width: CGFloat = CommsSidePanelMetrics.width,
+                                    frame: @escaping (CGRect, CGFloat) -> CGRect = CommsSidePanelMetrics.frame) {
+        self.init(state: state, content: content, glass: Optional<EmptyView>.none, width: width,
+                  frame: { _, visible, scale in frame(visible, scale) })
+    }
+
+    init<Content: View, Glass: View>(state: CommsSidePanelState, content: Content, glass: Glass?,
+                                     width: CGFloat = CommsSidePanelMetrics.width,
+                                     frame: @escaping (CGRect, CGRect, CGFloat) -> CGRect) {
         self.state = state
         self.frameBuilder = frame
+        self.underlay = glass.map { makeGlassUnderlay(content: $0) }
         super.init()
         // Float while Ready Room is really the active app and the panel has focus (or while its owner asks).
         panel = makeFlyoutPanel(width: width, content: content, delegate: self) { [weak self] in
@@ -58,20 +69,25 @@ final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
         // Shown again during the close delay: keep the window, and the masks reverse from where they are.
         ordering?.cancel()
         ordering = nil
-        let next = CommsSidePanelPlacement(frame: frameBuilder(screen.visibleFrame, scale), scale: scale)
+        let next = CommsSidePanelPlacement(frame: frameBuilder(screen.frame, screen.visibleFrame, scale), scale: scale)
+        if !state.revealed {
+            state.revealed = true
+        }
         switch CommsSidePanelPlacement.step(visible: panel.isVisible, last: placed, next: next) {
         case .orderIn:
             place(next)
             state.onScreen = true
+            let focused = NSApp.isActive && panel.isKeyWindow
+            let decision = OverlayLevel.decide(focused: focused, floats: floatsUnfocused, shown: true,
+                                               visible: true, current: OverlayLevel(panel.level))
+            if panel.level != decision.level.windowLevel { panel.level = decision.level.windowLevel }
             panel.orderFrontRegardless()
+            showUnderlay()
+            updateLevel()
         case .reframe:
             place(next)
+            updateLevel()
         case .keep:
-            break
-        }
-        if !state.revealed {
-            state.revealed = true
-            // Shown again mid-close: the level held for the close goes back to what the rule says (never a raise).
             updateLevel()
         }
     }
@@ -80,6 +96,7 @@ final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
         placed = placement
         state.scale = placement.scale
         panel.setFrame(placement.frame, display: true)
+        underlay?.setFrame(placement.frame, display: true)
     }
 
     /// Clips the sections out, then orders the window out once the last one is gone (unless shown again).
@@ -90,6 +107,10 @@ final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                if let underlay = self.underlay {
+                    self.panel.removeChildWindow(underlay)
+                    underlay.orderOut(nil)
+                }
                 self.panel.orderOut(nil)
                 self.state.onScreen = false
                 self.ordering = nil
@@ -115,5 +136,13 @@ final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
                                        visible: panel.isVisible, current: OverlayLevel(panel.level))
         if panel.level != next.level.windowLevel { panel.level = next.level.windowLevel }
         if next.raise { panel.orderFrontRegardless() }
+        if panel.isVisible { showUnderlay() }
+    }
+
+    private func showUnderlay() {
+        guard let underlay else { return }
+        underlay.level = panel.level
+        if underlay.parent == nil { panel.addChildWindow(underlay, ordered: .below) }
+        underlay.order(.below, relativeTo: panel.windowNumber)
     }
 }

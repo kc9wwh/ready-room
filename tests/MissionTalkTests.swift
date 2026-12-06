@@ -16,6 +16,7 @@ let missionTalkTests: [(String, () throws -> Void)] = [
     ("testBadBlockRestoresCard", testBadBlockRestoresCard),
     ("testFailedAnswerRestoresAndReports", testFailedAnswerRestoresAndReports),
     ("testStaleTalkFails", testStaleTalkFails),
+    ("testChangeBlockOnlyAfterToolUsesSummary", testChangeBlockOnlyAfterToolUsesSummary),
 ]
 
 private struct EndRecord: Equatable {
@@ -245,5 +246,19 @@ func testStaleTalkFails() {
         check(spin { ends.value.count == 1 }, "ended")
         check(rig.status("M1") == .done && rig.agent.calls.count == 1, "retried or didn't restore")
         check(ends.value == [EndRecord("M1", .failed("This team's conversation is gone from this Mac."))], "ends \(ends.value)")
+    }
+}
+
+func testChangeBlockOnlyAfterToolUsesSummary() {
+    onMain {
+        let (rig, ends) = talkRig()
+        check(rig.control.talk(id: "M1", text: "Add issue numbers") == .started, "started")
+        check(spin { rig.agent.calls.count == 1 }, "launched")
+        rig.agent.stream("M1", .tools([ToolCall(name: "Edit", input: nil)]))
+        let full = "```mission-result\n{\"summary\":\"Added issue numbers to findings.md\",\"links\":[],\"assumptions\":[]}\n```"
+        rig.agent.stream("M1", .text(full))
+        rig.agent.finish("M1", turn(full))
+        check(spin { ends.value.count == 1 }, "ended")
+        check(ends.value == [EndRecord("M1", .changed(report: "Added issue numbers to findings.md"))], "ends \(ends.value)")
     }
 }

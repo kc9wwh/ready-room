@@ -79,6 +79,7 @@ final class DebriefModel: ObservableObject {
     private var talkingID: String?
     private var talkingTurnID: Int?
     private var talkSilenced = false
+    private var replyAfterTool = ""
     private var fence = FenceGate()
     private var sentences = SentenceStream()
     private var voice: CommsVoice?
@@ -214,6 +215,7 @@ final class DebriefModel: ObservableObject {
         talkingID = nil
         talkingTurnID = nil
         talkSilenced = false
+        replyAfterTool = ""
         liveReply = ""
         level = 0
     }
@@ -309,6 +311,7 @@ final class DebriefModel: ObservableObject {
             talkingID = cardID
             talkingTurnID = id
             talkSilenced = false
+            replyAfterTool = ""
             fence = FenceGate()
             sentences = SentenceStream()
             liveReply = ""
@@ -333,8 +336,13 @@ final class DebriefModel: ObservableObject {
             let visible = fence.append(piece)
             guard !visible.isEmpty else { return }
             liveReply += visible
-            if !talkSilenced { say(sentences.append(visible)) }
+            if talkSilenced {
+                replyAfterTool += visible
+            } else {
+                say(sentences.append(visible))
+            }
         case .tools:
+            replyAfterTool = ""
             guard !talkSilenced else { return }
             talkSilenced = true
             let tail = fence.flush()
@@ -360,11 +368,14 @@ final class DebriefModel: ObservableObject {
     private func talkEnded(_ cardID: String, _ end: TalkEnd) {
         if cardID == talkingID, let id = talkingTurnID {
             let wasSilenced = talkSilenced
+            let postToolTail = fence.flush()
+            let postTool = (replyAfterTool + postToolTail).trimmingCharacters(in: .whitespacesAndNewlines)
             let currentVoice = voice
             let streamedBeforeEnd = liveReply
             talkingID = nil
             talkingTurnID = nil
             talkSilenced = false
+            replyAfterTool = ""
             liveReply = ""
 
             switch end {
@@ -381,19 +392,40 @@ final class DebriefModel: ObservableObject {
                 state = .error(msg)
                 setFocus(false)
             case .answered:
-                let tail = fence.flush()
-                if !tail.isEmpty { say(sentences.append(tail)) }
-                say(sentences.flush())
-                if streamedBeforeEnd.isEmpty, tail.isEmpty,
-                   let last = missions.missions.first(where: { $0.id == cardID })?.debrief.last,
-                   last.speaker == .leader {
-                    say(SpeechText.chunks(SpeechText.plain(last.text)))
+                if !wasSilenced {
+                    if !postToolTail.isEmpty { say(sentences.append(postToolTail)) }
+                    say(sentences.flush())
+                    if streamedBeforeEnd.isEmpty, postToolTail.isEmpty,
+                       let last = missions.missions.first(where: { $0.id == cardID })?.debrief.last,
+                       last.speaker == .leader {
+                        say(SpeechText.chunks(SpeechText.plain(last.text)))
+                    }
+                    drainVoice(currentVoice, id: id)
+                } else {
+                    let answerText: String
+                    if !postTool.isEmpty {
+                        answerText = postTool
+                    } else if streamedBeforeEnd.isEmpty,
+                              let last = missions.missions.first(where: { $0.id == cardID })?.debrief.last,
+                              last.speaker == .leader {
+                        answerText = last.text
+                    } else {
+                        answerText = ""
+                    }
+                    turnTask = Task { [weak self] in
+                        guard let self else { return }
+                        if let v = currentVoice, v.isBusy {
+                            await v.drain()
+                            guard self.isCurrent(id) else { return }
+                        }
+                        if self.voice === currentVoice { self.voice = nil }
+                        if self.state == .working || self.state == .speaking { self.state = .standby }
+                        await self.speakReportIfOpen(cardID: cardID, report: answerText, id: id)
+                    }
                 }
-                drainVoice(currentVoice, id: id)
             case .changed(let report):
                 if !wasSilenced {
-                    let tail = fence.flush()
-                    if !tail.isEmpty { say(sentences.append(tail)) }
+                    if !postToolTail.isEmpty { say(sentences.append(postToolTail)) }
                     say(sentences.flush())
                     drainVoice(currentVoice, id: id)
                 } else {
@@ -404,7 +436,7 @@ final class DebriefModel: ObservableObject {
                             guard self.isCurrent(id) else { return }
                         }
                         if self.voice === currentVoice { self.voice = nil }
-                        if self.state == .working { self.state = .standby }
+                        if self.state == .working || self.state == .speaking { self.state = .standby }
                         await self.speakReportIfOpen(cardID: cardID, report: report, id: id)
                     }
                 }
@@ -412,7 +444,7 @@ final class DebriefModel: ObservableObject {
             return
         }
 
-        if cardID == openID && talkingID == nil && state == .working {
+        if cardID == openID && talkingID == nil && (state == .working || state == .speaking) {
             state = .standby
         }
         // A background change finished while the user wasn't currently talking to that card.
@@ -515,6 +547,7 @@ final class DebriefModel: ObservableObject {
         talkingID = nil
         talkingTurnID = nil
         talkSilenced = false
+        replyAfterTool = ""
         liveReply = ""
         level = 0
         state = .error(title)

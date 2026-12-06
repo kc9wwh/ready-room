@@ -15,6 +15,8 @@ struct PanelBackdrop: View {
     var cap: CGFloat = LCARSMetrics.capRadius
     /// Corner radius of the older backdrop card, unchanged from before glass.
     var legacyRadius: CGFloat? = nil
+    /// Right-rail panels (`RSection`) have their outer elbows on the right and end caps on the left.
+    var railOnRight = false
     @Environment(\.glassLayer) private var layer
 
     /// Space between the frame and the backdrop's edge: the older backdrop is a larger rounded card around the
@@ -26,8 +28,11 @@ struct PanelBackdrop: View {
     var body: some View {
         if cfg.glass.on {
             if layer != .content {
-                let shape = UnevenRoundedRectangle(topLeadingRadius: elbow, bottomLeadingRadius: elbow,
-                                                   bottomTrailingRadius: cap, topTrailingRadius: cap)
+                let shape = railOnRight
+                    ? UnevenRoundedRectangle(topLeadingRadius: cap, bottomLeadingRadius: cap,
+                                             bottomTrailingRadius: elbow, topTrailingRadius: elbow)
+                    : UnevenRoundedRectangle(topLeadingRadius: elbow, bottomLeadingRadius: elbow,
+                                             bottomTrailingRadius: cap, topTrailingRadius: cap)
                 glass(shape).overlay(shape.fill(Color.black.opacity(cfg.glass.tint)))
             }
         } else if layer != .underlay && (cfg.backdropOpacity > 0 || cfg.backdropBlur > 0) {

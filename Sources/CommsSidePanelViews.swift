@@ -4,7 +4,17 @@ import SwiftUI
 // LOG and SYS), each painting in from its right edge when the panel is revealed. Drawn the way the column is:
 // on the desktop, with no backdrop, text with Halo. CommsSidePanelWindow hosts it.
 
+/// Unscaled vertical midpoints of mission cards in the side panel, keyed by mission id.
+struct MissionCardCenters: PreferenceKey {
+    static let defaultValue: [String: CGFloat] = [:]
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
 struct CommsSidePanelRoot: View {
+    static let space = "commsSidePanel"
+
     @ObservedObject var model: Model
     @ObservedObject var comms: CommsModel
     @ObservedObject var state: CommsSidePanelState
@@ -13,31 +23,53 @@ struct CommsSidePanelRoot: View {
     /// Observed by MISSIONS, which is all that draws it.
     let missions: MissionControl
     let debrief: DebriefModel
+    var layer = GlassLayer.inline
 
     var body: some View {
         let t = model.theme
-        let rail = CommsSidePanelMetrics.rail
+        let cfg = model.cfg
+        let rail = CGFloat(cfg.railWidth)
+        let panelWidth = CGFloat(cfg.width)
         GeometryReader { geo in
             let s = state.scale
-            CommsSidePanelStack {
-                CommsPanelHeader(theme: t, comms: comms, hour24: model.cfg.hour24, rail: rail)
-                    .modifier(SidePanelReveal(section: 0, revealed: state.revealed))
-                CommsVoiceSection(theme: t, comms: comms, viz: viz, onScreen: state.onScreen, rail: rail)
-                    .modifier(SidePanelReveal(section: 1, revealed: state.revealed))
-                CommsMissionsSection(theme: t, missions: missions, debrief: debrief, rail: rail)
-                    .modifier(SidePanelReveal(section: 2, revealed: state.revealed))
-                RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "LOG") {
-                    CommsLog(theme: t, exchanges: comms.exchanges, name: comms.config.name, hint: comms.hotkeyHint)
+            Group {
+                if layer == .underlay {
+                    Color.clear
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background {
+                            PanelBackdrop(cfg: cfg, elbow: LCARSMetrics.elbow, legacyRadius: 40, railOnRight: true)
+                        }
+                        .modifier(SidePanelReveal(section: 0, revealed: state.revealed))
+                } else {
+                    CommsSidePanelStack {
+                        CommsPanelHeader(theme: t, comms: comms, hour24: cfg.hour24, rail: rail)
+                            .modifier(SidePanelReveal(section: 0, revealed: state.revealed))
+                        CommsVoiceSection(theme: t, comms: comms, viz: viz, onScreen: state.onScreen,
+                                          rail: rail, panelWidth: panelWidth)
+                            .modifier(SidePanelReveal(section: 1, revealed: state.revealed))
+                        CommsMissionsSection(theme: t, missions: missions, debrief: debrief, rail: rail)
+                            .modifier(SidePanelReveal(section: 2, revealed: state.revealed))
+                        RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "LOG") {
+                            CommsLog(theme: t, exchanges: comms.exchanges, name: comms.config.name, hint: comms.hotkeyHint)
+                        }
+                        .modifier(SidePanelReveal(section: 3, revealed: state.revealed))
+                        CommsSysSection(theme: t, comms: comms, stardate: "STARDATE \(stardate(model.now))", rail: rail)
+                            .modifier(SidePanelReveal(section: 4, revealed: state.revealed))
+                    }
+                    .foregroundColor(t("text"))
+                    .padding(PanelBackdrop.inset(cfg))
+                    .background {
+                        PanelBackdrop(cfg: cfg, elbow: LCARSMetrics.elbow, legacyRadius: 40, railOnRight: true)
+                    }
+                    .coordinateSpace(name: Self.space)
+                    .onPreferenceChange(MissionCardCenters.self) { state.missionCardCenters = $0 }
                 }
-                .modifier(SidePanelReveal(section: 3, revealed: state.revealed))
-                CommsSysSection(theme: t, comms: comms, stardate: "STARDATE \(stardate(model.now))", rail: rail)
-                    .modifier(SidePanelReveal(section: 4, revealed: state.revealed))
             }
-            .foregroundColor(t("text"))
             .frame(width: geo.size.width / s, height: geo.size.height / s)
             .scaleEffect(s, anchor: .topLeading)
         }
         .environment(\.colorScheme, .dark)
+        .environment(\.glassLayer, layer)
     }
 }
 
@@ -145,17 +177,27 @@ struct CommsVoiceSection: View {
     /// frames don't redraw a hidden panel. It goes still only after the close, so the clip-out still shows it.
     let onScreen: Bool
     let rail: CGFloat
+    var panelWidth: CGFloat = CommsSidePanelMetrics.width
+
+    private var vizHeight: CGFloat {
+        let kind = comms.config.visualizer
+        let natural = VizSignal.panelHeight(kind)
+        let aspect = VizSignal.size(of: kind, height: 1).width
+        let maxW = max(120, panelWidth - rail - 18)
+        return min(natural, maxW / aspect)
+    }
 
     var body: some View {
         let t = theme
         let kind = comms.config.visualizer
+        let h = vizHeight
         RSection(theme: t, railWidth: rail, railHex: commsHex(comms.state, t), code: "VOICE") {
             VStack(alignment: .leading, spacing: 10) {
                 Group {
                     if onScreen {
-                        PanelVisualizer(kind: kind, driver: viz, theme: t)
+                        PanelVisualizer(kind: kind, driver: viz, theme: t, height: h)
                     } else {
-                        DaxVisualizer(kind: kind, frame: .still(VizMode(comms.state)), theme: t, height: VizSignal.panelHeight(kind))
+                        DaxVisualizer(kind: kind, frame: .still(VizMode(comms.state)), theme: t, height: h)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -190,8 +232,9 @@ private struct PanelVisualizer: View {
     let kind: DaxVisualizerKind
     @ObservedObject var driver: VizDriver
     let theme: Theme
+    let height: CGFloat
 
     var body: some View {
-        DaxVisualizer(kind: kind, frame: driver.frame, theme: theme, height: VizSignal.panelHeight(kind))
+        DaxVisualizer(kind: kind, frame: driver.frame, theme: theme, height: height)
     }
 }

@@ -19,4 +19,17 @@ enum CommsSidePanelFloat {
         guard isOpen, !state.isLive else { return false }
         return !wasOpen || previous != state
     }
+
+    /// Same floating and linger rules for the debrief display.
+    static func debriefFloats(isOpen: Bool, state: DebriefState, lingerUntil: Date?, now: Date) -> Bool {
+        guard isOpen else { return false }
+        if state.isLive { return true }
+        guard let until = lingerUntil else { return false }
+        return now < until
+    }
+
+    static func debriefStartsLinger(wasOpen: Bool, isOpen: Bool, previous: DebriefState, state: DebriefState) -> Bool {
+        guard isOpen, !state.isLive else { return false }
+        return !wasOpen || previous != state
+    }
 }

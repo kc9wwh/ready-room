@@ -57,7 +57,8 @@ func testStartMissionTool() {
         let rig = MissionRig()
         defer { rig.agent.drain() }
         let r = MissionTools.callDax("start_mission", ["title": "Acme FR", "description": "From the call", "brief": "Draft it"], control: rig.control)
-        check(!r.isError && (object(r.text) as? NSDictionary) == ["id": "M1", "status": "running"], "start \(r)")
+        let leader = rig.mission("M1")?.leader?.name ?? ""
+        check(!r.isError && (object(r.text) as? NSDictionary) == ["id": "M1", "status": "running", "leader": leader], "start \(r)")
         check(rig.mission("M1")?.brief == "Draft it", "brief not passed")
     }
 }

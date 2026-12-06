@@ -73,6 +73,12 @@ struct MissionCard: View {
                 .padding(.leading, Self.codeWidth + Self.gap)
         }
         .contentShape(Rectangle())
+        .background(GeometryReader { g in
+            Color.clear.preference(
+                key: MissionCardCenters.self,
+                value: g.size.height > 0 ? [mission.id: g.frame(in: .named(CommsSidePanelRoot.space)).midY] : [:]
+            )
+        })
         .onTapGesture { missions.acknowledge(id: mission.id) }
     }
 

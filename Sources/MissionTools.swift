@@ -12,7 +12,7 @@ enum MissionTools {
 
     static let dax: [MCPTool] = [
         MCPTool(name: "start_mission",
-                description: "Send an away mission: a background Claude Code run that works on its own and shows as a card in Ready Room. Use it for anything that takes more than about a minute.",
+                description: "Send an away mission: a background Claude Code run that works on its own and shows as a card in Ready Room. Returns id, status and leader (the away team leader's name). Use it for anything that takes more than about a minute.",
                 schema: schema(["title": "Card title, \(titleLimit) characters at most",
                                 "description": "One line for the card: what it's for",
                                 "brief": "Everything the away team needs: the customer, which call or thread, and what to produce"],
@@ -49,8 +49,14 @@ enum MissionTools {
             guard fields.missing.isEmpty else { return missing(fields.missing) }
             let title = String(fields.values["title"]!.prefix(titleLimit)).trimmingCharacters(in: .whitespaces)
             switch control.start(title: title, description: fields.values["description"]!, brief: fields.values["brief"]!) {
-            case .running(let id): return (json(["id": id, "status": "running"]), false)
-            case .queued(let id, let ahead): return (json(["id": id, "status": "queued", "ahead": ahead]), false)
+            case .running(let id):
+                var out: [String: Any] = ["id": id, "status": "running"]
+                if let leader = control.missions.first(where: { $0.id == id })?.leader?.name { out["leader"] = leader }
+                return (json(out), false)
+            case .queued(let id, let ahead):
+                var out: [String: Any] = ["id": id, "status": "queued", "ahead": ahead]
+                if let leader = control.missions.first(where: { $0.id == id })?.leader?.name { out["leader"] = leader }
+                return (json(out), false)
             case .failed(let id, let reason): return ("\(id) couldn't start. \(reason)", true)
             }
         case "list_missions":
