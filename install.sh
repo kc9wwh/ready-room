@@ -68,7 +68,7 @@ if ensure_signing_identity; then SIGN_AS="$SIGN_NAME"; else SIGN_AS="-"; fi
 
 say "Building $APP_NAME"
 rm -rf "$BUILD"
-mkdir -p "$STAGED/Contents/MacOS" "$STAGED/Contents/Resources/Fonts"
+mkdir -p "$STAGED/Contents/MacOS" "$STAGED/Contents/Resources/Fonts" "$STAGED/Contents/Resources/Voices"
 swiftc -O -swift-version 5 \
   -target "$(uname -m)-apple-macos14.0" \
   -module-name "$EXEC" \
@@ -77,6 +77,7 @@ swiftc -O -swift-version 5 \
 cp "$HERE/Resources/Info.plist" "$STAGED/Contents/Info.plist"
 cp "$HERE/Resources/config.example.json" "$STAGED/Contents/Resources/"
 cp "$HERE"/Resources/Fonts/* "$STAGED/Contents/Resources/Fonts/"
+cp -R "$HERE/Resources/Voices/." "$STAGED/Contents/Resources/Voices/"
 # Signed with the local certificate when there is one, otherwise ad hoc (Apple silicon requires a signature).
 # The first time, macOS may ask whether codesign may use the certificate's key: choose Always Allow.
 if [ "$SIGN_AS" != "-" ] && codesign --force --sign "$SIGN_AS" --identifier "$BUNDLE_ID" "$STAGED" >/dev/null 2>&1; then

@@ -6,6 +6,7 @@ let leaderVoicesTests: [(String, () throws -> Void)] = [
     ("testPickReusesVoiceWithFreshName", testPickReusesVoiceWithFreshName),
     ("testPickWithoutVoicesUsesFallback", testPickWithoutVoicesUsesFallback),
     ("testProfileFallsBackForUnknownVoice", testProfileFallsBackForUnknownVoice),
+    ("testBundledVoicesAreComplete", testBundledVoicesAreComplete),
 ]
 
 /// <dir>/<id>/default.wav, default.txt and names.txt for each id; `names: nil` leaves names.txt out.
@@ -52,4 +53,12 @@ func testProfileFallsBackForUnknownVoice() {
     let v = LeaderVoices.load(directory: voiceFolder([("v1", "Ana Ruiz")]))
     check(LeaderVoices.profile(for: "v1", in: v) == v[0].profile, "known")
     check(LeaderVoices.profile(for: "gone", in: v) == nil && LeaderVoices.profile(for: nil, in: v) == nil, "unknown or none is Dax's")
+}
+
+func testBundledVoicesAreComplete() {
+    let voices = LeaderVoices.load(directory: URL(fileURLWithPath: "Resources/Voices"))
+    check((6...8).contains(voices.count), "voices \(voices.count)")
+    check(voices.allSatisfy { $0.names.count >= 4 }, "names per voice")
+    let names = voices.flatMap(\.names)
+    check(Set(names).count == names.count, "a name is in two voices")
 }
