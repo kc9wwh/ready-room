@@ -72,16 +72,16 @@ struct VizRing: View {
         for (i, v) in levels(count: count).enumerated() {
             let a = Double(i) / Double(count) * 2 * .pi
             let (s, co) = (CGFloat(sin(a)), CGFloat(cos(a)))
-            let r0: CGFloat = 122, r1 = r0 + 4 + CGFloat(v) * 82
+            let r0: CGFloat = 122, r1 = r0 + 4 + CGFloat(v) * 94
             var p = Path()
             p.move(to: CGPoint(x: c.x + s * r0, y: c.y - co * r0))
             p.addLine(to: CGPoint(x: c.x + s * r1, y: c.y - co * r1))
-            g.stroke(p, with: .color((v > 0.72 ? hot : main).opacity(0.35 + 0.65 * Double(v))),
+            g.stroke(p, with: .color((v > 0.60 ? hot : main).opacity(0.35 + 0.65 * Double(v))),
                      style: StrokeStyle(lineWidth: barWidth, lineCap: .round))
         }
 
         if frame.loudness > 0 {
-            let sweep = Double(frame.loudness) * 0.75 * 2 * .pi
+            let sweep = Double(frame.loudness) * 0.92 * 2 * .pi
             let steps = max(2, Int(sweep / 0.04))
             var p = Path()
             for n in 0...steps {

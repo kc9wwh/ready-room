@@ -27,6 +27,9 @@ let missionControlTests: [(String, () throws -> Void)] = [
     ("testBriefingLines", testBriefingLines),
     ("testHeader", testHeader),
     ("testShutdownDeniesAndCancels", testShutdownDeniesAndCancels),
+    ("testToggleCheckSaves", testToggleCheckSaves),
+    ("testStartPicksLeader", testStartPicksLeader),
+    ("testLoadGivesOldMissionsLeaders", testLoadGivesOldMissionsLeaders),
 ]
 
 /// Records each run and holds it open until the test finishes or fails it.
@@ -36,6 +39,15 @@ let missionControlTests: [(String, () throws -> Void)] = [
         let prompt: String
         let resume: String?
         let folder: String
+        let mode: MissionRunMode
+
+        init(id: String, prompt: String, resume: String?, folder: String, mode: MissionRunMode = .work) {
+            self.id = id
+            self.prompt = prompt
+            self.resume = resume
+            self.folder = folder
+            self.mode = mode
+        }
     }
     struct Answer: Equatable {
         let id: String
@@ -50,10 +62,10 @@ let missionControlTests: [(String, () throws -> Void)] = [
     private var emits: [String: @MainActor (PermissionEvent) -> Void] = [:]
     private var progresses: [String: @MainActor (TurnProgress) -> Void] = [:]
 
-    func run(id: String, prompt: String, resume: String?, folder: String,
+    func run(id: String, prompt: String, resume: String?, folder: String, mode: MissionRunMode,
              permissions: @escaping @MainActor (PermissionEvent) -> Void,
              progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn {
-        calls.append(Call(id: id, prompt: prompt, resume: resume, folder: folder))
+        calls.append(Call(id: id, prompt: prompt, resume: resume, folder: folder, mode: mode))
         emits[id] = permissions
         progresses[id] = progress
         return try await withCheckedThrowingContinuation { open[id] = $0 }
@@ -89,12 +101,12 @@ struct MissionRig {
     let clock = Box(at(2026, 12, 5, 9))
     let control: MissionControl
 
-    init(preload: MissionFile? = nil, root: String? = nil) {
+    init(preload: MissionFile? = nil, root: String? = nil, voices: [LeaderVoice] = []) {
         let dir = root ?? FileManager.default.temporaryDirectory.appendingPathComponent("mission-root-\(UUID().uuidString)").path
         self.root = dir
         if let preload { try? store.save(preload) }
         let clock = self.clock
-        control = MissionControl(agent: agent, store: store, root: dir, now: { clock.value })
+        control = MissionControl(agent: agent, store: store, root: dir, voices: voices, now: { clock.value }, random: { _ in 0 })
     }
 
     func mission(_ id: String) -> AwayMission? { control.missions.first { $0.id == id } }
@@ -235,8 +247,9 @@ func testFolderFailureAnswersFailed() throws {
         let rig = MissionRig(root: file.path)
         let outcome = rig.control.start(title: "Acme FR", description: "d", brief: "b")
         guard case .failed(let id, let reason) = outcome else { return check(false, "outcome \(outcome)") }
+        let leader = rig.mission("M1")?.leader?.name ?? ""
         check(id == "M1" && reason == rig.mission("M1")?.error, "failed \(id) \(reason)")
-        check(rig.control.briefingLines() == ["M1 Acme FR: failed: \(reason)"], "lines \(rig.control.briefingLines())")
+        check(rig.control.briefingLines() == ["M1 Acme FR (\(leader)'s team): failed: \(reason)"], "lines \(rig.control.briefingLines())")
     }
 }
 
@@ -465,10 +478,13 @@ func testBriefingLines() {
         rig.agent.stream("M1", .tools([ToolCall(name: "mcp__claude_ai_Slack__slack_read_thread", input: nil)]))
         rig.agent.finish("M2", turn(doneReply))
         check(spin { rig.status("M2") == .done }, "not done")
-        check(rig.control.briefingLines() == ["M1 Acme FR: running, READING SLACK", "M2 Globex script: finished (new): FR drafted"],
+        let n1 = rig.mission("M1")?.leader?.name ?? "", n2 = rig.mission("M2")?.leader?.name ?? ""
+        check(rig.control.briefingLines() == ["M1 Acme FR (\(n1)'s team): running, READING SLACK",
+                                              "M2 Globex script (\(n2)'s team): finished (new): FR drafted"],
               "lines \(rig.control.briefingLines())")
         rig.control.markReported()
-        check(rig.control.briefingLines().last == "M2 Globex script: finished: FR drafted", "after report \(rig.control.briefingLines())")
+        check(rig.control.briefingLines().last == "M2 Globex script (\(n2)'s team): finished: FR drafted",
+              "after report \(rig.control.briefingLines())")
         check(rig.store.load().missions.last?.reported == true, "reported not saved")
     }
 }
@@ -497,5 +513,36 @@ func testShutdownDeniesAndCancels() {
         rig.settle()
         // Still live in the file, so the next launch shows it interrupted and it can resume.
         check(rig.store.load().missions.first?.status.isLive == true, "saved \(String(describing: rig.store.load().missions.first?.status))")
+    }
+}
+
+func testToggleCheckSaves() {
+    onMain {
+        let rig = MissionRig(preload: MissionFile(nextNumber: 2, missions: [sampleMission("M1", .done)]))
+        rig.control.toggleCheck(id: "M1", index: 0)
+        check(rig.mission("M1")?.checked == [0] && rig.store.load().missions.first?.checked == [0], "ticked and saved")
+        rig.control.toggleCheck(id: "M1", index: 5)  // sampleMission has one assumption
+        check(rig.mission("M1")?.checked == [0], "out of range ignored")
+        rig.control.toggleCheck(id: "M1", index: 0)
+        check(rig.mission("M1")?.checked == [], "unticked")
+    }
+}
+
+func testStartPicksLeader() {
+    onMain {
+        let rig = MissionRig(); defer { rig.agent.drain() }
+        rig.launch("Acme FR"); rig.launch("Globex")
+        check(rig.mission("M1")?.leader == TeamLeader(name: LeaderPicker.fallbackNames[0], voice: nil),
+              "M1 \(String(describing: rig.mission("M1")?.leader))")
+        check(rig.mission("M2")?.leader?.name == LeaderPicker.fallbackNames[1], "M2 avoids M1's name")
+    }
+}
+
+func testLoadGivesOldMissionsLeaders() {
+    onMain {
+        let rig = MissionRig(preload: MissionFile(nextNumber: 3, missions: [sampleMission("M1", .done), sampleMission("M2", .fault)]))
+        let names = rig.control.missions.compactMap(\.leader?.name)
+        check(names.count == 2 && Set(names).count == 2, "leaders \(names)")
+        check(rig.store.load().missions.allSatisfy { $0.leader != nil }, "saved")
     }
 }

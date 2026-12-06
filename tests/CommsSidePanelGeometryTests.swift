@@ -3,11 +3,20 @@ import Foundation
 
 let commsSidePanelTests: [(String, () throws -> Void)] = [
     ("testSidePanelFrame", testSidePanelFrame),
+    ("testSidePanelMatchesLeftPanelFrame", testSidePanelMatchesLeftPanelFrame),
     ("testRevealDelays", testRevealDelays),
     ("testSidePanelShowStep", testSidePanelShowStep),
+    ("testDebriefSitsLeftOfPanel", testDebriefSitsLeftOfPanel),
+    ("testDebriefNeverCoversPanel", testDebriefNeverCoversPanel),
+    ("testDebriefScales", testDebriefScales),
+    ("testDebriefVerticalPlacement", testDebriefVerticalPlacement),
+    ("testDebriefStaysAboveDock", testDebriefStaysAboveDock),
+    ("testDebriefConnectorPlacement", testDebriefConnectorPlacement),
     ("testSidePanelFloatsWhileLive", testSidePanelFloatsWhileLive),
     ("testSidePanelFloatsForTheLinger", testSidePanelFloatsForTheLinger),
     ("testSidePanelLingerStarts", testSidePanelLingerStarts),
+    ("testDebriefStartsLingerOnOpenAndAfterTurn", testDebriefStartsLingerOnOpenAndAfterTurn),
+    ("testDebriefAndSidePanelFloatTogether", testDebriefAndSidePanelFloatTogether),
 ]
 
 private let idleStates: [CommsState] = [.standby, .needsApproval([]), .error(CommsProblem(title: "FAULT", fix: nil))]
@@ -60,6 +69,25 @@ func testSidePanelLingerStarts() {
     check(!F.startsLinger(wasOpen: true, isOpen: true, previous: standby, state: standby), "repeat: lingers again")
 }
 
+func testDebriefStartsLingerOnOpenAndAfterTurn() {
+    typealias F = CommsSidePanelFloat
+    check(F.debriefStartsLinger(wasOpen: false, isOpen: true, previous: .standby, state: .standby), "opened idle")
+    check(F.debriefStartsLinger(wasOpen: true, isOpen: true, previous: .speaking, state: .standby), "speaking -> standby")
+    check(F.debriefStartsLinger(wasOpen: true, isOpen: true, previous: .working, state: .error("x")), "working -> error")
+    check(!F.debriefStartsLinger(wasOpen: true, isOpen: true, previous: .standby, state: .standby), "repeat standby")
+    check(!F.debriefStartsLinger(wasOpen: false, isOpen: true, previous: .standby, state: .listening), "opened live")
+    check(!F.debriefStartsLinger(wasOpen: true, isOpen: false, previous: .speaking, state: .standby), "closed")
+}
+
+func testDebriefAndSidePanelFloatTogether() {
+    typealias F = CommsSidePanelFloat
+    let now = Date(timeIntervalSince1970: 1_000)
+    check(F.debriefFloats(isOpen: true, state: .speaking, lingerUntil: nil, now: now), "live debrief floats")
+    check(F.debriefFloats(isOpen: true, state: .standby, lingerUntil: now + 8, now: now + 7), "lingering debrief floats")
+    check(!F.debriefFloats(isOpen: true, state: .standby, lingerUntil: now + 8, now: now + 8), "expired debrief drops")
+    check(!F.debriefFloats(isOpen: false, state: .speaking, lingerUntil: now + 8, now: now), "closed debrief never floats")
+}
+
 func testSidePanelShowStep() {
     let vis = CGRect(x: 0, y: 80, width: 1728, height: 1000)
     let here = CommsSidePanelPlacement(frame: CommsSidePanelMetrics.frame(in: vis, scale: 1), scale: 1)
@@ -77,13 +105,81 @@ func testSidePanelShowStep() {
 
 func testSidePanelFrame() {
     let vis = CGRect(x: 0, y: 80, width: 1728, height: 1000)
-    check(CommsSidePanelMetrics.frame(in: vis, scale: 1) == CGRect(x: 1728 - 14 - 390, y: 80 + 14, width: 390, height: 1000 - 6 - 14), "scale 1")
+    check(CommsSidePanelMetrics.frame(in: vis, scale: 1) == CGRect(x: 1728 - 14 - 360, y: 80 + 14, width: 360, height: 1000 - 6 - 14), "scale 1")
     let big = CommsSidePanelMetrics.frame(in: CGRect(x: 0, y: 0, width: 600, height: 500), scale: 2)
     check(big.minX >= 0 && big.maxX <= 600 && big.minY >= 0 && big.maxY <= 500, "left the screen: \(big)")
+}
+
+func testSidePanelMatchesLeftPanelFrame() {
+    let screen = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+    let visible = CGRect(x: 0, y: 80, width: 1728, height: 1000) // Dock at bottom (80), menu bar at top (37)
+    let f = CommsSidePanelMetrics.frame(screen: screen, visible: visible, width: 360, margin: 14, top: 6, bottom: 14, scale: 1.1)
+    let expectedY = screen.minY + 14
+    let expectedH = visible.maxY - 6 - expectedY
+    check(f.minY == expectedY && f.height == expectedH && f.width == 360 * 1.1 && f.maxX == visible.maxX - 14, "frame \(f)")
 }
 
 func testRevealDelays() {
     check(CommsSidePanelMetrics.openDelay(0) == 0 && abs(CommsSidePanelMetrics.openDelay(4) - 0.36) < 1e-9, "open stagger")
     check(abs(CommsSidePanelMetrics.closeDelay(0) - 0.2) < 1e-9 && CommsSidePanelMetrics.closeDelay(4) == 0, "close order")
     check(abs(CommsSidePanelMetrics.closeTotal - 0.4) < 1e-9, "close total")
+}
+
+func testDebriefSitsLeftOfPanel() {
+    let visible = CGRect(x: 0, y: 0, width: 1728, height: 1080)
+    let panel = CommsSidePanelMetrics.frame(in: visible, scale: 1)
+    let f = DebriefMetrics.frame(panel: panel, visible: visible, scale: 1)
+    check(f.maxX == panel.minX && f.width == DebriefMetrics.windowWidth && f.minY == panel.minY && f.height == panel.height, "frame \(f)")
+}
+
+func testDebriefNeverCoversPanel() {
+    let visible = CGRect(x: 0, y: 0, width: 800, height: 900)
+    let panel = CommsSidePanelMetrics.frame(in: visible, scale: 1)
+    let f = DebriefMetrics.frame(panel: panel, visible: visible, scale: 1)
+    check(f.maxX <= panel.minX && f.minX >= visible.minX + CommsSidePanelMetrics.right, "frame \(f)")
+}
+
+func testDebriefScales() {
+    let visible = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+    let panel = CommsSidePanelMetrics.frame(in: visible, scale: 1.25)
+    check(DebriefMetrics.frame(panel: panel, visible: visible, scale: 1.25).width == DebriefMetrics.windowWidth * 1.25, "scaled")
+}
+
+func testDebriefVerticalPlacement() {
+    check(DebriefMetrics.panelTop(anchorY: 500, height: 300, in: 1000) == 350, "centered on anchor")
+    check(DebriefMetrics.panelTop(anchorY: 50, height: 300, in: 1000) == 0, "clamped to top")
+    check(DebriefMetrics.panelTop(anchorY: 950, height: 300, in: 1000) == 700, "clamped to bottom")
+    check(DebriefMetrics.panelTop(anchorY: 500, height: 1000, in: 1000) == 0, "full height")
+}
+
+func testDebriefStaysAboveDock() {
+    let screen = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+    let visible = CGRect(x: 0, y: 78, width: 1728, height: 1002)
+    let panel = CommsSidePanelMetrics.frame(screen: screen, visible: visible, width: 360,
+                                            margin: 14, top: 6, bottom: 14, scale: 1)
+    check(panel.minY == 14 && panel.minY < visible.minY, "panel \(panel)")
+    let f = DebriefMetrics.frame(panel: panel, visible: visible, scale: 1)
+    check(f.minY == visible.minY && f.maxY == panel.maxY && f.maxX == panel.minX, "frame \(f)")
+}
+
+func testDebriefConnectorPlacement() {
+    let elbow: CGFloat = 38
+    let half = DebriefMetrics.barHeight / 2
+    let topHit = DebriefMetrics.connectorPlacement(anchorY: 120, topHeight: 240, panelHeight: 600,
+                                                  boundsHeight: 900, spacing: 4)
+    check(topHit.useTopRail && topHit.barY >= topHit.top + elbow && topHit.barY <= topHit.top + 240 - half,
+          "top hit \(topHit)")
+
+    let logHit = DebriefMetrics.connectorPlacement(anchorY: 500, topHeight: 240, panelHeight: 900,
+                                                  boundsHeight: 900, spacing: 4)
+    check(!logHit.useTopRail && logHit.barY == 500, "log hit \(logHit)")
+
+    let seamHit = DebriefMetrics.connectorPlacement(anchorY: 242, topHeight: 240, panelHeight: 900,
+                                                   boundsHeight: 900, spacing: 4)
+    check((seamHit.barY <= seamHit.top + 240 - half || seamHit.barY >= seamHit.top + 244 + half)
+        && seamHit.useTopRail == (seamHit.barY < seamHit.top + 240), "seam hit \(seamHit)")
+
+    let nearTop = DebriefMetrics.connectorPlacement(anchorY: 10, topHeight: 240, panelHeight: 900,
+                                                   boundsHeight: 900, spacing: 4)
+    check(nearTop.barY >= nearTop.top + elbow, "near top \(nearTop)")
 }

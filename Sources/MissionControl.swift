@@ -3,7 +3,7 @@ import Foundation
 /// Runs away missions. One `claude -p` run per mission at a time; `id` is the mission's id.
 @MainActor protocol MissionAgent: AnyObject {
     /// `permissions` and `progress` hear the run's questions and tool calls on the main thread, before it returns.
-    func run(id: String, prompt: String, resume: String?, folder: String,
+    func run(id: String, prompt: String, resume: String?, folder: String, mode: MissionRunMode,
              permissions: @escaping @MainActor (PermissionEvent) -> Void,
              progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn
     func answer(id: String, _ request: PermissionRequest, allow: Bool)
@@ -27,38 +27,91 @@ enum MessageOutcome: Equatable {
     case unknown
 }
 
+enum TalkOutcome: Equatable {
+    case started, busy, unavailable
+}
+
+enum TalkPhase: Equatable {
+    case answering, changing
+}
+
+enum TalkEnd: Equatable {
+    case answered
+    case changed(report: String)
+    case failed(String)
+    case stopped
+}
+
 /// The away missions: their cards, the queue, the runs, their questions, and `missions.json`.
 @MainActor final class MissionControl: ObservableObject {
     static let maxRunning = 5
+    static let talkingActivity = "TALKING WITH JOSH"
 
     @Published private(set) var missions: [AwayMission]
     /// What each running mission is doing, from its tool calls ("READING SLACK…").
     @Published private(set) var activity: [String: String] = [:]
     /// Each mission's open questions, oldest first.
     @Published private(set) var questions: [String: [PermissionRequest]] = [:]
+    @Published private(set) var talking: [String: TalkPhase] = [:]
+
+    /// The card whose debrief display is currently open.
+    private(set) var watching: String?
+    var onTalkProgress: ((String, TurnProgress) -> Void)?
+    var onTalkEnded: ((String, TalkEnd) -> Void)?
+
+    private struct TalkSnapshot {
+        let status: AwayStatus
+        let error: String?
+        let result: MissionResult?
+        let finished: Date?
+        let seen: Bool
+        let reported: Bool
+        let checked: [Int]
+    }
+
+    private struct Talk {
+        let token: UUID
+        let snapshot: TalkSnapshot
+        var phase: TalkPhase = .answering
+        var reply = ""
+        var afterLastTool = ""
+    }
 
     private let agent: MissionAgent
     private let store: MissionStore
     private let root: String
+    private let voices: [LeaderVoice]
     private let now: () -> Date
     private let exists: (String) -> Bool
+    private let random: (Int) -> Int
     private var nextNumber: Int
     /// Missions waiting for room, first in first out, with what each will be told.
     private var queue: [(id: String, prompt: String, resume: String?)] = []
     /// The run each mission has now. A run that ends after it was replaced or cancelled changes nothing.
     private var runs: [String: UUID] = [:]
+    private var talks: [String: Talk] = [:]
     private var shuttingDown = false
 
-    init(agent: MissionAgent, store: MissionStore, root: String,
-         now: @escaping () -> Date = Date.init, exists: @escaping (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) {
+    init(agent: MissionAgent, store: MissionStore, root: String, voices: [LeaderVoice] = [],
+         now: @escaping () -> Date = Date.init, exists: @escaping (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
+         random: @escaping (Int) -> Int = { Int.random(in: 0..<$0) }) {
         self.agent = agent
         self.store = store
         self.root = root
+        self.voices = voices
         self.now = now
         self.exists = exists
-        let file = MissionStore.restarted(store.load())
+        self.random = random
+        var file = MissionStore.restarted(store.load())
+        var assigned = false
+        for i in file.missions.indices where file.missions[i].leader == nil {
+            let inUse = file.missions.compactMap(\.leader)
+            file.missions[i].leader = LeaderPicker.pick(voices: voices, inUse: inUse, random: random)
+            assigned = true
+        }
         missions = file.missions
         nextNumber = file.nextNumber
+        if assigned { save() }
     }
 
     // MARK: Reading
@@ -89,7 +142,8 @@ enum MessageOutcome: Equatable {
             case .ended: state = "cancelled"
             case .interrupted: state = "interrupted by a restart"
             }
-            return "\(m.id) \(m.title): \(state)"
+            let team = m.leader.map { " (\($0.name)'s team)" } ?? ""
+            return "\(m.id) \(m.title)\(team): \(state)"
         }
     }
 
@@ -99,9 +153,10 @@ enum MessageOutcome: Equatable {
         let id = "M\(nextNumber)"
         nextNumber += 1
         let folder = MissionFolder.path(root: root, title: title, on: now(), exists: exists)
+        let leader = LeaderPicker.pick(voices: voices, inUse: missions.compactMap(\.leader), random: random)
         missions.append(AwayMission(id: id, title: title, description: description, brief: brief, folder: folder,
                                     sessionID: nil, status: .queued, started: now(), finished: nil, result: nil,
-                                    error: nil, seen: false, reported: false, held: []))
+                                    error: nil, seen: false, reported: false, held: [], leader: leader))
         do {
             try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         } catch {
@@ -135,6 +190,24 @@ enum MessageOutcome: Equatable {
     }
 
     func cancel(id: String) -> Bool {
+        if let t = talks[id] {
+            if t.phase == .answering { return stopTalk(id: id) }
+            talks.removeValue(forKey: id)
+            talking[id] = nil
+            runs[id] = nil
+            appendLeaderDebrief(id, visible: t.reply)
+            questions[id] = nil
+            activity[id] = nil
+            update(id) {
+                $0.status = .ended
+                $0.finished = now()
+            }
+            agent.cancel(id: id)
+            save()
+            onTalkEnded?(id, .stopped)
+            startQueued()
+            return true
+        }
         guard let m = mission(id), m.status.isLive else { return false }
         queue.removeAll { $0.id == id }
         let wasRunning = m.status != .queued
@@ -146,6 +219,45 @@ enum MessageOutcome: Equatable {
         }
         if wasRunning { agent.cancel(id: id) }
         save()
+        startQueued()
+        return true
+    }
+
+    func watch(_ id: String?) {
+        watching = id
+    }
+
+    func talk(id: String, text: String) -> TalkOutcome {
+        guard let m = mission(id) else { return .unavailable }
+        guard !m.status.isLive else { return .busy }
+        guard let session = m.sessionID else { return .unavailable }
+        let snapshot = TalkSnapshot(status: m.status, error: m.error, result: m.result,
+                                    finished: m.finished, seen: m.seen, reported: m.reported, checked: m.checked)
+        update(id) { $0.debrief = AwayMission.trimmed($0.debrief + [DebriefLine(speaker: .josh, text: text)]) }
+        let leaderName = m.leader?.name ?? "Leader"
+        let token = launch(id, prompt: text, resume: session, mode: .talk(leader: leaderName))
+        talks[id] = Talk(token: token, snapshot: snapshot)
+        talking[id] = .answering
+        activity[id] = Self.talkingActivity
+        save()
+        return .started
+    }
+
+    @discardableResult
+    func stopTalk(id: String) -> Bool {
+        guard let t = talks[id], t.phase == .answering else { return false }
+        talks.removeValue(forKey: id)
+        talking[id] = nil
+        runs[id] = nil
+        activity[id] = nil
+        if let open = questions.removeValue(forKey: id) {
+            open.forEach { agent.answer(id: id, $0, allow: false) }
+        }
+        appendLeaderDebrief(id, visible: t.reply)
+        restore(id, t.snapshot)
+        agent.cancel(id: id)
+        save()
+        onTalkEnded?(id, .stopped)
         startQueued()
         return true
     }
@@ -162,6 +274,16 @@ enum MessageOutcome: Equatable {
     func acknowledge(id: String) {
         guard mission(id)?.seen == false else { return }
         update(id) { $0.seen = true }
+        save()
+    }
+
+    func toggleCheck(id: String, index: Int) {
+        guard let m = mission(id), let count = m.result?.assumptions.count, (0..<count).contains(index) else { return }
+        update(id) { copy in
+            var set = Set(copy.checked.filter { (0..<count).contains($0) })
+            if set.contains(index) { set.remove(index) } else { set.insert(index) }
+            copy.checked = set.sorted()
+        }
         save()
     }
 
@@ -224,9 +346,10 @@ enum MessageOutcome: Equatable {
 
     private var runningCount: Int { missions.filter { $0.status == .running || $0.status == .waiting }.count }
 
-    private func launch(_ id: String, prompt: String, resume: String?) {
-        guard let m = mission(id) else { return }
+    @discardableResult
+    private func launch(_ id: String, prompt: String, resume: String?, mode: MissionRunMode = .work) -> UUID {
         let token = UUID()
+        guard let m = mission(id) else { return token }
         runs[id] = token
         update(id) {
             $0.status = .running
@@ -238,7 +361,7 @@ enum MessageOutcome: Equatable {
             let outcome: Result<ClaudeTurn, Error>
             do {
                 outcome = .success(try await agent.run(
-                    id: id, prompt: prompt, resume: resume, folder: m.folder,
+                    id: id, prompt: prompt, resume: resume, folder: m.folder, mode: mode,
                     permissions: { [weak self] in self?.heard(id, token, $0) },
                     progress: { [weak self] in self?.progressed(id, token, $0) }))
             } catch {
@@ -246,6 +369,7 @@ enum MessageOutcome: Equatable {
             }
             self?.ended(id, token, outcome, prompt: prompt, resume: resume)
         }
+        return token
     }
 
     private func startQueued() {
@@ -262,6 +386,67 @@ enum MessageOutcome: Equatable {
         runs[id] = nil
         activity[id] = nil
         questions[id] = nil
+        if let t = talks.removeValue(forKey: id) {
+            talking[id] = nil
+            guard let m = mission(id), m.status == .running || m.status == .waiting else { return startQueued() }
+            if resume != nil, case .success(let turn) = outcome, turn.isStaleResume {
+                appendLeaderDebrief(id, visible: t.reply)
+                restore(id, t.snapshot)
+                save()
+                onTalkEnded?(id, .failed("This team's conversation is gone from this Mac."))
+                startQueued()
+                return
+            }
+            let end: TalkEnd
+            switch outcome {
+            case .success(let turn):
+                if let session = turn.sessionID ?? turn.result?.sessionID { update(id) { $0.sessionID = session } }
+                if let r = turn.result, r.isError {
+                    let msg = r.errors.first ?? (r.text.isEmpty ? r.subtype : r.text)
+                    appendLeaderDebrief(id, visible: t.reply)
+                    if t.phase == .answering { restore(id, t.snapshot) } else { finish(id, fault: msg) }
+                    end = .failed(msg)
+                } else {
+                    let full = turn.result?.text ?? turn.streamedText
+                    appendLeaderDebrief(id, visible: t.reply.isEmpty ? full : t.reply)
+                    if let block = MissionResult.block(in: full) {
+                        finish(id, result: block)
+                        if watching == id { update(id) { $0.seen = true; $0.reported = true } }
+                        let afterVisible = FenceGate.visible(t.afterLastTool).trimmingCharacters(in: .whitespacesAndNewlines)
+                        let fullVisible = FenceGate.visible(full).trimmingCharacters(in: .whitespacesAndNewlines)
+                        let report = !afterVisible.isEmpty ? afterVisible : (!fullVisible.isEmpty ? fullVisible : block.summary)
+                        end = .changed(report: report)
+                    } else {
+                        restore(id, t.snapshot)
+                        end = .answered
+                    }
+                }
+            case .failure(ClaudeRunError.cancelled):
+                appendLeaderDebrief(id, visible: t.reply)
+                if t.phase == .answering {
+                    restore(id, t.snapshot)
+                } else {
+                    update(id) {
+                        $0.status = .ended
+                        $0.finished = now()
+                    }
+                }
+                end = .stopped
+            case .failure(let error):
+                let msg = Self.describe(error)
+                appendLeaderDebrief(id, visible: t.reply)
+                if t.phase == .answering { restore(id, t.snapshot) } else { finish(id, fault: msg) }
+                end = .failed(msg)
+            }
+            if let after = mission(id), after.status == .done, !after.held.isEmpty, let session = after.sessionID {
+                update(id) { $0.held = [] }
+                launch(id, prompt: after.held.joined(separator: "\n\n"), resume: session)
+            }
+            save()
+            onTalkEnded?(id, end)
+            startQueued()
+            return
+        }
         guard let m = mission(id), m.status == .running || m.status == .waiting else { return startQueued() }
         if resume != nil, case .success(let turn) = outcome, turn.isStaleResume {
             // Claude Code no longer has the conversation (old transcripts get cleaned up): start over from the
@@ -302,7 +487,26 @@ enum MessageOutcome: Equatable {
             $0.finished = now()
             $0.seen = false
             $0.reported = false
+            $0.checked = []
         }
+    }
+
+    private func restore(_ id: String, _ s: TalkSnapshot) {
+        update(id) {
+            $0.status = s.status
+            $0.error = s.error
+            $0.result = s.result
+            $0.finished = s.finished
+            $0.seen = s.seen
+            $0.reported = s.reported
+            $0.checked = s.checked
+        }
+    }
+
+    private func appendLeaderDebrief(_ id: String, visible raw: String) {
+        let text = FenceGate.visible(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        update(id) { $0.debrief = AwayMission.trimmed($0.debrief + [DebriefLine(speaker: .leader, text: text)]) }
     }
 
     private func finish(_ id: String, fault: String) {
@@ -363,6 +567,30 @@ enum MessageOutcome: Equatable {
 
     private func progressed(_ id: String, _ token: UUID, _ progress: TurnProgress) {
         guard runs[id] == token else { return }
+        if var t = talks[id], t.token == token {
+            switch progress {
+            case .session(let session):
+                update(id) { $0.sessionID = session }
+                save()
+            case .tools(let calls):
+                let wasAnswering = t.phase == .answering
+                t.phase = .changing
+                t.afterLastTool = ""
+                talks[id] = t
+                if wasAnswering { talking[id] = .changing }
+                activity[id] = ToolStatus.line(calls)
+                if wasAnswering { save() }
+                onTalkProgress?(id, progress)
+            case .text(let piece):
+                t.reply += piece
+                t.afterLastTool += piece
+                talks[id] = t
+                onTalkProgress?(id, progress)
+            case .textDone:
+                onTalkProgress?(id, progress)
+            }
+            return
+        }
         switch progress {
         case .session(let session):
             // Kept straight away, so RESUME after a quit carries on in the same conversation.
@@ -388,8 +616,20 @@ enum MessageOutcome: Equatable {
     }
 
     private func save() {
+        let toSave = missions.map { m -> AwayMission in
+            guard let t = talks[m.id], t.phase == .answering else { return m }
+            var copy = m
+            copy.status = t.snapshot.status
+            copy.error = t.snapshot.error
+            copy.result = t.snapshot.result
+            copy.finished = t.snapshot.finished
+            copy.seen = t.snapshot.seen
+            copy.reported = t.snapshot.reported
+            copy.checked = t.snapshot.checked
+            return copy
+        }
         do {
-            try store.save(MissionFile(nextNumber: nextNumber, missions: missions))
+            try store.save(MissionFile(nextNumber: nextNumber, missions: toSave))
         } catch {
             NSLog("Ready Room: couldn't save %@: %@", store.url.path, error.localizedDescription)
         }

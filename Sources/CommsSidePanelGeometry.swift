@@ -3,7 +3,7 @@ import Foundation
 
 /// Sizes, placement and reveal timings of the COMMS side panel (unscaled points; multiply by `layout.scale`).
 enum CommsSidePanelMetrics {
-    static let width: CGFloat = 390, right: CGFloat = 14, top: CGFloat = 6, bottom: CGFloat = 14, rail: CGFloat = 64
+    static let width: CGFloat = 360, right: CGFloat = 14, top: CGFloat = 6, bottom: CGFloat = 14, rail: CGFloat = 64
     static let sections = 5
     static let openDuration = 0.28, openStagger = 0.09, closeDuration = 0.2, closeStagger = 0.05
 
@@ -21,6 +21,71 @@ enum CommsSidePanelMetrics {
         let w = max(0, min(width * scale, visible.width - 2 * inset))
         let h = max(0, visible.height - (top + bottom) * scale)
         return CGRect(x: visible.maxX - inset - w, y: visible.minY + bottom * scale, width: w, height: h)
+    }
+
+    /// Left-panel-matched placement: `margin`, `top` and `bottom` match `main.swift` (`width * scale` wide,
+    /// `screen.minY + bottom` to `visible.maxY - top` tall).
+    static func frame(screen: CGRect, visible: CGRect, width: CGFloat, margin: CGFloat,
+                      top: CGFloat, bottom: CGFloat, scale: CGFloat) -> CGRect {
+        let y = screen.minY + bottom
+        let h = max(200, visible.maxY - top - y)
+        let w = max(0, min(width * scale, visible.width - 2 * margin))
+        return CGRect(x: visible.maxX - margin - w, y: y, width: w, height: h)
+    }
+}
+
+enum DebriefMetrics {
+    static let width: CGFloat = 585, connector: CGFloat = 26, barHeight: CGFloat = 14, gap: CGFloat = 0
+    static var windowWidth: CGFloat { width + connector }
+
+    static func frame(panel: CGRect, visible: CGRect, scale: CGFloat) -> CGRect {
+        let right = panel.minX - gap * scale
+        let minLeft = visible.minX + CommsSidePanelMetrics.right * scale
+        let room = max(0, right - minLeft)
+        let w = min(windowWidth * scale, room)
+        let minY = max(panel.minY, visible.minY)
+        let h = max(0, panel.maxY - minY)
+        return CGRect(x: right - w, y: minY, width: w, height: h)
+    }
+
+    struct ConnectorPlacement: Equatable {
+        let top: CGFloat
+        let barY: CGFloat
+        let useTopRail: Bool
+    }
+
+    /// Top y (unscaled, top-left origin) for a debrief display of `height` centered on `anchorY` inside `boundsHeight`.
+    static func panelTop(anchorY: CGFloat, height: CGFloat, in boundsHeight: CGFloat) -> CGFloat {
+        let maxTop = max(0, boundsHeight - height)
+        return min(max(0, anchorY - height / 2), maxTop)
+    }
+
+    /// Vertical position of the debrief panel and connector bar, kept clear of the outer elbows and the seam between sections.
+    static func connectorPlacement(anchorY: CGFloat?, topHeight: CGFloat, panelHeight: CGFloat,
+                                   boundsHeight: CGFloat, spacing: CGFloat = 4, elbow: CGFloat = 38) -> ConnectorPlacement {
+        let top = anchorY.map { panelTop(anchorY: $0, height: panelHeight, in: boundsHeight) } ?? 0
+        let edgeInset = min(elbow, panelHeight / 2)
+        let minY = top + edgeInset
+        let maxY = top + panelHeight - edgeInset
+        let raw = anchorY ?? (top + panelHeight / 2)
+        var barY = min(max(raw, minY), maxY)
+        let seamTop = top + topHeight
+        let seamBottom = seamTop + spacing
+        let half = barHeight / 2
+        if barY + half > seamTop && barY - half < seamBottom {
+            let above = seamTop - half - 1
+            let below = seamBottom + half + 1
+            let canAbove = above >= minY
+            let canBelow = below <= maxY
+            if canAbove && canBelow {
+                barY = abs(above - barY) <= abs(below - barY) ? above : below
+            } else if canAbove {
+                barY = above
+            } else if canBelow {
+                barY = below
+            }
+        }
+        return ConnectorPlacement(top: top, barY: barY, useTopRail: barY < seamTop)
     }
 }
 

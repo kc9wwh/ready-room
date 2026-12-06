@@ -33,6 +33,10 @@ final class MLXAudio: CommsSpeech {
         guard let voice = VoiceProfile.load(directory: URL(fileURLWithPath: config.voice, isDirectory: true)) else {
             throw MLXAudioError.noVoice(config.voice)
         }
+        return try await speak(text, voice: voice)
+    }
+
+    func speak(_ text: String, voice: VoiceProfile) async throws -> Data {
         var req = try Self.speechRequest(text: text, config: config, voice: voice)
         req.timeoutInterval = 120
         let data = try await send(req)

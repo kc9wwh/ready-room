@@ -51,6 +51,25 @@ struct MissionResult: Codable, Equatable {
     let assumptions: [String]
 }
 
+/// An away team's leader: a natural name and a bundled voice id (nil means Dax's voice).
+struct TeamLeader: Codable, Equatable {
+    let name: String
+    let voice: String?
+
+    var firstName: String {
+        name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? name
+    }
+}
+
+enum DebriefSpeaker: String, Codable {
+    case josh, leader
+}
+
+struct DebriefLine: Codable, Equatable {
+    let speaker: DebriefSpeaker
+    let text: String
+}
+
 /// One card.
 struct AwayMission: Codable, Equatable, Identifiable {
     /// "M1", "M2", …, never reused.
@@ -73,6 +92,38 @@ struct AwayMission: Codable, Equatable, Identifiable {
     var reported: Bool
     /// What Dax asked to tell it while it was running, sent when the current run ends.
     var held: [String]
+    var leader: TeamLeader? = nil
+    /// Indices of `result.assumptions` Josh has ticked off.
+    var checked: [Int] = []
+    /// Last 20 spoken debrief exchanges on this mission.
+    var debrief: [DebriefLine] = []
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, description, brief, folder, sessionID, status, started, finished, result, error, seen, reported, held, leader, checked, debrief
+    }
+}
+
+extension AwayMission {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        description = try c.decode(String.self, forKey: .description)
+        brief = try c.decode(String.self, forKey: .brief)
+        folder = try c.decode(String.self, forKey: .folder)
+        sessionID = try c.decodeIfPresent(String.self, forKey: .sessionID)
+        status = try c.decode(AwayStatus.self, forKey: .status)
+        started = try c.decode(Date.self, forKey: .started)
+        finished = try c.decodeIfPresent(Date.self, forKey: .finished)
+        result = try c.decodeIfPresent(MissionResult.self, forKey: .result)
+        error = try c.decodeIfPresent(String.self, forKey: .error)
+        seen = try c.decode(Bool.self, forKey: .seen)
+        reported = try c.decode(Bool.self, forKey: .reported)
+        held = try c.decode([String].self, forKey: .held)
+        leader = try c.decodeIfPresent(TeamLeader.self, forKey: .leader)
+        checked = try c.decodeIfPresent([Int].self, forKey: .checked) ?? []
+        debrief = try c.decodeIfPresent([DebriefLine].self, forKey: .debrief) ?? []
+    }
 }
 
 /// `<root>/<yyyy-MM-dd>-<slug>`, with `-2`, `-3`, … when that's taken.
@@ -90,8 +141,20 @@ extension AwayMission {
         return summary
     }
 
-    /// The pill that opens a done card's assumptions.
-    static func checkLabel(_ count: Int) -> String { "\(count) TO CHECK" }
+    static let debriefLimit = 20
+    static let debriefLabel = "DEBRIEF"
+
+    static func trimmed(_ lines: [DebriefLine]) -> [DebriefLine] {
+        Array(lines.suffix(debriefLimit))
+    }
+
+    /// Unticked assumptions remaining on the current result, ignoring stale tick indices.
+    var flagsLeft: Int {
+        let count = result?.assumptions.count ?? 0
+        guard count > 0 else { return 0 }
+        let ticked = Set(checked.filter { (0..<count).contains($0) })
+        return count - ticked.count
+    }
 }
 
 /// Which cards fit in MISSIONS.
@@ -150,6 +213,11 @@ enum MissionFolder {
 
 extension MissionResult {
     static let blockTag = "mission-result"
+
+    /// The last fenced block tagged `mission-result` whose JSON reads, else nil.
+    static func block(in reply: String) -> MissionResult? {
+        split(reply).blocks.reversed().lazy.compactMap(decode).first
+    }
 
     /// The last fenced block tagged `mission-result` in her final reply. Without one, or when its JSON won't
     /// read, the summary is the reply's last line (any result block left out) and there are no links.

@@ -57,7 +57,8 @@ func testStartMissionTool() {
         let rig = MissionRig()
         defer { rig.agent.drain() }
         let r = MissionTools.callDax("start_mission", ["title": "Acme FR", "description": "From the call", "brief": "Draft it"], control: rig.control)
-        check(!r.isError && (object(r.text) as? NSDictionary) == ["id": "M1", "status": "running"], "start \(r)")
+        let leader = rig.mission("M1")?.leader?.name ?? ""
+        check(!r.isError && (object(r.text) as? NSDictionary) == ["id": "M1", "status": "running", "leader": leader], "start \(r)")
         check(rig.mission("M1")?.brief == "Draft it", "brief not passed")
     }
 }
@@ -89,7 +90,9 @@ func testListMissionsTool() {
         check(running["id"] as? String == "M1" && running["title"] as? String == "Acme FR" && running["status"] as? String == "ACT",
               "running \(running)")
         check(running["activity"] as? String == "READING SLACK…" && running["minutes"] as? Int == 10, "running detail \(running)")
+        check(running["leader"] as? String == rig.mission("M1")?.leader?.name, "running leader \(running)")
         check(done["status"] as? String == "DONE" && done["summary"] as? String == "FR drafted" && done["minutes"] as? Int == 5, "done \(done)")
+        check(done["leader"] as? String == rig.mission("M2")?.leader?.name, "done leader \(done)")
         check((done["links"] as? [[String: String]]) == [["label": "Create issue", "target": "https://github.com/x"]], "links \(done)")
     }
 }

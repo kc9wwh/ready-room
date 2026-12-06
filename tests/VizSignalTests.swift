@@ -13,6 +13,9 @@ let vizSignalTests: [(String, () throws -> Void)] = [
     ("testEngineKeeps28BandsForAnyInput", testEngineKeeps28BandsForAnyInput),
     ("testWorkingPulseGoesIntoHistoryOnly", testWorkingPulseGoesIntoHistoryOnly),
     ("testWorkingPulseStillRipplesTheMesh", testWorkingPulseStillRipplesTheMesh),
+    ("testVizModeFromDebriefState", testVizModeFromDebriefState),
+    ("testSpeakingReachesFullScaleAndSnapsBack", testSpeakingReachesFullScaleAndSnapsBack),
+    ("testReactiveListeningJumpsAcrossBands", testReactiveListeningJumpsAcrossBands),
 ]
 
 func testMirroredBands() {
@@ -55,7 +58,7 @@ func testMeshRipplesFromCentre() {
 
 func testStillModesDontAnimate() {
     check(!VizMode.standby.animates && !VizMode.approval.animates && !VizMode.error.animates, "still modes animate")
-    check(VizMode(.awaitingApproval(ask("r1"))) == .approval && VizMode(.transcribing) == .working, "mapping")
+    check(VizMode(.awaitingApproval(ask("r1"))) == .approval && VizMode(CommsState.transcribing) == .working, "mapping")
     check(VizMode.approval.label == "APPROVAL" && VizMode.error.label == "FAULT", "labels")
 }
 
@@ -104,4 +107,41 @@ func testWorkingPulseStillRipplesTheMesh() {
     let ring = 14 * 41 + 20, centre = 10 * 41 + 20   // z row 14 = 6.78 (d = 1.58), z row 10 = 5.3 (d = 0.1); x = 0
     check(h[ring] - flat[ring] > 0.05, "no pulse ring at d = 1.58: \(h[ring]) vs \(flat[ring])")
     check(abs(h[centre] - flat[centre]) < 1e-9, "the centre moved between pulses: \(h[centre]) vs \(flat[centre])")
+}
+
+func testVizModeFromDebriefState() {
+    check(VizMode(DebriefState.standby) == .standby, "standby")
+    check(VizMode(DebriefState.listening) == .listening, "listening")
+    check(VizMode(DebriefState.transcribing) == .working, "transcribing")
+    check(VizMode(DebriefState.working) == .working, "working")
+    check(VizMode(DebriefState.speaking) == .speaking, "speaking")
+    check(VizMode(DebriefState.error("x")) == .error, "error")
+}
+
+func testSpeakingReachesFullScaleAndSnapsBack() {
+    let engine = VizEngine()
+    var speech = [Float](repeating: 0.02, count: 28)
+    for i in 4...16 { speech[i] = 0.45 }
+    let hot = engine.step(VizInput(mode: .speaking, bands: speech, level: 0))
+    check((hot.bands.max() ?? 0) >= 0.9, "peak \(hot.bands.max() ?? 0)")
+    check(hot.loudness >= 0.5, "loudness \(hot.loudness)")
+
+    var settled = hot
+    for _ in 0..<6 {
+        settled = engine.step(VizInput(mode: .speaking, bands: [Float](repeating: 0, count: 28), level: 0))
+    }
+    check((settled.bands.max() ?? 1) < 0.25, "snap back \(settled.bands.max() ?? 1)")
+}
+
+func testReactiveListeningJumpsAcrossBands() {
+    check(VizSignal.reactiveListeningBands(level: 0, t: 1.0).allSatisfy { $0 == 0 }, "silence")
+    let engine = VizEngine()
+    var f1 = VizFrame.still(.listening)
+    for _ in 0..<5 { f1 = engine.step(VizInput(mode: .listening, bands: [], level: 0.7)) }
+    var f2 = f1
+    for _ in 0..<5 { f2 = engine.step(VizInput(mode: .listening, bands: [], level: 0.7)) }
+    let hi = f1.bands.max() ?? 0, lo = f1.bands.min() ?? 1
+    check(hi >= 0.85, "listening peak \(hi)")
+    check(hi - lo > 0.25, "spread \(hi - lo)")
+    check(f1.bands != f2.bands, "bands stay static over time")
 }

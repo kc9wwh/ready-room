@@ -19,9 +19,9 @@ struct VizBloom: View {
     /// One trace: base radius, gain, point offset, wobble amplitude, time offset, stroke width.
     private struct Trace { let base, gain: Double; let shift: Int; let wobble, phase: Double; let stroke: CGFloat }
     private static let traces = [
-        Trace(base: 124, gain: 70, shift: 0, wobble: 1.5, phase: 0, stroke: 2.2),
-        Trace(base: 118, gain: 45, shift: 7, wobble: 2.5, phase: 1, stroke: 1.4),
-        Trace(base: 132, gain: 26, shift: -11, wobble: 2, phase: 2, stroke: 1.0),
+        Trace(base: 124, gain: 92, shift: 0, wobble: 2.5, phase: 0, stroke: 2.4),
+        Trace(base: 118, gain: 64, shift: 7, wobble: 3.5, phase: 1, stroke: 1.5),
+        Trace(base: 132, gain: 42, shift: -11, wobble: 3.0, phase: 2, stroke: 1.1),
     ]
 
     var body: some View {
@@ -69,7 +69,7 @@ struct VizBloom: View {
         var p = Path()
         for i in 0..<n {
             let v = Double(vals[((i + spec.shift) % n + n) % n])
-            let r = spec.base + v * v * spec.gain + spec.wobble * sin(0.9 * Double(i) + 4 * (frame.t + spec.phase))
+            let r = spec.base + pow(v, 1.35) * spec.gain + spec.wobble * sin(0.9 * Double(i) + 4 * (frame.t + spec.phase))
             let pt = point(angle(i), r)
             i == 0 ? p.move(to: pt) : p.addLine(to: pt)
         }
@@ -77,13 +77,13 @@ struct VizBloom: View {
         return p
     }
 
-    /// Up to 6 triangles, at the strongest of every 9th point, for v >= 0.45.
+    /// Up to 6 triangles, at the strongest of every 9th point, for v >= 0.38.
     private func flares(_ vals: [Float]) -> [(path: Path, v: Float)] {
         guard frame.mode == .speaking || frame.mode == .listening else { return [] }
         let ranked = stride(from: 0, to: Self.points, by: 9).map { (i: $0, v: vals[$0]) }
-            .sorted { $0.v > $1.v }.prefix(6).filter { $0.v >= 0.45 }
+            .sorted { $0.v > $1.v }.prefix(6).filter { $0.v >= 0.38 }
         return ranked.map { f in
-            let a = angle(f.i), tip = 150 + Double(f.v) * 110
+            let a = angle(f.i), tip = 148 + Double(f.v) * 102
             var p = Path()
             p.move(to: point(a - Self.flareHalfWidth, 122))
             p.addLine(to: point(a, tip))
@@ -108,7 +108,7 @@ struct VizBloom: View {
         g.drawLayer { l in
             l.addFilter(.shadow(color: main, radius: (mini ? 2 : 4) / scale))
             for f in flares(vals) {
-                l.fill(f.path, with: .color((f.v > 0.7 ? hot : main).opacity(0.5 + 0.5 * Double(f.v))))
+                l.fill(f.path, with: .color((f.v > 0.60 ? hot : main).opacity(0.5 + 0.5 * Double(f.v))))
             }
             let colors = [main, hot.opacity(0.8), theme("warn").opacity(0.55)]
             // Back to front: the outer third trace first, the main trace on top.

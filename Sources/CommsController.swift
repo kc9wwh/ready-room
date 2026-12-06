@@ -15,6 +15,8 @@ final class CommsController {
     let viz: VizDriver
     /// The away missions: their cards, runs and questions.
     let missions: MissionControl
+    let debrief: DebriefModel
+    let debriefViz: VizDriver
     private let missionRunner: MissionRunner
     private let missionServer: MissionServer
     private var missionsStarted = false
@@ -25,20 +27,32 @@ final class CommsController {
     private let runner: ClaudeRunner
     private let recorder = MicRecorder()
     private let hotkey = GlobalHotkey()
+    private enum HotkeyTarget { case comms, debrief }
+    private var hotkeyTarget: HotkeyTarget?
     private let slot: CommsSlotWindow
     private var flyoutWindow: CommsFlyoutWindow?
     private let sidePanelState = CommsSidePanelState()
     private var sidePanel: CommsSidePanelWindow?
     private var sidePanelShown = false
+    private let debriefPanelState = CommsSidePanelState()
+    private var debriefWindow: CommsSidePanelWindow?
     private var watch: AnyCancellable?
+    private var layoutWatch: AnyCancellable?
     private var openWatch: AnyCancellable?
     private var stateWatch: AnyCancellable?
+    private var debriefOpenWatch: AnyCancellable?
+    private var debriefStateWatch: AnyCancellable?
+    private var focusWatch: AnyCancellable?
     /// What the side panel's float rule last saw: shown or not, and her state (as handed over by its publish).
     private var floatOpen = false
     private var floatState = CommsState.standby
     /// The side panel floats until this, after her turn ends or it opens while she's idle; one item re-checks then.
     private var lingerUntil: Date?
     private var lingerWork: DispatchWorkItem?
+    private var debriefFloatOpen = false
+    private var debriefFloatState = DebriefState.standby
+    private var debriefLingerUntil: Date?
+    private var debriefLingerWork: DispatchWorkItem?
     private var applied: DaxConfig?
     /// Spotify was playing when you started talking, so it plays again after.
     private var resumeSpotify = false
@@ -55,19 +69,57 @@ final class CommsController {
         let cfg = app.cfg.dax
         speech = MLXAudio(config: cfg)
         runner = ClaudeRunner(config: cfg)
+        let voicesDir = Bundle.main.resourceURL?.appendingPathComponent("Voices", isDirectory: true)
+        let leaderVoices = voicesDir.map { LeaderVoices.load(directory: $0) } ?? []
         // The runner asks the server for each run's config; the server needs the control, which needs the runner.
         let serverRef = WeakRef<MissionServer>()
         missionRunner = MissionRunner(config: cfg, missionConfig: { serverRef.value?.missionConfig(for: $0) })
-        missions = MissionControl(agent: missionRunner, store: .standard, root: cfg.workdir + "/missions")
+        missions = MissionControl(agent: missionRunner, store: .standard, root: cfg.workdir + "/missions", voices: leaderVoices)
         missionServer = MissionServer(control: missions)
         serverRef.value = missionServer
-        comms = CommsModel(config: cfg, speech: speech, agent: runner, recorder: recorder,
-                           player: VoicePlayer(spectrum: spectrum))
+        let player = VoicePlayer(spectrum: spectrum)
+        comms = CommsModel(config: cfg, speech: speech, agent: runner, recorder: recorder, player: player)
         viz = VizDriver(comms: comms, spectrum: spectrum)
+        debrief = DebriefModel(
+            missions: missions,
+            speech: speech,
+            voiceFor: { [speech] leader in
+                LeaderSpeech(base: speech, profile: LeaderVoices.profile(for: leader?.voice, in: leaderVoices))
+            },
+            recorder: recorder,
+            player: player,
+            otherVoiceBusy: { [weak comms] in comms?.state.isLive == true }
+        )
+        debriefViz = VizDriver(
+            mode: debrief.$state.map(VizMode.init).eraseToAnyPublisher(),
+            initial: VizMode(debrief.state),
+            level: { [weak debrief] in debrief?.level ?? 0 },
+            spectrum: spectrum
+        )
         slot = CommsSlotWindow(model: app, comms: comms, flyout: flyout, missions: missions)
-        hotkey.onPress = { [weak comms] in comms?.hotkeyPressed() }
-        hotkey.onRelease = { [weak comms] in comms?.hotkeyReleased() }
+        hotkey.onPress = { [weak self] in
+            guard let self else { return }
+            if self.debrief.openID != nil {
+                self.hotkeyTarget = .debrief
+                self.debrief.hotkeyPressed()
+            } else {
+                self.hotkeyTarget = .comms
+                self.comms.hotkeyPressed()
+            }
+        }
+        hotkey.onRelease = { [weak self] in
+            guard let self else { return }
+            let target = self.hotkeyTarget ?? (self.debrief.openID != nil ? .debrief : .comms)
+            self.hotkeyTarget = nil
+            switch target {
+            case .debrief: self.debrief.hotkeyReleased()
+            case .comms: self.comms.hotkeyReleased()
+            }
+        }
         comms.onAudioFocus = { [weak self] on in self?.audioFocus(on) }
+        debrief.onAudioFocus = { [weak self] on in self?.audioFocus(on) }
+        debrief.onTurnStarts = { [weak comms] in comms?.yieldVoice() }
+        comms.onTurnStarts = { [weak debrief] in debrief?.yield() }
         // DOCK ▸ and ◂ POP OUT write dax.display, as the menu does; apply() then moves her.
         comms.onSwitchDisplay = { [weak self] display in
             AppConfig.setDax("display", "\"\(display.rawValue)\"")
@@ -142,12 +194,40 @@ final class CommsController {
         let flyoutWindow = CommsFlyoutWindow(model: app, comms: comms, state: flyout, slot: slot, spectrum: spectrum, viz: viz)
         flyoutWindow.onShownChange = { [weak self] in self?.updateViz() }
         self.flyoutWindow = flyoutWindow
-        let sidePanel = CommsSidePanelWindow(state: sidePanelState,
-                                             content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
-                                                                         missions: missions))
+        let sidePanel = CommsSidePanelWindow(
+            state: sidePanelState,
+            content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
+                                        missions: missions, debrief: debrief, layer: .content),
+            glass: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
+                                      missions: missions, debrief: debrief, layer: .underlay),
+            width: CGFloat(app.cfg.width),
+            frame: { [weak self] screen, visible, scale in
+                self?.sidePanelFrame(screen: screen, visible: visible, scale: scale)
+                    ?? CommsSidePanelMetrics.frame(in: visible, scale: scale)
+            }
+        )
         // Esc puts the panel away; a turn in progress carries on.
         sidePanel.onCancel = { [weak comms] in comms?.hide() }
         self.sidePanel = sidePanel
+        let debriefWindow = CommsSidePanelWindow(
+            state: debriefPanelState,
+            content: DebriefDisplayRoot(model: app, comms: comms, debrief: debrief, state: debriefPanelState,
+                                        sidePanelState: sidePanelState, missions: missions, viz: debriefViz,
+                                        layer: .content),
+            glass: DebriefDisplayRoot(model: app, comms: comms, debrief: debrief, state: debriefPanelState,
+                                      sidePanelState: sidePanelState, missions: missions, viz: debriefViz,
+                                      layer: .underlay),
+            width: DebriefMetrics.windowWidth,
+            frame: { [weak self] screen, visible, scale in
+                let panel = self?.sidePanelFrame(screen: screen, visible: visible, scale: scale)
+                    ?? CommsSidePanelMetrics.frame(in: visible, scale: scale)
+                return DebriefMetrics.frame(panel: panel, visible: visible, scale: scale)
+            }
+        )
+        debriefWindow.growPhases = true
+        debriefWindow.onCancel = { [weak debrief] in debrief?.close() }
+        debriefWindow.onHidden = { [weak debrief] in debrief?.didHide() }
+        self.debriefWindow = debriefWindow
         // The row's only move hook: the flyout follows the row, and the side panel the column's screen and scale.
         slot.onMove = { [weak self] in
             guard let self else { return }
@@ -160,6 +240,12 @@ final class CommsController {
         watch = app.$cfg.map(\.dax).removeDuplicates().sink { [weak self] dax in
             DispatchQueue.main.async { self?.apply(dax) }
         }
+        layoutWatch = app.$cfg.sink { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.syncSurfaces(open: self.comms.isOpen)
+            }
+        }
         openWatch = comms.$isOpen.removeDuplicates().sink { [weak self] open in
             DispatchQueue.main.async { self?.syncSurfaces(open: open) }
         }
@@ -168,6 +254,15 @@ final class CommsController {
         // The side panel's float rule follows her state as well as whether it's shown.
         stateWatch = comms.$state.removeDuplicates().sink { [weak self] state in
             DispatchQueue.main.async { self?.refloat(state: state) }
+        }
+        debriefOpenWatch = debrief.$openID.removeDuplicates().sink { [weak self] openID in
+            DispatchQueue.main.async { self?.syncDebrief(openID: openID) }
+        }
+        debriefStateWatch = debrief.$state.removeDuplicates().sink { [weak self] state in
+            DispatchQueue.main.async { self?.refloatDebrief(open: self?.sidePanelShown == true && self?.debrief.openID != nil, state: state) }
+        }
+        focusWatch = Publishers.Merge(sidePanelState.$focused, debriefPanelState.$focused).sink { [weak self] _ in
+            DispatchQueue.main.async { self?.applyFloat() }
         }
         // A turn that found mlx-audio down: look again soon, so the note clears when it's back.
         noteWatch = comms.$standbyNote.removeDuplicates().sink { [weak self] note in
@@ -217,6 +312,7 @@ final class CommsController {
             nextLook = nil
             hotkey.unregister()
             comms.close()
+            debrief.close()
             comms.hotkeyHint = nil
             comms.standbyNote = nil
             return
@@ -225,21 +321,43 @@ final class CommsController {
         if !wasEnabled || speechChanged { lookAtSpeechServer() }
     }
 
+    private func sidePanelFrame(screen: CGRect, visible: CGRect, scale: CGFloat) -> CGRect {
+        let cfg = app.cfg
+        return CommsSidePanelMetrics.frame(screen: screen, visible: visible, width: CGFloat(cfg.width),
+                                           margin: CGFloat(cfg.left), top: CGFloat(cfg.top),
+                                           bottom: CGFloat(cfg.bottom), scale: scale)
+    }
+
     /// Shows the surface that matches `open` and `dax.display`, hides the other, and keeps the viz driver
     /// active only while a shown surface draws a visualizer. `open` is the value an `isOpen` publish handed
     /// over, or `comms.isOpen` when called outside one. The flyout window follows `isOpen` itself.
     private func syncSurfaces(open: Bool) {
         guard let sidePanel else { return }
         if open && comms.config.display == .panel || missionsShowing, app.showComms, let screen = columnScreen {
+            sidePanelShown = true
+            refloat(state: floatState)
             // Never takes the keyboard, so the hotkey doesn't pull focus from the app you're typing in. Called on
             // every move, config change and isOpen publish; a repeat at the same place and scale does nothing.
             sidePanel.show(on: screen, scale: CGFloat(app.cfg.scale))
-            sidePanelShown = true
         } else {
-            sidePanel.hide()
             sidePanelShown = false
+            refloat(state: floatState)
+            sidePanel.hide()
+            debrief.close()
         }
-        refloat(state: floatState)
+        syncDebrief(openID: debrief.openID)
+        updateViz()
+    }
+
+    private func syncDebrief(openID: String?) {
+        guard let debriefWindow else { return }
+        let shown = sidePanelShown && openID != nil
+        refloatDebrief(open: shown, state: debriefFloatState)
+        if shown, let screen = columnScreen {
+            debriefWindow.show(on: screen, scale: CGFloat(app.cfg.scale))
+        } else {
+            debriefWindow.hide()
+        }
         updateViz()
     }
 
@@ -260,9 +378,50 @@ final class CommsController {
         applyFloat()
     }
 
+    private func refloatDebrief(open: Bool, state: DebriefState) {
+        if !open || state.isLive {
+            cancelDebriefLinger()
+        } else if CommsSidePanelFloat.debriefStartsLinger(wasOpen: debriefFloatOpen, isOpen: open,
+                                                            previous: debriefFloatState, state: state) {
+            startDebriefLinger()
+        }
+        debriefFloatOpen = open
+        debriefFloatState = state
+        applyFloat()
+    }
+
     private func applyFloat() {
-        sidePanel?.floatsUnfocused = CommsSidePanelFloat.floats(state: floatState, isOpen: floatOpen,
-                                                                lingerUntil: lingerUntil, now: Date())
+        let now = Date()
+        let sideFloats = CommsSidePanelFloat.floats(state: floatState, isOpen: floatOpen,
+                                                    lingerUntil: lingerUntil, now: now)
+        let debriefFloats = CommsSidePanelFloat.debriefFloats(isOpen: debriefFloatOpen, state: debriefFloatState,
+                                                                lingerUntil: debriefLingerUntil, now: now)
+        let pairFloats = sideFloats || debriefFloats || sidePanelState.focused || debriefPanelState.focused
+        sidePanel?.floatsUnfocused = pairFloats
+        debriefWindow?.floatsUnfocused = pairFloats
+    }
+
+    private func startDebriefLinger() {
+        cancelDebriefLinger()
+        let seconds = comms.config.autoCloseSeconds
+        guard seconds > 0 else { return }
+        debriefLingerUntil = Date().addingTimeInterval(seconds)
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.debriefLingerUntil = nil
+                self.debriefLingerWork = nil
+                self.applyFloat()
+            }
+        }
+        debriefLingerWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    private func cancelDebriefLinger() {
+        debriefLingerWork?.cancel()
+        debriefLingerWork = nil
+        debriefLingerUntil = nil
     }
 
     private func startLinger() {
@@ -299,6 +458,7 @@ final class CommsController {
     private func updateViz() {
         let flyoutDraws = flyoutWindow?.shown == true && comms.config.visualizerInFlyout
         viz.setActive(sidePanelShown || flyoutDraws)
+        debriefViz.setActive(sidePanelShown && debrief.openID != nil)
     }
 
     private func registerHotkey(_ text: String) {

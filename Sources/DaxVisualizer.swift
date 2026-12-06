@@ -7,7 +7,7 @@ import Combine
 final class VizDriver: ObservableObject {
     @Published private(set) var frame: VizFrame
 
-    private let comms: CommsModel
+    private let level: () -> Float
     private let spectrum: SpectrumMonitor
     private var engine = VizEngine()
     private var mode: VizMode
@@ -15,16 +15,22 @@ final class VizDriver: ObservableObject {
     private var timer: Timer?
     private var watch: AnyCancellable?
 
-    init(comms: CommsModel, spectrum: SpectrumMonitor) {
-        self.comms = comms
+    init(mode: AnyPublisher<VizMode, Never>, initial: VizMode, level: @escaping () -> Float, spectrum: SpectrumMonitor) {
+        self.level = level
         self.spectrum = spectrum
-        let mode = VizMode(comms.state)
-        self.mode = mode
-        self.frame = .still(mode)
+        self.mode = initial
+        self.frame = .still(initial)
         // @Published fires before the value is stored: use the value handed over.
-        watch = comms.$state.map(VizMode.init).removeDuplicates().sink { [weak self] next in
+        watch = mode.removeDuplicates().sink { [weak self] next in
             DispatchQueue.main.async { self?.modeChanged(next) }
         }
+    }
+
+    convenience init(comms: CommsModel, spectrum: SpectrumMonitor) {
+        self.init(mode: comms.$state.map(VizMode.init).eraseToAnyPublisher(),
+                  initial: VizMode(comms.state),
+                  level: { [weak comms] in comms?.level ?? 0 },
+                  spectrum: spectrum)
     }
 
     /// True while a surface shows a visualizer.
@@ -74,7 +80,7 @@ final class VizDriver: ObservableObject {
         let input: VizInput
         switch mode {
         case .speaking: input = VizInput(mode: mode, bands: spectrum.frame.levels, level: 0)
-        case .listening: input = VizInput(mode: mode, bands: VizSignal.listeningBands(level: comms.level), level: comms.level)
+        case .listening: input = VizInput(mode: mode, bands: VizSignal.listeningBands(level: level()), level: level())
         default: input = VizInput(mode: mode, bands: [], level: 0)
         }
         frame = engine.step(input)
