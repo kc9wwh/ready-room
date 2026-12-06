@@ -66,6 +66,8 @@ final class Spike: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         panel = SpikePanel(contentRect: NSRect(origin: .zero, size: size),
                            styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
         panel.isMovableByWindowBackground = true
+        panel.hidesOnDeactivate = false   // NSPanel hides when the app loses focus, as during sign-in
+        panel.isReleasedWhenClosed = false
         panel.backgroundColor = .black
         panel.hasShadow = true
         panel.minSize = NSSize(width: 240, height: 180)
@@ -162,6 +164,17 @@ final class Spike: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         webView.load(navigationAction.request)
         return nil
+    }
+
+    // Sign-in pages call window.close() when done; we hosted them in this view, so just go back to Plex.
+    func webViewDidClose(_ webView: WKWebView) {
+        print("page asked to close; reloading", start)
+        webView.load(URLRequest(url: URL(string: start)!))
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        panel.makeKeyAndOrderFront(nil)
+        return true
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
