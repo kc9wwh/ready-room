@@ -327,7 +327,7 @@ struct RootView: View {
                 ] + (cfg.media == .video ? [RailTab(label: "DECK", active: model.deckOpen, activeHex: "pillNext")] : [])
                 LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAtmos"), code: "MEDIA", bottom: true,
                          barText: stardateBar, barRight: "READY ROOM",
-                         topBarText: cfg.media == .video ? "VIEWSCREEN" : "SPOTIFY", flush: true, tabs: tabs) {
+                         topBarText: cfg.media == .video ? "PLEX" : "SPOTIFY", flush: true, tabs: tabs) {
                     MediaPanel(model: model)
                 }
                 .fixedSize(horizontal: false, vertical: true)
