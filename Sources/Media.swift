@@ -24,7 +24,7 @@ enum MediaSection {
     }
 
     // The rail reads, top to bottom: MEDIA, the tabs, then an empty block that carries the elbow.
-    static let codeHeight: CGFloat = 24
+    static let codeHeight: CGFloat = 20
     static let tabHeight: CGFloat = 20
     static let gap: CGFloat = 4
     /// Radius of the concave InnerCorner where a section meets its bottom bar.

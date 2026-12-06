@@ -65,8 +65,8 @@ struct MediaPanel: View {
 
     var body: some View {
         let p = model.mediaExpansion
-        // Content height below the 20 pt stardate bar when the rail forces its minimum, avoiding a jump if the analyzer is off.
-        let minAudioHeight = MediaSection.railMinHeight(tabs: 2, elbow: LCARSMetrics.elbow) - 20
+        // Content height between the 20 pt top bar and 20 pt stardate bar when the rail forces its minimum, avoiding a jump if the analyzer is off.
+        let minAudioHeight = MediaSection.railMinHeight(tabs: 2, elbow: LCARSMetrics.elbow) - 40
         MediaSlotLayout(expansion: p, hasAudio: model.showSpotify, minAudioHeight: minAudioHeight) {
             if p < 1 {
                 SpotifyPanel(model: model)
@@ -90,7 +90,7 @@ struct MediaPanel: View {
 struct VideoSlot: View {
     @ObservedObject var model: Model
 
-    static let aspect: CGFloat = 320.0 / 260.0
+    static let aspect: CGFloat = 4.0 / 3.0
 
     var body: some View {
         let t = model.theme

@@ -105,6 +105,8 @@ struct LSection<Content: View>: View {
     var barHex: String? = nil
     var barText = ""
     var barRight: String? = nil
+    /// Optional 20 pt top bar extending right from the section's rail block (used by MEDIA).
+    var topBarText: String? = nil
     var pulse = false
     /// Zeroes inner padding so content meets the rail and bottom bar flush (used by MEDIA's VIDEO view).
     var flush = false
@@ -118,7 +120,11 @@ struct LSection<Content: View>: View {
         HStack(spacing: 0) {
             Color.clear.frame(width: railWidth)
             VStack(spacing: 0) {
-                if top { bar(atTop: true) }
+                if top {
+                    bar(text: barText, right: barRight)
+                } else if let topBarText {
+                    bar(text: topBarText, right: nil)
+                }
                 content
                     .padding(.top, flush ? 0 : (top ? 10 : 6))
                     .padding(.bottom, flush ? 0 : (bottom ? 10 : 6))
@@ -132,7 +138,7 @@ struct LSection<Content: View>: View {
                     .overlay(alignment: .bottomLeading) {
                         if bottom && !theme.outline { InnerCorner(top: false).fill(Color(hex: barHex ?? railHex)).frame(width: 22, height: 22) }
                     }
-                if bottom { bar(atTop: false) }
+                if bottom { bar(text: barText, right: barRight) }
             }
         }
         .frame(minHeight: MediaSection.railMinHeight(tabs: tabs.count, elbow: elbow))
@@ -163,8 +169,8 @@ struct LSection<Content: View>: View {
         VStack(spacing: MediaSection.gap) {
             Text(code)
                 .font(lfont(13, 600)).tracking(0.8).lineLimit(1)
-                .padding(.horizontal, 8).padding(.top, 4)
-                .frame(maxWidth: .infinity, minHeight: MediaSection.codeHeight, maxHeight: MediaSection.codeHeight, alignment: .topTrailing)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: MediaSection.codeHeight, maxHeight: MediaSection.codeHeight, alignment: .trailing)
                 .surface(theme, railHex, UnevenRoundedRectangle(topLeadingRadius: top ? elbow : 0, bottomLeadingRadius: 0,
                                                                bottomTrailingRadius: 0, topTrailingRadius: 0))
             VStack(spacing: MediaSection.gap) {
@@ -195,16 +201,16 @@ struct LSection<Content: View>: View {
             .surface(theme, subHex ?? theme.hexValue("cap"))
     }
 
-    private func bar(atTop: Bool) -> some View {
+    private func bar(text: String, right: String?) -> some View {
         let hex = barHex ?? railHex
         return HStack(spacing: 4) {
-            Text(barText)
+            Text(text)
                 .font(lfont(13, 600)).tracking(1).lineLimit(1)
                 .padding(.leading, 10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .surface(theme, hex)
-            if let barRight {
-                Text(barRight)
+            if let right {
+                Text(right)
                     .font(lfont(13, 600)).tracking(1).lineLimit(1).fixedSize()
                     .padding(.horizontal, 10)
                     .frame(maxHeight: .infinity)
@@ -320,7 +326,8 @@ struct RootView: View {
                     RailTab(label: "VIDEO", active: cfg.media == .video),
                 ] + (cfg.media == .video ? [RailTab(label: "DECK", active: model.deckOpen, activeHex: "pillNext")] : [])
                 LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAtmos"), code: "MEDIA", bottom: true,
-                         barText: stardateBar, barRight: "READY ROOM", flush: true, tabs: tabs) {
+                         barText: stardateBar, barRight: "READY ROOM",
+                         topBarText: cfg.media == .video ? "VIEWSCREEN" : "SPOTIFY", flush: true, tabs: tabs) {
                     MediaPanel(model: model)
                 }
                 .fixedSize(horizontal: false, vertical: true)
