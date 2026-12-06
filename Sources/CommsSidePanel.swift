@@ -13,6 +13,8 @@ import SwiftUI
 final class CommsSidePanelState: ObservableObject {
     /// Drives every section's reveal mask.
     @Published var revealed = false
+    /// Drives two-phase pop-out grow animation (bar out, then panel expand) for the debrief display.
+    @Published var phase: FlyoutPhase = .closed
     @Published var focused = false
     @Published var scale: CGFloat = 1
     /// The window is ordered in, its close included. Off, VOICE stops observing the visualizer driver.
@@ -28,6 +30,7 @@ final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
     private let underlay: GlassUnderlayPanel?
     private let state: CommsSidePanelState
     private let frameBuilder: (CGRect, CGRect, CGFloat) -> CGRect
+    private var opening: DispatchWorkItem?
     private var ordering: DispatchWorkItem?
     /// Where the window was last framed.
     private var placed: CommsSidePanelPlacement?
@@ -37,6 +40,10 @@ final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
         get { panel.onCancel }
         set { panel.onCancel = newValue }
     }
+    /// Two-phase bar-then-panel grow animation (used by the debrief pop-out).
+    var growPhases = false
+    /// Called after the close animation finishes and the window is ordered out.
+    var onHidden: (() -> Void)?
     /// Float over other apps even without the keyboard (it never takes focus when it shows).
     var floatsUnfocused = false {
         didSet { if floatsUnfocused != oldValue { updateLevel() } }
@@ -69,7 +76,13 @@ final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
         // Shown again during the close delay: keep the window, and the masks reverse from where they are.
         ordering?.cancel()
         ordering = nil
+        opening?.cancel()
+        opening = nil
         let next = CommsSidePanelPlacement(frame: frameBuilder(screen.frame, screen.visibleFrame, scale), scale: scale)
+        let wasRevealed = state.revealed
+        if growPhases, !panel.isVisible {
+            state.phase = .closed
+        }
         if !state.revealed {
             state.revealed = true
         }
@@ -90,6 +103,22 @@ final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
         case .keep:
             updateLevel()
         }
+        if growPhases, !wasRevealed {
+            if state.phase == .closed {
+                withAnimation(.easeOut(duration: FlyoutWindow.barDuration)) { state.phase = .bar }
+                let work = DispatchWorkItem { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self, self.state.revealed else { return }
+                        self.opening = nil
+                        withAnimation(.easeOut(duration: FlyoutWindow.growDuration)) { self.state.phase = .open }
+                    }
+                }
+                opening = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + FlyoutWindow.barDuration, execute: work)
+            } else if state.phase != .open {
+                withAnimation(.easeOut(duration: FlyoutWindow.growDuration)) { state.phase = .open }
+            }
+        }
     }
 
     private func place(_ placement: CommsSidePanelPlacement) {
@@ -101,24 +130,51 @@ final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
 
     /// Clips the sections out, then orders the window out once the last one is gone (unless shown again).
     func hide() {
-        guard panel.isVisible || state.revealed else { return }
+        guard panel.isVisible || state.revealed || (growPhases && state.phase != .closed) else { return }
         state.revealed = false
+        opening?.cancel()
+        opening = nil
         ordering?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                if let underlay = self.underlay {
-                    self.panel.removeChildWindow(underlay)
-                    underlay.orderOut(nil)
+        if growPhases {
+            withAnimation(.easeIn(duration: FlyoutWindow.shrinkDuration)) { state.phase = .bar }
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.state.revealed else { return }
+                    withAnimation(.easeIn(duration: FlyoutWindow.barDuration)) { self.state.phase = .closed }
+                    let finish = DispatchWorkItem { [weak self] in
+                        MainActor.assumeIsolated {
+                            guard let self, !self.state.revealed else { return }
+                            self.orderOutNow()
+                        }
+                    }
+                    self.ordering = finish
+                    DispatchQueue.main.asyncAfter(deadline: .now() + FlyoutWindow.barDuration, execute: finish)
                 }
-                self.panel.orderOut(nil)
-                self.state.onScreen = false
-                self.ordering = nil
-                self.updateLevel()
             }
+            ordering = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + FlyoutWindow.shrinkDuration, execute: work)
+        } else {
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.state.revealed else { return }
+                    self.orderOutNow()
+                }
+            }
+            ordering = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + CommsSidePanelMetrics.closeTotal, execute: work)
         }
-        ordering = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + CommsSidePanelMetrics.closeTotal, execute: work)
+    }
+
+    private func orderOutNow() {
+        if let underlay {
+            panel.removeChildWindow(underlay)
+            underlay.orderOut(nil)
+        }
+        panel.orderOut(nil)
+        state.onScreen = false
+        ordering = nil
+        updateLevel()
+        onHidden?()
     }
 
     // MARK: Float while focused

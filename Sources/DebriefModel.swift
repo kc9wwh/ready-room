@@ -135,11 +135,15 @@ final class DebriefModel: ObservableObject {
         stopLocalTurn()
         hold = HoldToTalk()
         openID = nil
-        displayedID = nil
         note = nil
         state = .standby
         missions.watch(nil)
         setFocus(false)
+    }
+
+    /// Clears the rendered mission once the debrief window finishes closing (unless reopened first).
+    func didHide() {
+        if openID == nil { displayedID = nil }
     }
 
     var canTalk: Bool {

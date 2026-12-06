@@ -10,6 +10,8 @@ let commsSidePanelTests: [(String, () throws -> Void)] = [
     ("testDebriefNeverCoversPanel", testDebriefNeverCoversPanel),
     ("testDebriefScales", testDebriefScales),
     ("testDebriefVerticalPlacement", testDebriefVerticalPlacement),
+    ("testDebriefStaysAboveDock", testDebriefStaysAboveDock),
+    ("testDebriefConnectorPlacement", testDebriefConnectorPlacement),
     ("testSidePanelFloatsWhileLive", testSidePanelFloatsWhileLive),
     ("testSidePanelFloatsForTheLinger", testSidePanelFloatsForTheLinger),
     ("testSidePanelLingerStarts", testSidePanelLingerStarts),
@@ -148,4 +150,36 @@ func testDebriefVerticalPlacement() {
     check(DebriefMetrics.panelTop(anchorY: 50, height: 300, in: 1000) == 0, "clamped to top")
     check(DebriefMetrics.panelTop(anchorY: 950, height: 300, in: 1000) == 700, "clamped to bottom")
     check(DebriefMetrics.panelTop(anchorY: 500, height: 1000, in: 1000) == 0, "full height")
+}
+
+func testDebriefStaysAboveDock() {
+    let screen = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+    let visible = CGRect(x: 0, y: 78, width: 1728, height: 1002)
+    let panel = CommsSidePanelMetrics.frame(screen: screen, visible: visible, width: 360,
+                                            margin: 14, top: 6, bottom: 14, scale: 1)
+    check(panel.minY == 14 && panel.minY < visible.minY, "panel \(panel)")
+    let f = DebriefMetrics.frame(panel: panel, visible: visible, scale: 1)
+    check(f.minY == visible.minY && f.maxY == panel.maxY && f.maxX == panel.minX, "frame \(f)")
+}
+
+func testDebriefConnectorPlacement() {
+    let elbow: CGFloat = 38
+    let half = DebriefMetrics.barHeight / 2
+    let topHit = DebriefMetrics.connectorPlacement(anchorY: 120, topHeight: 240, panelHeight: 600,
+                                                  boundsHeight: 900, spacing: 4)
+    check(topHit.useTopRail && topHit.barY >= topHit.top + elbow && topHit.barY <= topHit.top + 240 - half,
+          "top hit \(topHit)")
+
+    let logHit = DebriefMetrics.connectorPlacement(anchorY: 500, topHeight: 240, panelHeight: 900,
+                                                  boundsHeight: 900, spacing: 4)
+    check(!logHit.useTopRail && logHit.barY == 500, "log hit \(logHit)")
+
+    let seamHit = DebriefMetrics.connectorPlacement(anchorY: 242, topHeight: 240, panelHeight: 900,
+                                                   boundsHeight: 900, spacing: 4)
+    check((seamHit.barY <= seamHit.top + 240 - half || seamHit.barY >= seamHit.top + 244 + half)
+        && seamHit.useTopRail == (seamHit.barY < seamHit.top + 240), "seam hit \(seamHit)")
+
+    let nearTop = DebriefMetrics.connectorPlacement(anchorY: 10, topHeight: 240, panelHeight: 900,
+                                                   boundsHeight: 900, spacing: 4)
+    check(nearTop.barY >= nearTop.top + elbow, "near top \(nearTop)")
 }

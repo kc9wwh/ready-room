@@ -468,6 +468,7 @@ MainActor.assumeIsolated {
         viz.showStill(panelFrame(VizMode(scene.state)))
         let state = CommsSidePanelState()
         state.revealed = true
+        state.phase = .open
         state.onScreen = true
         render(SidePanelScene(model: model, comms: comms, state: state, viz: viz), width: SidePanelScene.width,
                height: SidePanelScene.height, crop: SidePanelScene.height, scale: 2, to: "\(out)/comms-panel-\(scene.name).png")
@@ -565,6 +566,7 @@ func renderMissionScenes(model: Model, spectrum: SpectrumMonitor, opened: Date, 
         dViz.showStill(panelFrame(VizMode(dState)))
         let state = CommsSidePanelState()
         state.revealed = true
+        state.phase = .open
         state.onScreen = true
         render(SidePanelScene(model: model, comms: comms, state: state, viz: viz,
                               missions: missions, debrief: debrief, debriefViz: dViz),

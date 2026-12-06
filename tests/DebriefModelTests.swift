@@ -17,6 +17,7 @@ let debriefModelTests: [(String, () throws -> Void)] = [
     ("testTalkToAnotherCardWhileOneChanges", testTalkToAnotherCardWhileOneChanges),
     ("testAnswerAfterToolIsSpokenWhenDisplayOpen", testAnswerAfterToolIsSpokenWhenDisplayOpen),
     ("testReportSpokenWhenPreambleStillPlayingAtEnd", testReportSpokenWhenPreambleStillPlayingAtEnd),
+    ("testCloseKeepsDisplayedIDUntilHidden", testCloseKeepsDisplayedIDUntilHidden),
 ]
 
 @MainActor
@@ -321,5 +322,22 @@ func testReportSpokenWhenPreambleStillPlayingAtEnd() {
         rig.player.playOut()
         check(spin { rig.debrief.state == .standby && rig.leaderSpeech.spoken.contains { $0.contains("Done. Added issue numbers.") } },
               "spoken \(rig.leaderSpeech.spoken)")
+    }
+}
+
+func testCloseKeepsDisplayedIDUntilHidden() {
+    onMain {
+        let rig = DebriefRig()
+        rig.debrief.open(id: "M1")
+        rig.debrief.close()
+        check(rig.debrief.openID == nil && rig.debrief.displayedID == "M1", "kept during close")
+        rig.debrief.didHide()
+        check(rig.debrief.displayedID == nil, "cleared when hidden")
+
+        rig.debrief.open(id: "M1")
+        rig.debrief.close()
+        rig.debrief.open(id: "M1")
+        rig.debrief.didHide()
+        check(rig.debrief.openID == "M1" && rig.debrief.displayedID == "M1", "kept on reopen")
     }
 }

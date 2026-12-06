@@ -224,7 +224,9 @@ final class CommsController {
                 return DebriefMetrics.frame(panel: panel, visible: visible, scale: scale)
             }
         )
+        debriefWindow.growPhases = true
         debriefWindow.onCancel = { [weak debrief] in debrief?.close() }
+        debriefWindow.onHidden = { [weak debrief] in debrief?.didHide() }
         self.debriefWindow = debriefWindow
         // The row's only move hook: the flyout follows the row, and the side panel the column's screen and scale.
         slot.onMove = { [weak self] in
