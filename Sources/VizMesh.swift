@@ -11,7 +11,7 @@ struct VizMesh: View {
     private static let boxWidth: CGFloat = 600
     private static let origin = CGPoint(x: 0, y: 70)
     private static let horizon: CGFloat = 95
-    private static let hotAbove = 0.22
+    private static let hotAbove = 0.35
     private static let noise = VizSignal.meshNoise(count: VizSignal.meshColumns * VizSignal.meshRows)
 
     var body: some View {

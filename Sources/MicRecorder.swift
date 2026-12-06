@@ -135,7 +135,7 @@ private final class RecordingSink: @unchecked Sendable {
         return s
     }
 
-    /// RMS of the first channel, as 0–1 across roughly -55 to -10 dBFS.
+    /// RMS of the first channel, as 0–1 across roughly -52 to -16 dBFS.
     private func reportLevel(_ buffer: AVAudioPCMBuffer) {
         let now = Date()
         guard now.timeIntervalSince(lastLevel) >= 1.0 / 30, let ch = buffer.floatChannelData, buffer.frameLength > 0 else { return }
@@ -144,7 +144,7 @@ private final class RecordingSink: @unchecked Sendable {
         var sum: Float = 0
         for i in 0..<n { sum += ch[0][i] * ch[0][i] }
         let db = 20 * log10(max(sqrt(sum / Float(n)), 1e-6))
-        let value = max(0, min(1, (db + 55) / 45))
+        let value = max(0, min(1, (db + 52) / 36))
         DispatchQueue.main.async { [level] in level(value) }
     }
 }

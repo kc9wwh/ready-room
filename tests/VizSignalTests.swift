@@ -14,6 +14,8 @@ let vizSignalTests: [(String, () throws -> Void)] = [
     ("testWorkingPulseGoesIntoHistoryOnly", testWorkingPulseGoesIntoHistoryOnly),
     ("testWorkingPulseStillRipplesTheMesh", testWorkingPulseStillRipplesTheMesh),
     ("testVizModeFromDebriefState", testVizModeFromDebriefState),
+    ("testSpeakingReachesFullScaleAndSnapsBack", testSpeakingReachesFullScaleAndSnapsBack),
+    ("testReactiveListeningJumpsAcrossBands", testReactiveListeningJumpsAcrossBands),
 ]
 
 func testMirroredBands() {
@@ -114,4 +116,32 @@ func testVizModeFromDebriefState() {
     check(VizMode(DebriefState.working) == .working, "working")
     check(VizMode(DebriefState.speaking) == .speaking, "speaking")
     check(VizMode(DebriefState.error("x")) == .error, "error")
+}
+
+func testSpeakingReachesFullScaleAndSnapsBack() {
+    let engine = VizEngine()
+    var speech = [Float](repeating: 0.02, count: 28)
+    for i in 4...16 { speech[i] = 0.45 }
+    let hot = engine.step(VizInput(mode: .speaking, bands: speech, level: 0))
+    check((hot.bands.max() ?? 0) >= 0.9, "peak \(hot.bands.max() ?? 0)")
+    check(hot.loudness >= 0.5, "loudness \(hot.loudness)")
+
+    var settled = hot
+    for _ in 0..<6 {
+        settled = engine.step(VizInput(mode: .speaking, bands: [Float](repeating: 0, count: 28), level: 0))
+    }
+    check((settled.bands.max() ?? 1) < 0.25, "snap back \(settled.bands.max() ?? 1)")
+}
+
+func testReactiveListeningJumpsAcrossBands() {
+    check(VizSignal.reactiveListeningBands(level: 0, t: 1.0).allSatisfy { $0 == 0 }, "silence")
+    let engine = VizEngine()
+    var f1 = VizFrame.still(.listening)
+    for _ in 0..<5 { f1 = engine.step(VizInput(mode: .listening, bands: [], level: 0.7)) }
+    var f2 = f1
+    for _ in 0..<5 { f2 = engine.step(VizInput(mode: .listening, bands: [], level: 0.7)) }
+    let hi = f1.bands.max() ?? 0, lo = f1.bands.min() ?? 1
+    check(hi >= 0.85, "listening peak \(hi)")
+    check(hi - lo > 0.25, "spread \(hi - lo)")
+    check(f1.bands != f2.bands, "bands stay static over time")
 }

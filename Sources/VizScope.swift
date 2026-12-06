@@ -17,9 +17,9 @@ struct VizScope: View {
     /// One wave: gain, cycles, speed, stroke width.
     private struct Wave { let gain, cycles, speed: Double; let stroke: CGFloat }
     private static let waves = [
-        Wave(gain: 130, cycles: 2.2, speed: 5, stroke: 2.5),
-        Wave(gain: 95, cycles: 3.6, speed: 7, stroke: 1.8),
-        Wave(gain: 60, cycles: 6.2, speed: 9, stroke: 1.2),
+        Wave(gain: 138, cycles: 2.2, speed: 6.5, stroke: 2.6),
+        Wave(gain: 112, cycles: 3.6, speed: 9.0, stroke: 1.9),
+        Wave(gain: 84, cycles: 6.2, speed: 12.0, stroke: 1.3),
     ]
 
     var body: some View {
@@ -51,7 +51,7 @@ struct VizScope: View {
             let u = Double(x - Self.left) / Double(Self.right - Self.left)
             let shape = sin(2 * .pi * spec.cycles * u + spec.speed * time) * 0.7
                 + sin(2 * .pi * 1.9 * spec.cycles * u - 0.6 * spec.speed * time) * 0.3
-            let y = Self.middle - CGFloat(sign * spec.gain * level * VizSignal.taper(u) * shape)
+            let y = min(Self.bottom, max(Self.top, Self.middle - CGFloat(sign * spec.gain * level * VizSignal.taper(u) * shape)))
             p.addLine(to: CGPoint(x: x, y: y), startingNew: x == Self.left)
             x += Self.step
         }

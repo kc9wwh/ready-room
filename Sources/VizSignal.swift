@@ -116,6 +116,18 @@ enum VizSignal {
         (0..<bands).map { i in level * (1 - Float(abs(Double(i) - 13.5) / 13.5 * 0.6)) }
     }
 
+    /// Responsive shape for mic input without a spectrum analyzer: loud speech fills the bands and ripples across frequencies.
+    static func reactiveListeningBands(level: Float, t: Double) -> [Float] {
+        guard level > 0.01 else { return [Float](repeating: 0, count: bands) }
+        let base = min(Float(1), pow(level, 0.72) * 1.15)
+        return (0..<bands).map { i in
+            let u = abs(Double(i) - 13.5) / 13.5
+            let envelope = 1.0 - 0.35 * u
+            let wave = abs(sin(Double(i) * 0.47 + t * 11.5) * 0.55 + sin(Double(i) * 1.13 - t * 17.0) * 0.45)
+            return min(1, base * Float(envelope * (0.28 + 0.92 * wave)))
+        }
+    }
+
     static func energies(_ b: [Float]) -> VizEnergies {
         func mean(_ r: ClosedRange<Int>) -> Float {
             let vals = r.compactMap { $0 < b.count ? b[$0] : nil }
@@ -150,12 +162,12 @@ enum VizSignal {
                 let x = -6 + 0.3 * Double(ix)
                 let d = hypot(x, z - 5.2)
                 let past = Double(frame.history[historyIndex(distance: d)])
-                var h = past * exp(-0.3 * d) * (0.55 + 0.45 * cos(4 * d - 7 * frame.t))
-                if d < 1.2 { h += Double(frame.loudness) * (1 - d / 1.2) * 0.9 }
+                var h = past * 1.45 * exp(-0.26 * d) * (0.55 + 0.45 * cos(4 * d - 7 * frame.t))
+                if d < 1.35 { h += Double(frame.loudness) * (1 - d / 1.35) * 1.35 }
                 let i = iz * meshColumns + ix
                 h *= i < noise.count ? noise[i] : 1
                 h += 0.04 * sin(1.3 * x + frame.t) * cos(0.9 * z)
-                out[i] = h
+                out[i] = min(1.65, h)
             }
         }
         return out
@@ -188,7 +200,13 @@ enum VizSignal {
 /// Turns inputs into frames, 1/30 s at a time. Holds the smoothing and history between steps.
 final class VizEngine {
     private static let dt = 1.0 / 30
+    private static let decay: Float = 0.68
+    private static let noiseFloor: Float = 0.04
+    private static let minPeakEnv: Float = 0.28
+    private static let peakDecay: Float = 0.985
     private var t = 0.0
+    private var peakEnv: Float = 0.38
+    private var prevGated = [Float](repeating: 0, count: VizSignal.bands)
     private var bands = [Float](repeating: 0, count: VizSignal.bands)
     private var history = [Float](repeating: 0, count: VizSignal.historyLength)
 
@@ -196,16 +214,34 @@ final class VizEngine {
 
     func step(_ input: VizInput) -> VizFrame {
         t += Self.dt
-        let raw: [Float]
+        let boosted: [Float]
         switch input.mode {
-        case .speaking: raw = input.bands
-        case .listening: raw = VizSignal.listeningBands(level: input.level)
-        default: raw = []
+        case .speaking:
+            // Always exactly 28 entries, whatever the caller handed over: pad with zeros or truncate.
+            let fitted = Array((input.bands + [Float](repeating: 0, count: VizSignal.bands)).prefix(VizSignal.bands))
+            peakEnv = max(Self.minPeakEnv, max(fitted.max() ?? 0, peakEnv * Self.peakDecay))
+            let denom = max(Float(0.15), peakEnv - Self.noiseFloor)
+            var gated = [Float](repeating: 0, count: VizSignal.bands)
+            var out = [Float](repeating: 0, count: VizSignal.bands)
+            for i in 0..<VizSignal.bands {
+                let g = min(Float(1), max(0, (fitted[i] - Self.noiseFloor) / denom))
+                let kick = max(0, g - prevGated[i]) * 0.45
+                gated[i] = g
+                out[i] = min(1, pow(g, 0.80) + kick)
+            }
+            prevGated = gated
+            boosted = out
+        case .listening:
+            prevGated = [Float](repeating: 0, count: VizSignal.bands)
+            boosted = VizSignal.reactiveListeningBands(level: input.level, t: t)
+        default:
+            prevGated = [Float](repeating: 0, count: VizSignal.bands)
+            boosted = [Float](repeating: 0, count: VizSignal.bands)
         }
-        // Always exactly 28 entries, whatever the caller handed over: pad with zeros or truncate.
-        let fitted = Array((raw + [Float](repeating: 0, count: VizSignal.bands)).prefix(VizSignal.bands))
-        bands = VizSignal.smooth(fitted, previous: bands, decay: 0.84)
-        let loudness = bands.reduce(0, +) / Float(bands.count)
+        bands = VizSignal.smooth(boosted, previous: bands, decay: Self.decay)
+        let mean = bands.reduce(0, +) / Float(bands.count)
+        let top = bands.max() ?? 0
+        let loudness = top > 0 ? min(1, mean * 0.55 + top * 0.55) : 0
         // Working: a pulse goes into the history every 1.4 s, for the mesh's travelling ring. Loudness stays the band
         // mean, so the ring's loudness arc doesn't flash with it.
         let pulse = input.mode == .working && t.truncatingRemainder(dividingBy: 1.4) < 0.12
