@@ -12,6 +12,7 @@ struct CommsSidePanelRoot: View {
     let viz: VizDriver
     /// Observed by MISSIONS, which is all that draws it.
     let missions: MissionControl
+    let debrief: DebriefModel
 
     var body: some View {
         let t = model.theme
@@ -23,7 +24,7 @@ struct CommsSidePanelRoot: View {
                     .modifier(SidePanelReveal(section: 0, revealed: state.revealed))
                 CommsVoiceSection(theme: t, comms: comms, viz: viz, onScreen: state.onScreen, rail: rail)
                     .modifier(SidePanelReveal(section: 1, revealed: state.revealed))
-                CommsMissionsSection(theme: t, missions: missions, state: state, rail: rail)
+                CommsMissionsSection(theme: t, missions: missions, debrief: debrief, rail: rail)
                     .modifier(SidePanelReveal(section: 2, revealed: state.revealed))
                 RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "LOG") {
                     CommsLog(theme: t, exchanges: comms.exchanges, name: comms.config.name, hint: comms.hotkeyHint)

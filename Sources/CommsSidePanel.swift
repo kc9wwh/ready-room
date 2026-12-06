@@ -17,8 +17,6 @@ final class CommsSidePanelState: ObservableObject {
     @Published var scale: CGFloat = 1
     /// The window is ordered in, its close included. Off, VOICE stops observing the visualizer driver.
     @Published var onScreen = false
-    /// The away mission card whose assumptions are showing.
-    @Published var openAssumptions: String?
 }
 
 @MainActor
@@ -26,6 +24,7 @@ final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
     /// Made once `self` exists, as the panel's delegate: set at the end of `init`, never nil after.
     private(set) var panel: FlyoutPanel!
     private let state: CommsSidePanelState
+    private let frameBuilder: (CGRect, CGFloat) -> CGRect
     private var ordering: DispatchWorkItem?
     /// Where the window was last framed.
     private var placed: CommsSidePanelPlacement?
@@ -40,11 +39,14 @@ final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
         didSet { if floatsUnfocused != oldValue { updateLevel() } }
     }
 
-    init<Content: View>(state: CommsSidePanelState, content: Content) {
+    init<Content: View>(state: CommsSidePanelState, content: Content,
+                        width: CGFloat = CommsSidePanelMetrics.width,
+                        frame: @escaping (CGRect, CGFloat) -> CGRect = CommsSidePanelMetrics.frame) {
         self.state = state
+        self.frameBuilder = frame
         super.init()
         // Float while Ready Room is really the active app and the panel has focus (or while its owner asks).
-        panel = makeFlyoutPanel(width: CommsSidePanelMetrics.width, content: content, delegate: self) { [weak self] in
+        panel = makeFlyoutPanel(width: width, content: content, delegate: self) { [weak self] in
             self?.updateLevel()
         }
     }
@@ -56,7 +58,7 @@ final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
         // Shown again during the close delay: keep the window, and the masks reverse from where they are.
         ordering?.cancel()
         ordering = nil
-        let next = CommsSidePanelPlacement(frame: CommsSidePanelMetrics.frame(in: screen.visibleFrame, scale: scale), scale: scale)
+        let next = CommsSidePanelPlacement(frame: frameBuilder(screen.visibleFrame, scale), scale: scale)
         switch CommsSidePanelPlacement.step(visible: panel.isVisible, last: placed, next: next) {
         case .orderIn:
             place(next)

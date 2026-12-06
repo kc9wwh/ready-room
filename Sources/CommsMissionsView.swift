@@ -18,8 +18,7 @@ func awayHex(_ status: AwayStatus, _ t: Theme) -> String {
 struct CommsMissionsSection: View {
     let theme: Theme
     @ObservedObject var missions: MissionControl
-    /// Which card has its assumptions open.
-    @ObservedObject var state: CommsSidePanelState
+    @ObservedObject var debrief: DebriefModel
     let rail: CGFloat
 
     var body: some View {
@@ -31,7 +30,7 @@ struct CommsMissionsSection: View {
                 MissionRowsLayout(spacing: 8) {
                     ForEach(missions.missions) { m in
                         MissionCard(theme: t, mission: m, activity: missions.activity[m.id], question: missions.questions[m.id]?.first,
-                                    showAssumptions: state.openAssumptions == m.id, missions: missions, state: state)
+                                    isDebriefOpen: debrief.openID == m.id, missions: missions, debrief: debrief)
                             .layoutValue(key: CardRank.self, value: m.keepRank)
                     }
                 }
@@ -47,9 +46,9 @@ struct MissionCard: View {
     let mission: AwayMission
     let activity: String?
     let question: PermissionRequest?
-    let showAssumptions: Bool
+    let isDebriefOpen: Bool
     let missions: MissionControl
-    let state: CommsSidePanelState
+    let debrief: DebriefModel
 
     static let codeWidth: CGFloat = 54
     static let gap: CGFloat = 8
@@ -72,12 +71,6 @@ struct MissionCard: View {
                 .padding(.leading, Self.codeWidth + Self.gap)
             detail(t)
                 .padding(.leading, Self.codeWidth + Self.gap)
-            if showAssumptions, let r = mission.result {
-                ForEach(Array(r.assumptions.enumerated()), id: \.offset) { _, a in
-                    Text("· \(a)").font(lfont(12)).foregroundColor(t("labelHi")).fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, Self.codeWidth + Self.gap)
-                }
-            }
         }
         .contentShape(Rectangle())
         .onTapGesture { missions.acknowledge(id: mission.id) }
@@ -113,7 +106,6 @@ struct MissionCard: View {
             }
         } else {
             Button {
-                if state.openAssumptions == mission.id { state.openAssumptions = nil }
                 missions.close(id: mission.id)
             } label: {
                 Text("×").font(lfont(17, 600)).foregroundColor(t("dim")).frame(width: 20, height: 20).contentShape(Rectangle())
@@ -156,51 +148,61 @@ struct MissionCard: View {
             HStack(spacing: 6) {
                 line((mission.error ?? "FAULT").uppercased(), t("alert")).help(mission.error ?? "")
                 resume(t)
+                debriefPill(t)
             }
         case .ended, .interrupted:
             HStack(spacing: 6) {
                 line(mission.status == .ended ? "CANCELLED" : "INTERRUPTED BY A RESTART", t("dim"))
                 resume(t)
+                debriefPill(t)
             }
         }
     }
 
-    /// Link pills, each its label's first word, and the pill for what to check. When they don't fit, the arrows go,
-    /// then "N TO CHECK" becomes "N"; a label is never cut.
+    /// Link pills, each its label's first word, and the DEBRIEF pill. When they don't fit, the arrows go; a label is
+    /// never cut.
     @ViewBuilder
     private func results(_ t: Theme) -> some View {
-        let r = mission.result
-        let n = r?.assumptions.count ?? 0
-        if r?.links.isEmpty != false && n == 0 {
-            line("FINISHED", t("dim"))
+        let links = mission.result?.links ?? []
+        if links.isEmpty {
+            HStack(spacing: 6) {
+                line("FINISHED", t("dim"))
+                debriefPill(t)
+            }
         } else {
             ViewThatFits(in: .horizontal) {
-                resultRow(t, assumptions: AwayMission.debriefLabel, arrows: true)
-                resultRow(t, assumptions: AwayMission.debriefLabel, arrows: false)
-                resultRow(t, assumptions: "\(n)", arrows: false)
+                resultRow(t, links: links, arrows: true)
+                resultRow(t, links: links, arrows: false)
             }
         }
     }
 
-    private func resultRow(_ t: Theme, assumptions label: String, arrows: Bool) -> some View {
-        let r = mission.result
-        let assumptions = r?.assumptions ?? []
-        return HStack(spacing: 6) {
-            ForEach(Array((r?.links ?? []).enumerated()), id: \.offset) { _, link in
+    private func resultRow(_ t: Theme, links: [MissionLink], arrows: Bool) -> some View {
+        HStack(spacing: 6) {
+            ForEach(Array(links.enumerated()), id: \.offset) { _, link in
                 TodoPill(theme: t, label: arrows ? "\(link.shortLabel) ↗" : link.shortLabel, hex: t.hexValue("info"), on: true) { open(link) }
                     .fixedSize()
                     .help("\(link.label): \(link.target)")
             }
-            if !assumptions.isEmpty {
-                TodoPill(theme: t, label: label, on: showAssumptions) {
-                    missions.acknowledge(id: mission.id)
-                    state.openAssumptions = showAssumptions ? nil : mission.id
-                }
-                .fixedSize()
-                .help(assumptions.map { "· \($0)" }.joined(separator: "\n"))
-            }
+            debriefPill(t)
             Spacer(minLength: 0)
         }
+    }
+
+    private func debriefPill(_ t: Theme) -> some View {
+        let urgent = mission.flagsLeft > 0
+        return TodoPill(theme: t, label: AwayMission.debriefLabel,
+                        hex: urgent ? t.hexValue("alert") : nil,
+                        on: urgent || isDebriefOpen) {
+            if isDebriefOpen {
+                missions.acknowledge(id: mission.id)
+                debrief.close()
+            } else {
+                debrief.open(id: mission.id)
+            }
+        }
+        .fixedSize()
+        .help(urgent ? "\(mission.flagsLeft) flag\(mission.flagsLeft == 1 ? "" : "s") to check" : "Debrief this away team")
     }
 
     private func resume(_ t: Theme) -> some View {

@@ -24,6 +24,18 @@ enum CommsSidePanelMetrics {
     }
 }
 
+enum DebriefMetrics {
+    static let width: CGFloat = 585, gap: CGFloat = 0
+
+    static func frame(panel: CGRect, visible: CGRect, scale: CGFloat) -> CGRect {
+        let right = panel.minX - gap * scale
+        let minLeft = visible.minX + CommsSidePanelMetrics.right * scale
+        let room = max(0, right - minLeft)
+        let w = min(width * scale, room)
+        return CGRect(x: right - w, y: panel.minY, width: w, height: panel.height)
+    }
+}
+
 /// Where the side panel's window was put, and at what scale.
 struct CommsSidePanelPlacement: Equatable {
     let frame: CGRect

@@ -5,6 +5,9 @@ let commsSidePanelTests: [(String, () throws -> Void)] = [
     ("testSidePanelFrame", testSidePanelFrame),
     ("testRevealDelays", testRevealDelays),
     ("testSidePanelShowStep", testSidePanelShowStep),
+    ("testDebriefSitsLeftOfPanel", testDebriefSitsLeftOfPanel),
+    ("testDebriefNeverCoversPanel", testDebriefNeverCoversPanel),
+    ("testDebriefScales", testDebriefScales),
     ("testSidePanelFloatsWhileLive", testSidePanelFloatsWhileLive),
     ("testSidePanelFloatsForTheLinger", testSidePanelFloatsForTheLinger),
     ("testSidePanelLingerStarts", testSidePanelLingerStarts),
@@ -86,4 +89,24 @@ func testRevealDelays() {
     check(CommsSidePanelMetrics.openDelay(0) == 0 && abs(CommsSidePanelMetrics.openDelay(4) - 0.36) < 1e-9, "open stagger")
     check(abs(CommsSidePanelMetrics.closeDelay(0) - 0.2) < 1e-9 && CommsSidePanelMetrics.closeDelay(4) == 0, "close order")
     check(abs(CommsSidePanelMetrics.closeTotal - 0.4) < 1e-9, "close total")
+}
+
+func testDebriefSitsLeftOfPanel() {
+    let visible = CGRect(x: 0, y: 0, width: 1728, height: 1080)
+    let panel = CommsSidePanelMetrics.frame(in: visible, scale: 1)
+    let f = DebriefMetrics.frame(panel: panel, visible: visible, scale: 1)
+    check(f.maxX == panel.minX && f.width == 585 && f.minY == panel.minY && f.height == panel.height, "frame \(f)")
+}
+
+func testDebriefNeverCoversPanel() {
+    let visible = CGRect(x: 0, y: 0, width: 800, height: 900)
+    let panel = CommsSidePanelMetrics.frame(in: visible, scale: 1)
+    let f = DebriefMetrics.frame(panel: panel, visible: visible, scale: 1)
+    check(f.maxX <= panel.minX && f.minX >= visible.minX + CommsSidePanelMetrics.right, "frame \(f)")
+}
+
+func testDebriefScales() {
+    let visible = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+    let panel = CommsSidePanelMetrics.frame(in: visible, scale: 1.25)
+    check(DebriefMetrics.frame(panel: panel, visible: visible, scale: 1.25).width == 585 * 1.25, "scaled")
 }

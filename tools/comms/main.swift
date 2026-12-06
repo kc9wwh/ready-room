@@ -296,6 +296,7 @@ struct SidePanelScene: View {
     let state: CommsSidePanelState
     let viz: VizDriver
     var missions: MissionControl = quietMissions
+    var debrief: DebriefModel? = nil
 
     static let width: CGFloat = 1728, height: CGFloat = 1117, menuBar: CGFloat = 37
 
@@ -305,7 +306,8 @@ struct SidePanelScene: View {
         ZStack(alignment: .topLeading) {
             LinearGradient(colors: [Color(hex: "#101828"), Color(hex: "#1E3A4C")], startPoint: .topLeading, endPoint: .bottomTrailing)
             // AppKit's frame runs bottom-up; the scene runs top-down.
-            CommsSidePanelRoot(model: model, comms: comms, state: state, viz: viz, missions: missions)
+            CommsSidePanelRoot(model: model, comms: comms, state: state, viz: viz,
+                               missions: missions, debrief: debrief ?? DebriefModel(missions: missions, speech: SilentSpeech(), voiceFor: { _ in SilentSpeech() }, recorder: SilentRecorder(), player: SilentPlayer(), otherVoiceBusy: { false }))
                 .frame(width: f.width, height: f.height)
                 .offset(x: f.minX, y: Self.height - f.maxY)
         }
@@ -515,7 +517,6 @@ func renderMissionScenes(model: Model, spectrum: SpectrumMonitor, opened: Date, 
         let state = CommsSidePanelState()
         state.revealed = true
         state.onScreen = true
-        state.openAssumptions = open
         render(SidePanelScene(model: model, comms: comms, state: state, viz: viz, missions: missions), width: SidePanelScene.width,
                height: SidePanelScene.height, crop: SidePanelScene.height, scale: 2, to: "\(out)/comms-panel-\(name).png")
     }
