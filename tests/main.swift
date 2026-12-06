@@ -14,11 +14,13 @@ func run(_ name: String, _ body: () throws -> Void) {
     do { try body() } catch { failures.append("\(name) — threw \(error)") }
 }
 
+let mediaAndPlexTests: [(String, () throws -> Void)] = glassStyleTests + logTextTests + denyRulesTests + mediaTests + mediaDuckTests + plexClientTests
+
 let allTests: [(String, () throws -> Void)] = modelTests + geometryTests + fileTests + editorTests + commsSidePanelTests
     + claudeStreamTests + claudeControlTests + claudeProcessTests + audioResampleTests + outputLatencyTests + voiceProfileTests + holdToTalkTests + daxSessionTests + daxBriefingTests + speechTextTests + commsSupportTests
     + commsModelTests + daxDisplayTests + vizSignalTests + overlayLevelTests
     + awayMissionTests + leaderVoicesTests + talkTextTests + missionRunTests + missionPathsTests + missionControlTests + missionTalkTests + debriefModelTests + mcpHTTPTests + missionToolsTests
-    + speechWarmupTests + sentenceStreamTests + toolStatusTests + commsVoiceTests + commsStreamingTests + glassStyleTests + logTextTests + denyRulesTests
+    + speechWarmupTests + sentenceStreamTests + toolStatusTests + commsVoiceTests + commsStreamingTests + mediaAndPlexTests
 for (name, body) in allTests { run(name, body) }
 
 if failures.isEmpty {

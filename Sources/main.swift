@@ -9,6 +9,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private let model = Model()
     private lazy var audioControls = AudioControlsWindow(model: model)
+    private lazy var mediaTabs = MediaTabsWindow(model: model)
+    private lazy var video = VideoWindow(model: model)
+    private let plexLibrary = PlexLibraryModel()
+    private let plexFlyout = PlexFlyoutState()
+    private lazy var plexFlyoutWindow = PlexFlyoutWindow(model: model, library: plexLibrary, state: plexFlyout, tabs: mediaTabs)
     private let todoFlyout = TodoFlyoutState()
     private lazy var todoRows = TodoRowsWindow(model: model, flyout: todoFlyout)
     private lazy var todoFlyoutWindow = TodoFlyoutWindow(model: model, state: todoFlyout, rows: todoRows)
@@ -28,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        comms.restoreMediaSync()
         model.todos.flush()
         comms.shutdown()
     }
@@ -83,8 +89,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         w.contentView = NSHostingView(rootView: ScaledRoot(model: model))
         window = w
         audioControls.host = w
+        mediaTabs.host = w
+        video.host = w
+        plexFlyoutWindow.host = w
+        mediaTabs.onDeck = { [weak self] in self?.plexFlyout.toggle() }
+        mediaTabs.onMove = { [weak self] in self?.plexFlyoutWindow.relayout() }
+        plexFlyoutWindow.onSelectItem = { [weak self] serverID, ratingKey in
+            guard let self else { return }
+            self.model.setMedia(.video)
+            self.video.openPlexItem(serverID: serverID, ratingKey: ratingKey)
+        }
         todoRows.host = w
         _ = todoFlyoutWindow
+        comms.onDuckVideo = { [weak self] on, factor in self?.video.setDucked(on, factor: factor) }
         comms.attach(host: w)
         placeWindow()
         w.orderFrontRegardless()
@@ -103,6 +120,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let frame = NSRect(x: full.minX + c.left, y: full.minY + c.bottom, width: c.width * c.scale, height: height)
         window.setFrame(frame, display: true)
         audioControls.place()
+        mediaTabs.place()
+        video.place()
+        plexFlyoutWindow.relayout()
         todoRows.place()
         comms.place()
     }
@@ -163,6 +183,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             addSpotifyItems(to: menu)
             menu.addItem(.separator())
         }
+
+        let modes = [(MediaMode.audio, "Audio · Spotify"), (.video, "Video · Plex")].map { mode, title in
+            choice(title, #selector(chooseMedia(_:)), mode.rawValue, on: model.cfg.media == mode)
+        }
+        menu.addItem(submenu("Media", modes + [.separator(), action("On Deck…", #selector(openOnDeck))]))
 
         let calItem = NSMenuItem(title: "Calendars", action: nil, keyEquivalent: "")
         calItem.submenu = calendarMenu()
@@ -388,6 +413,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.tick()
     }
 
+    @objc private func chooseMedia(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let mode = MediaMode(rawValue: raw) else { return }
+        model.setMedia(mode)
+    }
+
     @objc private func chooseVisualizer(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let kind = DaxVisualizerKind(rawValue: raw) else { return }
         AppConfig.setDax("visualizer", "\"\(kind.rawValue)\"")
@@ -403,6 +433,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func newConversation() { comms.comms.newConversation() }
     @objc private func newTask() { todoFlyout.open(.new) }
     @objc private func openBacklog() { todoFlyout.open(.backlog) }
+    @objc private func openOnDeck() { plexFlyout.toggle() }
 
     @objc private func openConfig() {
         let url = AppConfig.url

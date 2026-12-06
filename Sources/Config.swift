@@ -41,6 +41,10 @@ struct AppConfig {
     var claudeRefreshMinutes: Double = 10
     var antigravityEnabled = true
     var spotifyEnabled = true
+    /// What the MEDIA section shows: Spotify (audio) or Plex (video). `"media"` in config.json.
+    var media: MediaMode = .audio
+    /// Where VIDEO loads Plex Web from. `plex.url` in config.json.
+    var plexURL: URL = PlexWeb.defaultURL
     /// Spectrum analyzer in the AUDIO section, from a Core Audio tap of Spotify's output.
     var spotifyAnalyzer = true
     var tasksEnabled = true
@@ -104,6 +108,8 @@ struct AppConfig {
         let spotify = dict(root["spotify"])
         c.spotifyEnabled = (spotify["enabled"] as? Bool) ?? c.spotifyEnabled
         c.spotifyAnalyzer = (spotify["analyzer"] as? Bool) ?? c.spotifyAnalyzer
+        c.media = MediaMode(config: root["media"])
+        c.plexURL = PlexWeb.url(config: dict(root["plex"])["url"])
         c.tasksEnabled = (dict(root["tasks"])["enabled"] as? Bool) ?? c.tasksEnabled
         c.dax = DaxConfig(json: dict(root["dax"]))
         let pace = dict(root["pace"])
@@ -125,6 +131,9 @@ struct AppConfig {
 
     /// Changes `"glassTint"` in the file in place, rounded to two places.
     static func setGlassTint(_ tint: Double) { setTopLevel("glassTint", String(format: "%.2f", tint)) }
+
+    /// Changes `"media"` in the file in place.
+    static func setMedia(_ mode: MediaMode) { setTopLevel("media", mode.literal) }
 
     private static func setTopLevel(_ key: String, _ literal: String) {
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }

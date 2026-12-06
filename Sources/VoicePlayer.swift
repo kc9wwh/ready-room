@@ -58,7 +58,7 @@ final class VoicePlayer: CommsPlayer {
 
     /// The Mac has rendered the last buffer, but the speaker may still be playing it: an AirPlay speaker
     /// buffers about two seconds. The engine keeps running that long before letting go, so her last words
-    /// aren't cut off and Spotify doesn't come back over them.
+    /// aren't cut off and ducked media doesn't come back up over them.
     private func drainThenFinish() {
         let gen = generation
         let wait = engine == nil ? 0 : OutputLatency.current() + OutputLatency.margin

@@ -98,8 +98,12 @@ final class AudioControlsWindow {
     init(model: Model) {
         self.model = model
         panel = makeDesktopOverlayPanel(size: AudioControls.size, content: ScaledAudioControls(model: model))
-        // @Published fires before the value is stored, so use the value handed over, on the next turn.
-        watch = model.$audioControlsFrame.removeDuplicates().sink { [weak self] frame in
+        // @Published fires before the value is stored, so use the values handed over, on the next turn.
+        watch = Publishers.CombineLatest3(
+            model.$audioControlsFrame.removeDuplicates(),
+            model.$cfg,
+            model.$mediaExpansion.map { $0 == 0 }.removeDuplicates()
+        ).sink { [weak self] frame, _, _ in
             DispatchQueue.main.async { self?.place(frame) }
         }
     }
@@ -108,7 +112,7 @@ final class AudioControlsWindow {
     func place() { place(model.audioControlsFrame) }
 
     private func place(_ slot: CGRect?) {
-        guard let host, let slot, model.showSpotify else {
+        guard let host, let slot, model.showAudio else {
             panel.orderOut(nil)
             return
         }

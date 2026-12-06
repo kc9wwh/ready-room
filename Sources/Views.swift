@@ -105,7 +105,13 @@ struct LSection<Content: View>: View {
     var barHex: String? = nil
     var barText = ""
     var barRight: String? = nil
+    /// Optional 20 pt top bar extending right from the section's rail block (used by MEDIA).
+    var topBarText: String? = nil
     var pulse = false
+    /// Zeroes inner padding so content meets the rail and bottom bar flush (used by MEDIA's VIDEO view).
+    var flush = false
+    /// Tabs under the code on the rail (MEDIA's AUDIO / VIDEO); the elbow moves to a block below them.
+    var tabs: [RailTab] = []
     @ViewBuilder let content: Content
 
     private var elbow: CGFloat { LCARSMetrics.elbow }
@@ -114,12 +120,16 @@ struct LSection<Content: View>: View {
         HStack(spacing: 0) {
             Color.clear.frame(width: railWidth)
             VStack(spacing: 0) {
-                if top { bar(atTop: true) }
+                if top {
+                    bar(text: barText, right: barRight)
+                } else if let topBarText {
+                    bar(text: topBarText, right: nil)
+                }
                 content
-                    .padding(.top, top ? 10 : 6)
-                    .padding(.bottom, bottom ? 10 : 6)
-                    .padding(.leading, 14)
-                    .padding(.trailing, 4)
+                    .padding(.top, flush ? 0 : (top ? 10 : 6))
+                    .padding(.bottom, flush ? 0 : (bottom ? 10 : 6))
+                    .padding(.leading, flush ? 0 : 14)
+                    .padding(.trailing, flush ? 0 : 4)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .modifier(Halo())
                     .overlay(alignment: .topLeading) {
@@ -128,25 +138,59 @@ struct LSection<Content: View>: View {
                     .overlay(alignment: .bottomLeading) {
                         if bottom && !theme.outline { InnerCorner(top: false).fill(Color(hex: barHex ?? railHex)).frame(width: 22, height: 22) }
                     }
-                if bottom { bar(atTop: false) }
+                if bottom { bar(text: barText, right: barRight) }
             }
         }
+        .frame(minHeight: MediaSection.railMinHeight(tabs: tabs.count, elbow: elbow))
         .background(alignment: .leading) { rail.frame(width: railWidth) }
     }
 
     private var rail: some View {
         VStack(spacing: 4) {
             if let sub, bottom { subBlock(sub) }
+            if tabs.isEmpty { codeBlock } else { tabbedRail }
+            if let sub, !bottom { subBlock(sub) }
+        }
+    }
+
+    private var codeBlock: some View {
+        Text(code)
+            .font(lfont(13, 600)).tracking(0.8).lineLimit(1)
+            .padding(.horizontal, 8)
+            .padding(bottom ? .top : .bottom, 4)
+            .frame(maxWidth: .infinity, minHeight: 24, maxHeight: .infinity, alignment: bottom ? .topTrailing : .bottomTrailing)
+            .surface(theme, railHex, UnevenRoundedRectangle(topLeadingRadius: top ? elbow : 0, bottomLeadingRadius: bottom ? elbow : 0,
+                                                           bottomTrailingRadius: 0, topTrailingRadius: 0))
+            .modifier(Pulse(active: pulse, low: 0.55))
+    }
+
+    /// The code in a short block, the tabs, then an empty block that carries the elbow.
+    private var tabbedRail: some View {
+        VStack(spacing: MediaSection.gap) {
             Text(code)
                 .font(lfont(13, 600)).tracking(0.8).lineLimit(1)
                 .padding(.horizontal, 8)
-                .padding(bottom ? .top : .bottom, 4)
-                .frame(maxWidth: .infinity, minHeight: 24, maxHeight: .infinity, alignment: bottom ? .topTrailing : .bottomTrailing)
-                .surface(theme, railHex, UnevenRoundedRectangle(topLeadingRadius: top ? elbow : 0, bottomLeadingRadius: bottom ? elbow : 0,
+                .frame(maxWidth: .infinity, minHeight: MediaSection.codeHeight, maxHeight: MediaSection.codeHeight, alignment: .trailing)
+                .surface(theme, railHex, UnevenRoundedRectangle(topLeadingRadius: top ? elbow : 0, bottomLeadingRadius: 0,
                                                                bottomTrailingRadius: 0, topTrailingRadius: 0))
-                .modifier(Pulse(active: pulse, low: 0.55))
-            if let sub, !bottom { subBlock(sub) }
+            VStack(spacing: MediaSection.gap) {
+                ForEach(tabs) { tab in
+                    Text(tab.label)
+                        .font(lfont(12, 600)).tracking(0.6).lineLimit(1)
+                        .padding(.horizontal, 8)
+                        .frame(maxWidth: .infinity, minHeight: MediaSection.tabHeight, maxHeight: MediaSection.tabHeight, alignment: .trailing)
+                        .surface(theme, theme.hexValue(tab.active ? tab.activeHex : "pill"))
+                }
+            }
+            .background(GeometryReader { g in
+                Color.clear.preference(key: RailTabsFrame.self, value: g.frame(in: .named(RootView.space)))
+            })
+            Color.clear
+                .frame(maxWidth: .infinity, minHeight: bottom ? elbow : 0, maxHeight: .infinity)
+                .surface(theme, railHex, UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: bottom ? elbow : 0,
+                                                               bottomTrailingRadius: 0, topTrailingRadius: 0))
         }
+        .modifier(Pulse(active: pulse, low: 0.55))
     }
 
     private func subBlock(_ text: String) -> some View {
@@ -157,16 +201,16 @@ struct LSection<Content: View>: View {
             .surface(theme, subHex ?? theme.hexValue("cap"))
     }
 
-    private func bar(atTop: Bool) -> some View {
+    private func bar(text: String, right: String?) -> some View {
         let hex = barHex ?? railHex
         return HStack(spacing: 4) {
-            Text(barText)
+            Text(text)
                 .font(lfont(13, 600)).tracking(1).lineLimit(1)
                 .padding(.leading, 10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .surface(theme, hex)
-            if let barRight {
-                Text(barRight)
+            if let right {
+                Text(right)
                     .font(lfont(13, 600)).tracking(1).lineLimit(1).fixedSize()
                     .padding(.horizontal, 10)
                     .frame(maxHeight: .infinity)
@@ -255,11 +299,11 @@ struct RootView: View {
             }
 
             // The last section carries the bottom elbow and the stardate bar.
-            let audio = model.showSpotify
+            let media = model.showMedia
             let tasks = model.showTasks
             let stardateBar = "STARDATE \(stardate(model.now))"
             LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAgenda"), code: "AGENDA",
-                     sub: "04", subHex: t.hexValue("subAgenda"), bottom: !audio && !tasks,
+                     sub: "04", subHex: t.hexValue("subAgenda"), bottom: !media && !tasks,
                      barHex: t.hexValue("railAgenda"), barText: stardateBar, barRight: "READY ROOM") {
                 AgendaPanel(model: model)
             }
@@ -267,18 +311,24 @@ struct RootView: View {
 
             if tasks {
                 // The rows are drawn by TodoRowsWindow over this section's slot.
-                LSection(theme: t, railWidth: rw, railHex: t.hexValue("railCore"), code: "TASKS", bottom: !audio,
+                LSection(theme: t, railWidth: rw, railHex: t.hexValue("railCore"), code: "TASKS", bottom: !media,
                          barText: stardateBar, barRight: "READY ROOM") {
                     TodoSlot(model: model)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
 
-            if audio {
+            if media {
                 // No barHex: the elbow and stardate bar take the rail's color, as the agenda's do.
-                LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAtmos"), code: "AUDIO", bottom: true,
-                         barText: stardateBar, barRight: "READY ROOM") {
-                    SpotifyPanel(model: model)
+                // The AUDIO / VIDEO (and DECK in VIDEO mode) tabs are drawn here; MediaTabsWindow takes their clicks.
+                let tabs = [
+                    RailTab(label: "AUDIO", active: cfg.media == .audio),
+                    RailTab(label: "VIDEO", active: cfg.media == .video),
+                ] + (cfg.media == .video ? [RailTab(label: "DECK", active: model.deckOpen, activeHex: "pillNext")] : [])
+                LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAtmos"), code: "MEDIA", bottom: true,
+                         barText: stardateBar, barRight: "READY ROOM",
+                         topBarText: cfg.media == .video ? "PLEX" : "SPOTIFY", flush: true, tabs: tabs) {
+                    MediaPanel(model: model)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -290,6 +340,8 @@ struct RootView: View {
         .onPreferenceChange(AudioControlsFrame.self) { model.audioControlsFrame = $0 }
         .onPreferenceChange(TodoSlotFrame.self) { model.todoSlotFrame = $0 }
         .onPreferenceChange(CommsSlotFrame.self) { model.commsSlotFrame = $0 }
+        .onPreferenceChange(RailTabsFrame.self) { model.mediaTabsFrame = $0 }
+        .onPreferenceChange(VideoSlotFrame.self) { model.videoSlotFrame = $0 }
     }
 }
 
@@ -620,7 +672,7 @@ struct AntigravityPanel: View {
     }
 }
 
-// MARK: - AUDIO: Spotify now playing
+// MARK: - MEDIA › AUDIO: Spotify now playing
 
 struct SpotifyPanel: View {
     @ObservedObject var model: Model

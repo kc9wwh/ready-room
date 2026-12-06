@@ -21,7 +21,7 @@ To update: `git fetch --tags && git checkout <new tag> && ./install.sh`. To remo
 
 ## Menu bar
 
-The panel ignores clicks so it never gets in your way. The exceptions are the TASKS section, the COMMS row and the AUDIO section's previous / play-pause / next buttons, which take clicks and sit just above your desktop icons. Everything else interactive is in its menu bar item:
+The panel ignores clicks so it never gets in your way. The exceptions are the TASKS section, the COMMS row, the MEDIA section's AUDIO / VIDEO tabs, and its previous / play-pause / next buttons, which take clicks and sit just above your desktop icons. Everything else interactive is in its menu bar item:
 
 - **Talk to Dax**, **New Mission**, **Dax Appears In** (the flyout or a side panel) and **Visualizer**, when COMMS is on (see [COMMS](#comms))
 - **New Task…** and **Backlog** open the task panel (see [Tasks](#tasks))
@@ -98,7 +98,7 @@ COMMS is push-to-talk with a voice assistant: hold a hotkey, say something, let 
 - Asking on the panel uses the control messages Claude Code exchanges with the Claude Agent SDK over stdin and stdout (`--input-format stream-json --permission-prompt-tool stdio`). They aren't a documented CLI contract, so a future Claude Code could change them. If that happens, the tool is refused rather than run, and the panel shows what she wanted (**NEEDS APPROVAL**) so you can allow it in `.claude/settings.json` or do it in Claude Code. A tool that a deny rule in that settings file matches is refused the same way, since Claude Code never asks about it: the panel names the rule, and it can't be approved there.
 - Each message starts with a short briefing of what the panel shows: the time, the weather and forecast, today's and tomorrow's events, and your open tasks. She answers "what's the weather?" or "what's next?" from it rather than looking it up, which can take her fifteen seconds. It goes in the message, not her system prompt, so Claude's cache over the conversation keeps working. A section that's turned off, or a calendar Ready Room can't read, is left out. `dax.briefing: false` turns it off.
 - She starts talking as soon as the first sentence of her reply has streamed in, rather than after the whole reply, and the next sentence is turned into speech while one plays. Anything she says before using a tool ("Let me check Slack.") is spoken straight away, and the conversation shows her reply as it streams. **MUTE** while she's talking stops her at once. Her turn ends at Claude Code's result, without waiting for the CLI to save the conversation and exit; the next turn waits for that, if it hasn't finished.
-- Spotify pauses while you talk and she answers, and plays again after.
+- Active media (Spotify or Plex) lowers in volume while you talk and she answers, and comes back up after.
 - Ready Room keeps her speech models loaded, so the first turn after a restart isn't slow: at launch, after your Mac wakes, and whenever mlx-audio comes back, it asks mlx-audio which models it has loaded and loads `dax.sttModel` and `dax.ttsModel` if they're missing. It looks again every two minutes, or every 20 seconds while mlx-audio is down, and **MLX-AUDIO OFFLINE** clears when it's back. `dax.preload: false` stops the loading; the offline note still works.
 
 The first time, macOS asks whether Ready Room may use the microphone. To change that later: System Settings › Privacy & Security › Microphone.
@@ -117,7 +117,8 @@ The first time, macOS asks whether Ready Room may use the microphone. To change 
 | `turnTimeoutSeconds` | `300` | How long Claude gets before the turn is stopped. |
 | `autoCloseSeconds` | `8` | How long the flyout stays after she finishes; `0` keeps it until you close it. The side panel stays out either way, and floats in front of your windows this long after she finishes; `0`, not at all. |
 | `newSessionDaily` | `true` | Start a new conversation each day. `false` keeps one going until **New Mission**. |
-| `pauseSpotify` | `true` | Pause Spotify while you talk to her. |
+| `duckMedia` | `true` | Lower active media (Spotify or Plex) volume while you talk to her (also reads the older `pauseSpotify` key). |
+| `duckVolume` | `0.2` | Fraction of current volume while ducked (`0` to `1`). |
 | `display` | `"flyout"` | Where Dax appears: `flyout` grows out of the COMMS row; `panel` is a side panel on the right edge. |
 | `visualizer` | `"ring"` | `ring`, `bloom`, `mesh` or `scope`. |
 | `visualizerInFlyout` | `true` | The flyout uses the visualizer instead of bars. |
@@ -162,7 +163,9 @@ Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds 
 | `agenda` | `days` ahead, `includeAllDay`, `hideDeclined`, `excludeCalendars` (by name), and `excludeTitles`: hide events whose title contains a phrase (case-insensitive), or matches a regex written as `"/pattern/"`. |
 | `claude` | `enabled`: show 5-hour and weekly Claude plan usage. `refreshMinutes` (default 10, minimum 5): how often to ask. |
 | `antigravity` | `enabled`: show Antigravity's session and weekly quotas. The section appears once Antigravity has been seen running. |
-| `spotify` | `enabled`: show what the Spotify app is playing at the bottom of the panel, with previous, play/pause and next buttons there and in the menu bar. The section appears while Spotify is open with a track loaded. `analyzer` (default true): a spectrum analyzer under the track, drawn from Spotify's audio (macOS 14.2 or later). |
+| `spotify` | `enabled`: show what the Spotify app is playing in the MEDIA section at the bottom of the panel, with previous, play/pause and next buttons there and in the menu bar. In AUDIO mode the section appears while Spotify is open with a track loaded. `analyzer` (default true): a spectrum analyzer under the track, drawn from Spotify's audio (macOS 14.2 or later). |
+| `media` | `"audio"` (default) or `"video"`: what the MEDIA section shows, Spotify or the Plex viewscreen. The AUDIO and VIDEO tabs under MEDIA on the rail, and **Media** in the menu, switch it and write it here. |
+| `plex` | `url`: where VIDEO loads Plex Web from. Default `https://app.plex.tv/desktop`; a server's own `http://<server>:32400/web` works too. Plex Web runs in WebKit inside the MEDIA section, zoomed out so its full player menu (subtitles, audio tracks) fits; sign in once and it stays signed in. Putting VIDEO away pauses it. **DECK** on the MEDIA rail (in VIDEO mode) or **Media ▸ On Deck…** opens an On Deck & search flyout using Plex PIN sign-in; its token is stored locally in `~/.config/ready-room/plex.json` (`0600` permissions). |
 | `tasks` | `enabled`: show the TASKS section. |
 | `dax` | COMMS, the push-to-talk voice assistant; see [COMMS](#comms). |
 | `pace` | Colors usage meters by burn rate. A tick on each meter marks where an even pace would be: under it is normal, within `warnWithin` points below or up to `alertOver` points past it is yellow, further past is red. `enabled: false` falls back to fixed 70% / 90% thresholds. |

@@ -55,9 +55,6 @@ enum SpotifyError: Error, Equatable {
 
 enum SpotifyCommand: String {
     case playPause = "playpause"
-    /// COMMS pauses Spotify while you talk to Dax, and plays it again after.
-    case pause = "pause"
-    case play = "play"
     case next = "next track"
     case previous = "previous track"
 }
@@ -110,6 +107,44 @@ enum SpotifyClient {
     static func send(_ command: SpotifyCommand) async -> Result<Void, SpotifyError> {
         guard isRunning else { return .failure(.failed(-600)) } // procNotFound
         return await run("tell application id \"\(bundleID)\" to \(command.rawValue)").map { _ in () }
+    }
+
+    static func readVolume() async -> Result<Int, SpotifyError> {
+        guard isRunning else { return .failure(.failed(-600)) }
+        return await run("tell application id \"\(bundleID)\" to sound volume").map { Int($0.int32Value) }
+    }
+
+    static func setVolume(_ level: Int) async -> Result<Void, SpotifyError> {
+        guard isRunning else { return .failure(.failed(-600)) }
+        let v = max(0, min(100, level))
+        return await run("tell application id \"\(bundleID)\" to set sound volume to \(v)").map { _ in () }
+    }
+
+    static func restoreVolume(to original: Int, expectedDucked: Int) async -> Result<Void, SpotifyError> {
+        guard isRunning else { return .failure(.failed(-600)) }
+        return await run(restoreVolumeScript(to: original, expectedDucked: expectedDucked)).map { _ in () }
+    }
+
+    /// Synchronous restore for `applicationWillTerminate` so a quit mid-turn doesn't leave Spotify ducked.
+    static func restoreVolumeSync(to original: Int, expectedDucked: Int) {
+        guard isRunning else { return }
+        let source = restoreVolumeScript(to: original, expectedDucked: expectedDucked)
+        queue.sync {
+            var info: NSDictionary?
+            _ = NSAppleScript(source: source)?.executeAndReturnError(&info)
+        }
+    }
+
+    private static func restoreVolumeScript(to original: Int, expectedDucked: Int) -> String {
+        let orig = max(0, min(100, original))
+        let low = max(0, expectedDucked - MediaDuck.spotifyTolerance)
+        let high = min(100, expectedDucked + MediaDuck.spotifyTolerance)
+        return """
+        tell application id "\(bundleID)"
+            set v to sound volume
+            if v >= \(low) and v <= \(high) then set sound volume to \(orig)
+        end tell
+        """
     }
 
     private static func run(_ source: String) async -> Result<NSAppleEventDescriptor, SpotifyError> {

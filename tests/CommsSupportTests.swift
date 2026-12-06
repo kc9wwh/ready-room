@@ -8,6 +8,7 @@ let commsSupportTests: [(String, () throws -> Void)] = [
     ("testMissionKeysParse", testMissionKeysParse),
     ("testMissionTimeoutCap", testMissionTimeoutCap),
     ("testAllowFindsGongScript", testAllowFindsGongScript),
+    ("testDaxConfigLegacyPauseSpotifyFallback", testDaxConfigLegacyPauseSpotifyFallback),
     ("testWAVRoundTrip", testWAVRoundTrip),
     ("testWAVDecodesMLXAudioReply", testWAVDecodesMLXAudioReply),
     ("testTranscriptionRequest", testTranscriptionRequest),
@@ -34,7 +35,7 @@ func testDaxConfigDefaults() {
     check(d.mlxAudioURL == "http://127.0.0.1:8890/v1", "mlx-audio \(d.mlxAudioURL)")
     check(d.sttModel == "mlx-community/parakeet-tdt-0.6b-v3" && d.ttsModel == "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-4bit", "models")
     check(d.maxRecordSeconds == 60 && d.turnTimeoutSeconds == 300 && d.autoCloseSeconds == 8, "times")
-    check(d.newSessionDaily && d.pauseSpotify && d.claudePath.isEmpty, "flags")
+    check(d.newSessionDaily && d.duckMedia && d.duckVolume == MediaDuck.defaultVolume && d.claudePath.isEmpty, "flags")
     check(d.briefing, "Ready Room's briefing goes to her unless turned off")
     check(!DaxConfig(json: ["briefing": false], home: home).briefing, "briefing off")
 }
@@ -85,7 +86,7 @@ func testDaxConfigParses() {
     let d = DaxConfig(json: [
         "enabled": true, "name": "Jadzia", "workdir": "~/work/dax/", "claudePath": "~/bin/claude",
         "hotkey": "cmd+shift+space", "mlxAudioURL": "http://127.0.0.1:9000/v1/", "voice": "/opt/voices/dax",
-        "maxRecordSeconds": 900, "turnTimeoutSeconds": 1, "autoCloseSeconds": -4, "newSessionDaily": false, "pauseSpotify": false,
+        "maxRecordSeconds": 900, "turnTimeoutSeconds": 1, "autoCloseSeconds": -4, "newSessionDaily": false, "duckMedia": false, "duckVolume": 0.35,
     ], home: home)
     check(d.enabled && d.name == "JADZIA", "enabled/name \(d.name)")
     check(d.workdir == "/Users/you/work/dax", "tilde and trailing slash: \(d.workdir)")
@@ -95,7 +96,16 @@ func testDaxConfigParses() {
     check(d.maxRecordSeconds == 300, "record cap clamped: \(d.maxRecordSeconds)")
     check(d.turnTimeoutSeconds == 30, "timeout clamped: \(d.turnTimeoutSeconds)")
     check(d.autoCloseSeconds == 0, "auto close clamped: \(d.autoCloseSeconds)")
-    check(!d.newSessionDaily && !d.pauseSpotify, "flags off")
+    check(!d.newSessionDaily && !d.duckMedia && d.duckVolume == 0.35, "flags and duckVolume")
+    check(DaxConfig(json: ["duckVolume": -0.5], home: home).duckVolume == 0, "duckVolume min clamp")
+    check(DaxConfig(json: ["duckVolume": 2.0], home: home).duckVolume == 1, "duckVolume max clamp")
+}
+
+func testDaxConfigLegacyPauseSpotifyFallback() {
+    let legacyOff = DaxConfig(json: ["pauseSpotify": false], home: home)
+    check(!legacyOff.duckMedia, "legacy pauseSpotify: false disables duckMedia")
+    let overrideOn = DaxConfig(json: ["duckMedia": true, "pauseSpotify": false], home: home)
+    check(overrideOn.duckMedia, "explicit duckMedia wins over legacy pauseSpotify")
 }
 
 func testWAVRoundTrip() {
