@@ -153,7 +153,7 @@ final class CommsModel: ObservableObject {
         }
     }
     var isPanelMode: Bool { config.display == .panel }
-    /// True while COMMS wants quiet (listening through speaking), false after; pauses and resumes Spotify.
+    /// True while COMMS wants quiet (listening through speaking), false after; ducks and restores active media.
     var onAudioFocus: ((Bool) -> Void)?
     /// Fired when listening begins, so another active voice can yield.
     var onTurnStarts: (() -> Void)?

@@ -98,7 +98,7 @@ COMMS is push-to-talk with a voice assistant: hold a hotkey, say something, let 
 - Asking on the panel uses the control messages Claude Code exchanges with the Claude Agent SDK over stdin and stdout (`--input-format stream-json --permission-prompt-tool stdio`). They aren't a documented CLI contract, so a future Claude Code could change them. If that happens, the tool is refused rather than run, and the panel shows what she wanted (**NEEDS APPROVAL**) so you can allow it in `.claude/settings.json` or do it in Claude Code. A tool that a deny rule in that settings file matches is refused the same way, since Claude Code never asks about it: the panel names the rule, and it can't be approved there.
 - Each message starts with a short briefing of what the panel shows: the time, the weather and forecast, today's and tomorrow's events, and your open tasks. She answers "what's the weather?" or "what's next?" from it rather than looking it up, which can take her fifteen seconds. It goes in the message, not her system prompt, so Claude's cache over the conversation keeps working. A section that's turned off, or a calendar Ready Room can't read, is left out. `dax.briefing: false` turns it off.
 - She starts talking as soon as the first sentence of her reply has streamed in, rather than after the whole reply, and the next sentence is turned into speech while one plays. Anything she says before using a tool ("Let me check Slack.") is spoken straight away, and the conversation shows her reply as it streams. **MUTE** while she's talking stops her at once. Her turn ends at Claude Code's result, without waiting for the CLI to save the conversation and exit; the next turn waits for that, if it hasn't finished.
-- Spotify pauses while you talk and she answers, and plays again after.
+- Active media (Spotify or Plex) lowers in volume while you talk and she answers, and comes back up after.
 - Ready Room keeps her speech models loaded, so the first turn after a restart isn't slow: at launch, after your Mac wakes, and whenever mlx-audio comes back, it asks mlx-audio which models it has loaded and loads `dax.sttModel` and `dax.ttsModel` if they're missing. It looks again every two minutes, or every 20 seconds while mlx-audio is down, and **MLX-AUDIO OFFLINE** clears when it's back. `dax.preload: false` stops the loading; the offline note still works.
 
 The first time, macOS asks whether Ready Room may use the microphone. To change that later: System Settings › Privacy & Security › Microphone.
@@ -117,7 +117,8 @@ The first time, macOS asks whether Ready Room may use the microphone. To change 
 | `turnTimeoutSeconds` | `300` | How long Claude gets before the turn is stopped. |
 | `autoCloseSeconds` | `8` | How long the flyout stays after she finishes; `0` keeps it until you close it. The side panel stays out either way, and floats in front of your windows this long after she finishes; `0`, not at all. |
 | `newSessionDaily` | `true` | Start a new conversation each day. `false` keeps one going until **New Mission**. |
-| `pauseSpotify` | `true` | Pause Spotify while you talk to her. |
+| `duckMedia` | `true` | Lower active media (Spotify or Plex) volume while you talk to her (also reads the older `pauseSpotify` key). |
+| `duckVolume` | `0.2` | Fraction of current volume while ducked (`0` to `1`). |
 | `display` | `"flyout"` | Where Dax appears: `flyout` grows out of the COMMS row; `panel` is a side panel on the right edge. |
 | `visualizer` | `"ring"` | `ring`, `bloom`, `mesh` or `scope`. |
 | `visualizerInFlyout` | `true` | The flyout uses the visualizer instead of bars. |

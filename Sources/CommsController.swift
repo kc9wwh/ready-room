@@ -2,7 +2,7 @@ import AppKit
 import Combine
 
 // Puts COMMS together for the app: the services, the hotkey, the row, the flyout and side panel windows, the
-// visualizer driver they share, and Spotify's pause while you talk. Follows config.json: `dax.display` picks
+// visualizer driver they share, and media volume ducking while you talk. Follows config.json: `dax.display` picks
 // which surface follows `isOpen`, and turning `dax.enabled` off unregisters the hotkey and hides it all.
 
 @MainActor
@@ -53,9 +53,11 @@ final class CommsController {
     private var debriefFloatState = DebriefState.standby
     private var debriefLingerUntil: Date?
     private var debriefLingerWork: DispatchWorkItem?
+    /// Lowers or restores Plex Web volume in VideoWindow while COMMS has audio focus.
+    var onDuckVideo: ((Bool, Double) -> Void)?
     private var applied: DaxConfig?
-    /// Spotify was playing when you started talking, so it plays again after.
-    private var resumeSpotify = false
+    /// Tracks Spotify's pre-duck volume while COMMS is listening or speaking.
+    private var spotifyDuck = SpotifyDuckState()
     /// mlx-audio's state and her models' warm-up (SpeechWarmup).
     private var serverWatch = SpeechServerWatch()
     private var nextLook: DispatchWorkItem?
@@ -525,19 +527,47 @@ final class CommsController {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
-    /// Spotify pauses while you talk and she answers, and plays again after, if it was playing.
-    private func audioFocus(_ on: Bool) {
-        guard app.cfg.dax.pauseSpotify, app.spotifyRunning else {
-            resumeSpotify = false
-            return
+    /// Restores any ducked media synchronously when the app terminates mid-turn.
+    func restoreMediaSync() {
+        onDuckVideo?(false, app.cfg.dax.duckVolume)
+        if case .restoreVolume(let original, let expected) = spotifyDuck.restore() {
+            SpotifyClient.restoreVolumeSync(to: original, expectedDucked: expected)
         }
+    }
+
+    /// Active media (Spotify or Plex) lowers in volume while you talk and she answers, and comes back up after.
+    private func audioFocus(_ on: Bool) {
         if on {
-            guard app.spotify?.state == .playing else { return }
-            resumeSpotify = true
-            app.spotifyCommand(.pause)
-        } else if resumeSpotify {
-            resumeSpotify = false
-            app.spotifyCommand(.play)
+            guard app.cfg.dax.duckMedia else { return }
+            let factor = app.cfg.dax.duckVolume
+            onDuckVideo?(true, factor)
+            guard app.spotifyRunning else { return }
+            if case .readVolume(let token) = spotifyDuck.duck(factor: factor, spotifyPlaying: app.spotify?.state == .playing) {
+                Task { [weak self] in
+                    guard let self else { return }
+                    switch await SpotifyClient.readVolume() {
+                    case .success(let volume):
+                        self.app.spotifyError = nil
+                        if case .setVolume(let target) = self.spotifyDuck.didReadVolume(volume, token: token) {
+                            if case .failure(let e) = await SpotifyClient.setVolume(target) {
+                                self.app.spotifyError = e
+                            }
+                        }
+                    case .failure(let e):
+                        self.app.spotifyError = e
+                        _ = self.spotifyDuck.didReadVolume(nil, token: token)
+                    }
+                }
+            }
+        } else {
+            onDuckVideo?(false, app.cfg.dax.duckVolume)
+            if case .restoreVolume(let original, let expected) = spotifyDuck.restore() {
+                Task { [weak self] in
+                    if case .failure(let e) = await SpotifyClient.restoreVolume(to: original, expectedDucked: expected) {
+                        self?.app.spotifyError = e
+                    }
+                }
+            }
         }
     }
 }

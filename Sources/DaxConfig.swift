@@ -39,7 +39,8 @@ struct DaxConfig: Equatable {
     /// floats in front after she finishes, or after it opens while she's idle; 0, not at all.
     var autoCloseSeconds: Double = 8
     var newSessionDaily = true
-    var pauseSpotify = true
+    var duckMedia = true
+    var duckVolume: Double = MediaDuck.defaultVolume
     var display: DaxDisplay = .flyout
     var visualizer: DaxVisualizerKind = .ring
     /// The flyout shows the visualizer instead of bars.
@@ -81,7 +82,8 @@ struct DaxConfig: Equatable {
         turnTimeoutSeconds = max(30, min(3600, num(d["turnTimeoutSeconds"]) ?? turnTimeoutSeconds))
         autoCloseSeconds = max(0, min(600, num(d["autoCloseSeconds"]) ?? autoCloseSeconds))
         newSessionDaily = (d["newSessionDaily"] as? Bool) ?? newSessionDaily
-        pauseSpotify = (d["pauseSpotify"] as? Bool) ?? pauseSpotify
+        duckMedia = (d["duckMedia"] as? Bool) ?? (d["pauseSpotify"] as? Bool) ?? duckMedia
+        duckVolume = MediaDuck.clamp(num(d["duckVolume"]) ?? duckVolume)
         if let v = str(d["display"])?.trimmingCharacters(in: .whitespaces).lowercased(), let x = DaxDisplay(rawValue: v) { display = x }
         if let v = str(d["visualizer"])?.trimmingCharacters(in: .whitespaces).lowercased(), let x = DaxVisualizerKind(rawValue: v) { visualizer = x }
         visualizerInFlyout = (d["visualizerInFlyout"] as? Bool) ?? visualizerInFlyout

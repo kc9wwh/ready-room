@@ -25,6 +25,7 @@ final class VideoWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
     private let container = NSView()
     private var web: ViewscreenWebView?
     private var loaded: URL?
+    private var ducked = false
     private var watch: AnyCancellable?
     weak var host: NSWindow?
 
@@ -69,11 +70,28 @@ final class VideoWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
         applyLevel()
     }
 
-    /// Put away: pause Plex so it doesn't keep playing where nobody can see it, and keep the page (and sign-in).
+    /// Put away: restore ducked volume and pause Plex so it doesn't keep playing unseen, keeping sign-in.
     private func hide() {
         guard panel.isVisible else { return }
+        if ducked {
+            ducked = false
+            web?.evaluateJavaScript(MediaDuck.plexRestoreScript)
+        }
         web?.evaluateJavaScript(PlexWeb.pauseScript)
         panel.orderOut(nil)
+    }
+
+    /// Lowers Plex Web media volume during a COMMS turn and restores it afterward.
+    func setDucked(_ on: Bool, factor: Double = MediaDuck.defaultVolume) {
+        if on {
+            guard let web, MediaDuck.clamp(factor) < 1 else { return }
+            ducked = true
+            web.evaluateJavaScript(MediaDuck.plexDuckScript(factor: factor))
+        } else {
+            guard ducked else { return }
+            ducked = false
+            web?.evaluateJavaScript(MediaDuck.plexRestoreScript)
+        }
     }
 
     private func webView() -> ViewscreenWebView {
