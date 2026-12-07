@@ -196,7 +196,7 @@ func testArgumentsWithMissions() {
     let args = ClaudeRunner.arguments(resume: "abc-123", spokenStyle: "Speak briefly.", missions: "/t/d.json")
     check(Array(args.drop { $0 != "--mcp-config" }.prefix(2)) == ["--mcp-config", "/t/d.json"], "mcp config: \(args)")
     check(Array(args.drop { $0 != "--allowedTools" }.prefix(2)) == ["--allowedTools",
-          "mcp__ready-room__start_mission,mcp__ready-room__list_missions,mcp__ready-room__message_mission,mcp__ready-room__cancel_mission"],
+          "mcp__ready-room__start_mission,mcp__ready-room__list_missions,mcp__ready-room__message_mission,mcp__ready-room__cancel_mission,mcp__ready-room__show_panel"],
           "allowed: \(args)")
     check(Array(args.drop { $0 != "--append-system-prompt" }.prefix(2)) == ["--append-system-prompt", "Speak briefly.\n\n" + ClaudeRunner.missionGuide],
           "guide: \(args)")

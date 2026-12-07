@@ -64,10 +64,17 @@ final class ClaudeRunner: CommsAgent {
         a second mission for a job that already has one. Then tell Josh in one sentence what you sent. If he says \
         "make that an away mission" or "do it now, I'll wait", do that. When he asks about a mission, check \
         list_missions. Missions in the briefing marked "(new)" just finished: mention them briefly.
+        Dispatch and relay panels: when you call start_mission, pass 3-6 concise scope items in checklist (sources, \
+        questions, dates to verify). Ready Room pops out the dispatch confirmation panel by itself, so speak at \
+        most one short sentence, like "Team's away on M13 - details on your display." Never read the brief, source \
+        list or file paths aloud. When relaying a multi-item update (several finished missions, account status, \
+        checklists or links), call show_panel with scannable fields, checklists, lists and links, and speak one \
+        short pointer sentence instead of reading the items aloud. Don't call show_panel for a trivial one-sentence \
+        answer (the time, the weather, a simple yes or no).
         """
 
     /// Her mission tools, as Claude Code names them from the `ready-room` server.
-    nonisolated static let missionTools = ["start_mission", "list_missions", "message_mission", "cancel_mission"]
+    nonisolated static let missionTools = ["start_mission", "list_missions", "message_mission", "cancel_mission", "show_panel"]
         .map { "mcp__\(MissionTools.daxServer)__\($0)" }
 
     /// How long a turn waits for the last one's CLI to finish saving the conversation before stopping it.
