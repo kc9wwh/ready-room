@@ -16,6 +16,8 @@ final class CommsController {
     /// The away missions: their cards, runs and questions.
     let missions: MissionControl
     let debrief: DebriefModel
+    /// The ops sub-panel: dispatch receipts, structured relays, and the unified approval queue.
+    let daxPanel = DaxPanelModel()
     let debriefViz: VizDriver
     private let missionRunner: MissionRunner
     private let missionServer: MissionServer
@@ -36,6 +38,8 @@ final class CommsController {
     private var sidePanelShown = false
     private let debriefPanelState = CommsSidePanelState()
     private var debriefWindow: CommsSidePanelWindow?
+    private let daxPanelState = CommsSidePanelState()
+    private var daxPanelWindow: CommsSidePanelWindow?
     private var terminalFlyout: TerminalFlyoutWindow?
     private var missionLogsFlyout: MissionLogsFlyoutWindow?
     private var terminalFocusWatch: AnyCancellable?
@@ -45,6 +49,8 @@ final class CommsController {
     private var stateWatch: AnyCancellable?
     private var debriefOpenWatch: AnyCancellable?
     private var debriefStateWatch: AnyCancellable?
+    private var daxOpenWatch: AnyCancellable?
+    private var approvalWatch: AnyCancellable?
     private var focusWatch: AnyCancellable?
     /// What the side panel's float rule last saw: shown or not, and her state (as handed over by its publish).
     private var floatOpen = false
@@ -56,6 +62,11 @@ final class CommsController {
     private var debriefFloatState = DebriefState.standby
     private var debriefLingerUntil: Date?
     private var debriefLingerWork: DispatchWorkItem?
+    private var opsFloatOpen = false
+    private var opsHadApprovals = false
+    private var opsPayloadID: String?
+    private var opsLingerUntil: Date?
+    private var opsLingerWork: DispatchWorkItem?
     /// Lowers or restores Plex Web volume in VideoWindow while COMMS has audio focus.
     var onDuckVideo: ((Bool, Double) -> Void)?
     private var applied: DaxConfig?
@@ -80,7 +91,7 @@ final class CommsController {
         let serverRef = WeakRef<MissionServer>()
         missionRunner = MissionRunner(config: cfg, missionConfig: { serverRef.value?.missionConfig(for: $0) })
         missions = MissionControl(agent: missionRunner, store: .standard, root: cfg.workdir + "/missions", voices: leaderVoices)
-        missionServer = MissionServer(control: missions)
+        missionServer = MissionServer(control: missions, panel: daxPanel)
         serverRef.value = missionServer
         let player = VoicePlayer(spectrum: spectrum)
         comms = CommsModel(config: cfg, speech: speech, agent: runner, recorder: recorder, player: player)
@@ -204,13 +215,16 @@ final class CommsController {
         let sidePanel = CommsSidePanelWindow(
             state: sidePanelState,
             content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
-                                        missions: missions, debrief: debrief, layer: .content,
+            content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
+                                        missions: missions, debrief: debrief, daxPanel: daxPanel, layer: .content,
                                         onTUI: { [weak self] in self?.openTerminal() },
-                                        onMissionLogs: { [weak self] in self?.openMissionLogs() }),
+                                        onMissionLogs: { [weak self] in self?.openMissionLogs() },
+                                        onOPS: { [weak self] in self?.daxPanel.reopen() }),
             glass: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
-                                      missions: missions, debrief: debrief, layer: .underlay,
+                                      missions: missions, debrief: debrief, daxPanel: daxPanel, layer: .underlay,
                                       onTUI: { [weak self] in self?.openTerminal() },
-                                      onMissionLogs: { [weak self] in self?.openMissionLogs() }),
+                                      onMissionLogs: { [weak self] in self?.openMissionLogs() },
+                                      onOPS: { [weak self] in self?.daxPanel.reopen() }),
             width: CGFloat(app.cfg.width),
             frame: { [weak self] screen, visible, scale in
                 self?.sidePanelFrame(screen: screen, visible: visible, scale: scale)
@@ -239,6 +253,25 @@ final class CommsController {
         debriefWindow.onCancel = { [weak debrief] in debrief?.close() }
         debriefWindow.onHidden = { [weak debrief] in debrief?.didHide() }
         self.debriefWindow = debriefWindow
+        let daxPanelWindow = CommsSidePanelWindow(
+            state: daxPanelState,
+            content: daxPanelRoot(.content),
+            glass: daxPanelRoot(.underlay),
+            width: DaxPanelMetrics.windowWidth,
+            frame: { [weak self] screen, visible, scale in
+                let panel = self?.sidePanelFrame(screen: screen, visible: visible, scale: scale)
+                    ?? CommsSidePanelMetrics.frame(in: visible, scale: scale)
+                return DaxPanelMetrics.frame(panel: panel, visible: visible, scale: scale)
+            }
+        )
+        daxPanelWindow.growPhases = true
+        daxPanelWindow.onCancel = { [weak daxPanel] in daxPanel?.close() }
+        self.daxPanelWindow = daxPanelWindow
+        // Opening the ops panel clears the other surfaces that share the left slot; a new approval counts as opening.
+        daxPanel.onOpened = { [weak self] in
+            self?.debrief.close()
+            self?.closeTerminal()
+        }
         // The row's only move hook: the flyout follows the row, and the side panel the column's screen and scale.
         slot.onMove = { [weak self] in
             guard let self else { return }
@@ -276,8 +309,19 @@ final class CommsController {
         debriefStateWatch = debrief.$state.removeDuplicates().sink { [weak self] state in
             DispatchQueue.main.async { self?.refloatDebrief(open: self?.sidePanelShown == true && self?.debrief.openID != nil, state: state) }
         }
-        focusWatch = Publishers.Merge(sidePanelState.$focused, debriefPanelState.$focused).sink { [weak self] _ in
+        focusWatch = Publishers.Merge3(sidePanelState.$focused, debriefPanelState.$focused, daxPanelState.$focused).sink { [weak self] _ in
             DispatchQueue.main.async { self?.applyFloat() }
+        }
+        daxOpenWatch = daxPanel.$isOpen.removeDuplicates().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.syncDaxPanel() }
+        }
+        // A new or resolved approval, from Dax or a mission: rebuild the queue once the value is stored.
+        approvalWatch = Publishers.Merge3(
+            comms.$state.map { _ in () },
+            missions.$missions.map { _ in () },
+            missions.$questions.map { _ in () }
+        ).sink { [weak self] in
+            DispatchQueue.main.async { self?.syncApprovals() }
         }
         // A turn that found mlx-audio down: look again soon, so the note clears when it's back.
         noteWatch = comms.$standbyNote.removeDuplicates().sink { [weak self] note in
@@ -328,6 +372,7 @@ final class CommsController {
             hotkey.unregister()
             comms.close()
             debrief.close()
+            daxPanel.clear()
             comms.hotkeyHint = nil
             comms.standbyNote = nil
             return
@@ -338,6 +383,7 @@ final class CommsController {
 
     private func openTerminal() {
         debrief.close()
+        daxPanel.close()
         // Showing already: this tap shrinks the panel back into the sidebar; the session keeps running.
         if let flyout = terminalFlyout, flyout.isOpen {
             flyout.minimize()
@@ -413,6 +459,20 @@ final class CommsController {
                                            bottom: CGFloat(cfg.bottom), scale: scale)
     }
 
+    /// The ops sub-panel's view tree, drawn once for glass and once for content.
+    private func daxPanelRoot(_ layer: GlassLayer) -> DaxPanelRoot {
+        DaxPanelRoot(
+            model: app, daxPanel: daxPanel, missions: missions, state: daxPanelState, sidePanelState: sidePanelState,
+            onApproveDax: { [weak self] in self?.comms.approve() },
+            onDenyDax: { [weak self] in self?.comms.deny() },
+            onApproveMission: { [weak self] id in self?.missions.approve(id: id) },
+            onDenyMission: { [weak self] id in self?.missions.deny(id: id) },
+            onCancelMission: { [weak self] id in _ = self?.missions.cancel(id: id) },
+            onOpenDebrief: { [weak self] id in self?.debrief.open(id: id) },
+            layer: layer
+        )
+    }
+
     /// Shows the surface that matches `open` and `dax.display`, hides the other, and keeps the viz driver
     /// active only while a shown surface draws a visualizer. `open` is the value an `isOpen` publish handed
     /// over, or `comms.isOpen` when called outside one. The flyout window follows `isOpen` itself.
@@ -429,10 +489,12 @@ final class CommsController {
             refloat(state: floatState)
             sidePanel.hide()
             debrief.close()
+            daxPanel.close()
             closeTerminal()
             closeMissionLogs()
         }
         syncDebrief(openID: debrief.openID)
+        syncDaxPanel()
         updateViz()
     }
 
@@ -441,6 +503,7 @@ final class CommsController {
         if openID != nil {
             closeTerminal()
             closeMissionLogs()
+            daxPanel.close()
         }
         let shown = sidePanelShown && openID != nil
         refloatDebrief(open: shown, state: debriefFloatState)
@@ -450,6 +513,25 @@ final class CommsController {
             debriefWindow.hide()
         }
         updateViz()
+    }
+
+    /// Shows or hides the ops sub-panel with its model's open state, beside the side panel.
+    private func syncDaxPanel() {
+        guard let daxPanelWindow else { return }
+        let shown = sidePanelShown && daxPanel.isOpen
+        if shown, let screen = columnScreen {
+            daxPanelWindow.show(on: screen, scale: CGFloat(app.cfg.scale))
+        } else {
+            daxPanelWindow.hide()
+        }
+        refloatOps()
+    }
+
+    /// Rebuilds the unified approval queue from Dax's state and the missions' questions.
+    private func syncApprovals() {
+        var dax: PermissionRequest?
+        if case .awaitingApproval(let request) = comms.state { dax = request }
+        daxPanel.syncApprovals(dax: dax, missions: missions.missions, questions: missions.questions)
     }
 
     // MARK: Side panel float
@@ -481,16 +563,38 @@ final class CommsController {
         applyFloat()
     }
 
+    /// Re-applies the ops sub-panel's float rule after it shows or hides, or its content changes.
+    private func refloatOps() {
+        let open = sidePanelShown && daxPanel.isOpen
+        let hasApprovals = daxPanel.hasPendingApprovals
+        let payloadID = daxPanel.payload?.id
+        if !open || hasApprovals {
+            cancelOpsLinger()
+        } else if CommsSidePanelFloat.opsPanelStartsLinger(wasOpen: opsFloatOpen, isOpen: open, hadApprovals: opsHadApprovals,
+                                                            hasApprovals: hasApprovals, payloadChanged: payloadID != opsPayloadID) {
+            startOpsLinger()
+        }
+        opsFloatOpen = open
+        opsHadApprovals = hasApprovals
+        opsPayloadID = payloadID
+        applyFloat()
+    }
+
     private func applyFloat() {
         let now = Date()
         let sideFloats = CommsSidePanelFloat.floats(state: floatState, isOpen: floatOpen,
                                                     lingerUntil: lingerUntil, now: now)
         let debriefFloats = CommsSidePanelFloat.debriefFloats(isOpen: debriefFloatOpen, state: debriefFloatState,
                                                                 lingerUntil: debriefLingerUntil, now: now)
+        let opsFloats = CommsSidePanelFloat.opsPanelFloats(isOpen: opsFloatOpen,
+                                                          hasPendingApprovals: daxPanel.hasPendingApprovals,
+                                                          lingerUntil: opsLingerUntil, now: now)
         let terminalFocused = terminalFlyout?.isFocused == true
-        let pairFloats = sideFloats || debriefFloats || sidePanelState.focused || debriefPanelState.focused || terminalFocused
+        let focusFloats = sidePanelState.focused || debriefPanelState.focused || daxPanelState.focused || terminalFocused
+        let pairFloats = sideFloats || debriefFloats || opsFloats || focusFloats
         sidePanel?.floatsUnfocused = pairFloats
         debriefWindow?.floatsUnfocused = pairFloats
+        daxPanelWindow?.floatsUnfocused = pairFloats
     }
 
     private func startDebriefLinger() {
@@ -514,6 +618,29 @@ final class CommsController {
         debriefLingerWork?.cancel()
         debriefLingerWork = nil
         debriefLingerUntil = nil
+    }
+
+    private func startOpsLinger() {
+        cancelOpsLinger()
+        let seconds = comms.config.autoCloseSeconds
+        guard seconds > 0 else { return }
+        opsLingerUntil = Date().addingTimeInterval(seconds)
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.opsLingerUntil = nil
+                self.opsLingerWork = nil
+                self.applyFloat()
+            }
+        }
+        opsLingerWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    private func cancelOpsLinger() {
+        opsLingerWork?.cancel()
+        opsLingerWork = nil
+        opsLingerUntil = nil
     }
 
     private func startLinger() {
