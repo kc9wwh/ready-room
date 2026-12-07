@@ -15,12 +15,13 @@ func run(_ name: String, _ body: () throws -> Void) {
 }
 
 let mediaAndPlexTests: [(String, () throws -> Void)] = glassStyleTests + logTextTests + denyRulesTests + mediaTests + mediaDuckTests + plexClientTests
+let daxPanelTests: [(String, () throws -> Void)] = daxPanelModelsTests
 
 let allTests: [(String, () throws -> Void)] = modelTests + geometryTests + fileTests + editorTests + commsSidePanelTests + terminalPTYTests + terminalScreenTests + terminalParserTests + terminalKeysTests + terminalSelectionTests + terminalGeometryTests + terminalDemoTests + terminalSessionStateTests + terminalEmulatorTests + terminalViewContractTests
     + claudeStreamTests + claudeControlTests + claudeProcessTests + audioResampleTests + outputLatencyTests + voiceProfileTests + holdToTalkTests + daxSessionTests + daxBriefingTests + speechTextTests + commsSupportTests
     + commsModelTests + daxDisplayTests + vizSignalTests + overlayLevelTests
     + awayMissionTests + leaderVoicesTests + talkTextTests + missionRunTests + missionPathsTests + missionControlTests + missionTalkTests + debriefModelTests + mcpHTTPTests + missionToolsTests + missionLogTests
-    + speechWarmupTests + sentenceStreamTests + toolStatusTests + commsVoiceTests + commsStreamingTests + mediaAndPlexTests
+    + speechWarmupTests + sentenceStreamTests + toolStatusTests + commsVoiceTests + commsStreamingTests + mediaAndPlexTests + daxPanelTests
 
 for (name, body) in allTests { run(name, body) }
 

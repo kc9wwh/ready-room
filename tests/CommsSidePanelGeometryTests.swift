@@ -20,6 +20,9 @@ let commsSidePanelTests: [(String, () throws -> Void)] = [
     ("testSidePanelLingerStarts", testSidePanelLingerStarts),
     ("testDebriefStartsLingerOnOpenAndAfterTurn", testDebriefStartsLingerOnOpenAndAfterTurn),
     ("testDebriefAndSidePanelFloatTogether", testDebriefAndSidePanelFloatTogether),
+    ("testDaxPanelSitsLeftOfSidePanel", testDaxPanelSitsLeftOfSidePanel),
+    ("testDaxPanelNeverCoversSidePanel", testDaxPanelNeverCoversSidePanel),
+    ("testDaxPanelScales", testDaxPanelScales),
 ]
 
 private let idleStates: [CommsState] = [.standby, .needsApproval([]), .error(CommsProblem(title: "FAULT", fix: nil))]
@@ -220,4 +223,27 @@ func testDebriefConnectorPlacement() {
     let nearTop = DebriefMetrics.connectorPlacement(anchorY: 10, topHeight: 240, panelHeight: 900,
                                                    boundsHeight: 900, spacing: 4)
     check(nearTop.barY >= nearTop.top + elbow, "near top \(nearTop)")
+}
+
+func testDaxPanelSitsLeftOfSidePanel() {
+    let visible = CGRect(x: 0, y: 0, width: 1728, height: 1080)
+    let panel = CommsSidePanelMetrics.frame(in: visible, scale: 1)
+    let f = DaxPanelMetrics.frame(panel: panel, visible: visible, scale: 1)
+    check(f.maxX == panel.minX && f.width == DaxPanelMetrics.windowWidth && f.minY == panel.minY && f.height == panel.height,
+          "frame \(f)")
+    check(DaxPanelMetrics.windowWidth == 546, "window width \(DaxPanelMetrics.windowWidth)")
+}
+
+func testDaxPanelNeverCoversSidePanel() {
+    let visible = CGRect(x: 0, y: 0, width: 800, height: 900)
+    let panel = CommsSidePanelMetrics.frame(in: visible, scale: 1)
+    let f = DaxPanelMetrics.frame(panel: panel, visible: visible, scale: 1)
+    check(f.maxX <= panel.minX && f.minX >= visible.minX + CommsSidePanelMetrics.right, "frame \(f)")
+}
+
+func testDaxPanelScales() {
+    let visible = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+    let panel = CommsSidePanelMetrics.frame(in: visible, scale: 1.25)
+    check(DaxPanelMetrics.frame(panel: panel, visible: visible, scale: 1.25).width == DaxPanelMetrics.windowWidth * 1.25,
+          "scaled")
 }
