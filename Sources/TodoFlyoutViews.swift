@@ -144,6 +144,10 @@ struct TodoPanelFrame<Content: View>: View {
     var footer = ""
     var back: (() -> Void)? = nil
     var arm: TodoArm? = nil
+    /// The arm leaves the panel's right edge instead of its left rail (pop-outs that open leftward).
+    var armTrailing = false
+    /// The rail runs down the panel's right edge, with the bars' caps flipped to match.
+    var railTrailing = false
     /// The content fades in once the panel has grown, and out before it shrinks.
     var contentShown = true
     /// The rail, elbows and bars in another color than `railCore` (COMMS colors them by state).
@@ -179,7 +183,8 @@ struct TodoPanelFrame<Content: View>: View {
             // no piece shades another where they meet.
             shell(railHex).compositingGroup().modifier(Raised())
             content
-                .padding(.leading, rail + 14).padding(.trailing, 6)
+                .padding(.leading, railTrailing ? 6 : rail + 14)
+                .padding(.trailing, railTrailing ? rail + 14 : 6)
                 .padding(.top, bar + 10).padding(.bottom, bar + 10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .modifier(Halo())
@@ -193,91 +198,175 @@ struct TodoPanelFrame<Content: View>: View {
 
     private func shell(_ railHex: String) -> some View {
         HStack(spacing: 0) {
-            Color.clear.frame(width: rail)
-            VStack(spacing: 0) {
-                topBar(railHex)
-                Color.clear
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay(alignment: .topLeading) {
-                        if !theme.outline { InnerCorner(top: true).fill(Color(hex: railHex)).frame(width: 18, height: 18) }
-                    }
-                    .overlay(alignment: .bottomLeading) {
-                        if !theme.outline { InnerCorner(top: false).fill(Color(hex: railHex)).frame(width: 18, height: 18) }
-                    }
-                bottomBar(railHex)
+            if railTrailing {
+                bars(railHex)
+                Color.clear.frame(width: rail)
+            } else {
+                Color.clear.frame(width: rail)
+                bars(railHex)
             }
         }
-        .background(alignment: .leading) {
+        .background(alignment: railTrailing ? .trailing : .leading) {
             Color.clear.frame(width: rail)
-                .surface(theme, railHex, UnevenRoundedRectangle(topLeadingRadius: elbow, bottomLeadingRadius: elbow,
-                                                                bottomTrailingRadius: 0, topTrailingRadius: 0))
+                .surface(theme, railHex, railShape)
         }
-        .background(alignment: .topLeading) {
+        .background(alignment: armTrailing ? .topTrailing : .topLeading) {
             if let arm {
-                // Runs from the column into the middle of the rail.
-                Color.clear
-                    .frame(width: arm.length + rail / 2, height: FlyoutWindow.barHeight)
-                    .surface(theme, railHex)
-                    .offset(x: -arm.length, y: arm.y - FlyoutWindow.barHeight / 2)
+                if armTrailing {
+                    // Runs from the rail's middle out toward what opened it.
+                    Color.clear
+                        .frame(width: arm.length + rail / 2, height: FlyoutWindow.barHeight)
+                        .surface(theme, railHex)
+                        .offset(x: arm.length, y: arm.y - FlyoutWindow.barHeight / 2)
+                } else {
+                    // Runs from the column into the middle of the rail.
+                    Color.clear
+                        .frame(width: arm.length + rail / 2, height: FlyoutWindow.barHeight)
+                        .surface(theme, railHex)
+                        .offset(x: -arm.length, y: arm.y - FlyoutWindow.barHeight / 2)
+                }
             }
+        }
+    }
+
+    /// The rail's rounded outer edge: left, or right when it's on the trailing side.
+    private var railShape: UnevenRoundedRectangle {
+        railTrailing
+            ? UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0,
+                                     bottomTrailingRadius: elbow, topTrailingRadius: elbow)
+            : UnevenRoundedRectangle(topLeadingRadius: elbow, bottomLeadingRadius: elbow,
+                                     bottomTrailingRadius: 0, topTrailingRadius: 0)
+    }
+
+    private func bars(_ railHex: String) -> some View {
+        VStack(spacing: 0) {
+            topBar(railHex)
+            Color.clear
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: railTrailing ? .topTrailing : .topLeading) {
+                    innerCorner(top: true, railHex)
+                }
+                .overlay(alignment: railTrailing ? .bottomTrailing : .bottomLeading) {
+                    innerCorner(top: false, railHex)
+                }
+            bottomBar(railHex)
+        }
+    }
+
+    /// The concave fill where a bar meets the rail, mirrored when the rail is on the right.
+    @ViewBuilder
+    private func innerCorner(top: Bool, _ railHex: String) -> some View {
+        if !theme.outline {
+            InnerCorner(top: top).fill(Color(hex: railHex)).frame(width: 18, height: 18)
+                .scaleEffect(x: railTrailing ? -1 : 1, y: 1)
         }
     }
 
     private func topBar(_ railHex: String) -> some View {
         HStack(spacing: 4) {
-            if let back {
-                Button(action: back) {
-                    Text("‹ BACKLOG").font(lfont(13, 600)).tracking(1).padding(.horizontal, 8)
-                        .frame(maxHeight: .infinity).surface(theme, theme.hexValue("pillNext"))
-                }
-                .buttonStyle(PressDim())
+            if railTrailing {
+                closeButton
+                pinButton
+                dockButton
+                titleBar(railHex)
+                backButton
+            } else {
+                backButton
+                titleBar(railHex)
+                dockButton
+                pinButton
+                closeButton
             }
-            Text(title)
-                .font(lfont(14, 600)).tracking(1).lineLimit(1)
-                .padding(.leading, 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .surface(theme, railHex)
-            if let dock {
-                Button(action: dock) {
-                    Text("DOCK ▸").font(lfont(13, 600)).tracking(1).padding(.horizontal, 8)
-                        .frame(maxHeight: .infinity)
-                        .surface(theme, theme.hexValue("pill"))
-                }
-                .buttonStyle(PressDim())
-                .help("Dock: move it to the side panel")
-            }
-            if let pinned, let togglePin {
-                Button(action: togglePin) {
-                    Text("PIN").font(lfont(13, 600)).tracking(1).padding(.horizontal, 8)
-                        .frame(maxHeight: .infinity)
-                        .surface(theme, theme.hexValue(pinned ? "pillNow" : "pill"), solid: pinned)
-                }
-                .buttonStyle(PressDim())
-                .help(pinned ? "Pinned: stays open. Click to let it close by itself" : "Pin: keep it open")
-            }
-            Button(action: close) {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
-                    .frame(width: 30)
-                    .frame(maxHeight: .infinity)
-                    .surface(theme, theme.hexValue("cap"), endCap)
-                    .contentShape(endCap)
-            }
-            .buttonStyle(PressDim())
-            .help("Close (Esc)")
         }
         .frame(height: bar)
     }
 
+    private func titleBar(_ railHex: String) -> some View {
+        Text(title)
+            .font(lfont(14, 600)).tracking(1).lineLimit(1)
+            .padding(.leading, railTrailing ? 0 : 10)
+            .padding(.trailing, railTrailing ? 10 : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: railTrailing ? .trailing : .leading)
+            .surface(theme, railHex)
+    }
+
+    @ViewBuilder
+    private var backButton: some View {
+        if let back {
+            Button(action: back) {
+                Text("‹ BACKLOG").font(lfont(13, 600)).tracking(1).padding(.horizontal, 8)
+                    .frame(maxHeight: .infinity).surface(theme, theme.hexValue("pillNext"))
+            }
+            .buttonStyle(PressDim())
+        }
+    }
+
+    @ViewBuilder
+    private var dockButton: some View {
+        if let dock {
+            Button(action: dock) {
+                Text("DOCK ▸").font(lfont(13, 600)).tracking(1).padding(.horizontal, 8)
+                    .frame(maxHeight: .infinity)
+                    .surface(theme, theme.hexValue("pill"))
+            }
+            .buttonStyle(PressDim())
+            .help("Dock: move it to the side panel")
+        }
+    }
+
+    @ViewBuilder
+    private var pinButton: some View {
+        if let pinned, let togglePin {
+            Button(action: togglePin) {
+                Text("PIN").font(lfont(13, 600)).tracking(1).padding(.horizontal, 8)
+                    .frame(maxHeight: .infinity)
+                    .surface(theme, theme.hexValue(pinned ? "pillNow" : "pill"), solid: pinned)
+            }
+            .buttonStyle(PressDim())
+            .help(pinned ? "Pinned: stays open. Click to let it close by itself" : "Pin: keep it open")
+        }
+    }
+
+    private var closeButton: some View {
+        Button(action: close) {
+            Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                .frame(width: 30)
+                .frame(maxHeight: .infinity)
+                .surface(theme, theme.hexValue("cap"), cap)
+                .contentShape(cap)
+        }
+        .buttonStyle(PressDim())
+        .help("Close (Esc)")
+    }
+
     private func bottomBar(_ railHex: String) -> some View {
         HStack(spacing: 4) {
-            Text(footer)
-                .font(lfont(13, 600)).tracking(1).lineLimit(1)
-                .padding(.leading, 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .surface(theme, railHex)
-            Color.clear.frame(width: 30).surface(theme, theme.hexValue("cap"), endCap)
+            if railTrailing {
+                Color.clear.frame(width: 30).surface(theme, theme.hexValue("cap"), cap)
+                footerBar(railHex)
+            } else {
+                footerBar(railHex)
+                Color.clear.frame(width: 30).surface(theme, theme.hexValue("cap"), cap)
+            }
         }
         .frame(height: bar)
+    }
+
+    private func footerBar(_ railHex: String) -> some View {
+        Text(footer)
+            .font(lfont(13, 600)).tracking(1).lineLimit(1)
+            .padding(.leading, railTrailing ? 0 : 10)
+            .padding(.trailing, railTrailing ? 10 : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: railTrailing ? .trailing : .leading)
+            .surface(theme, railHex)
+    }
+
+    /// The cap at the far end of a bar: rounded right, or left when the rail is on the right.
+    private var cap: UnevenRoundedRectangle {
+        railTrailing
+            ? UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10,
+                                     bottomTrailingRadius: 0, topTrailingRadius: 0)
+            : endCap
     }
 
     private var endCap: UnevenRoundedRectangle {

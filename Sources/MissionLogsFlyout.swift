@@ -1,0 +1,127 @@
+import AppKit
+import Combine
+import SwiftUI
+
+// MISSION LOGS: a compact LCARS pop-out beside the COMMS side panel for browsing the away teams' past debriefs.
+// The window, its levels and the open/close animation are the shared FlyoutWindow; it opens leftward from the
+// panel with coverLeft, and the connector bar meets the panel's right edge.
+
+/// Everything the log browser reads: the flyout's animation, the scan, the search and the selected debrief.
+@MainActor
+final class MissionLogsFlyoutState: ObservableObject, FlyoutAnimating {
+    @Published var isOpen = false
+    @Published var drawn = false
+    @Published var phase = FlyoutPhase.closed
+    @Published var focused = false
+    // Layout, in the flyout window's own coordinates (top-left origin), already scaled.
+    @Published var anchorY: CGFloat = 0
+    @Published var panelRect = CGRect.zero
+    @Published var scale: CGFloat = 1
+
+    @Published private(set) var logs: [MissionLog] = []
+    @Published var query = ""
+    @Published var selectedID: String?
+
+    let root: String
+
+    init(root: String) {
+        self.root = root
+    }
+
+    var selected: MissionLog? { logs.first { $0.id == selectedID } }
+    var filtered: [MissionLog] { MissionLog.filter(logs, query: query) }
+
+    func toggle() { isOpen ? close() : open() }
+    func open() { isOpen = true }
+    func close() { isOpen = false }
+
+    /// Esc: from a debrief back to the list, then out.
+    func back() {
+        if selectedID != nil { selectedID = nil } else { close() }
+    }
+
+    func select(_ id: String) { selectedID = id }
+
+    /// Reads the missions folder again, keeping a selected log if it's still there.
+    func reload() {
+        logs = MissionLogScanner.scan(root: root)
+        if let id = selectedID, !logs.contains(where: { $0.id == id }) { selectedID = nil }
+    }
+}
+
+@MainActor
+final class MissionLogsFlyoutWindow {
+    static let panelWidth: CGFloat = 430
+    static let panelHeight: CGFloat = 500
+
+    private let model: Model
+    private let state: MissionLogsFlyoutState
+    private let window: FlyoutWindow
+    private var watch: AnyCancellable?
+    private var shown = false
+    private var commsPanel = CGRect.zero
+    private var anchorY: CGFloat = 0
+    private weak var screen: NSScreen?
+
+    init(model: Model, root: String) {
+        self.model = model
+        self.state = MissionLogsFlyoutState(root: root)
+        self.window = FlyoutWindow(
+            state: state,
+            content: MissionLogsFlyoutRoot(model: model, state: state),
+            glass: MissionLogsFlyoutRoot(model: model, state: state, layer: .underlay))
+        window.onCancel = { [weak state] in state?.back() }
+        window.onDisplaced = { [weak state] in state?.close() }
+        watch = state.$isOpen.removeDuplicates().sink { [weak self] open in
+            DispatchQueue.main.async { self?.show(open) }
+        }
+    }
+
+    var isOpen: Bool { state.isOpen }
+
+    func toggle(commsPanel: CGRect, anchorY: CGFloat, on screen: NSScreen) {
+        self.commsPanel = commsPanel
+        self.anchorY = anchorY
+        self.screen = screen
+        state.toggle()
+    }
+
+    func close() { state.close() }
+
+    func relayout(commsPanel: CGRect, anchorY: CGFloat, on screen: NSScreen) {
+        self.commsPanel = commsPanel
+        self.anchorY = anchorY
+        self.screen = screen
+        guard shown else { return }
+        layout()
+    }
+
+    private func show(_ open: Bool) {
+        guard open else {
+            guard shown else { return }
+            shown = false
+            window.close { [weak self] in self?.state.drawn = false }
+            return
+        }
+        guard self.screen != nil, commsPanel.width > 0 else { return }
+        state.reload()
+        shown = true
+        state.drawn = true
+        layout()
+        window.open(focus: true)
+    }
+
+    /// Frames the window left of COMMS and centers the panel on the MISSION LOGS button, kept on screen.
+    private func layout() {
+        guard let screen else { return }
+        let s = CGFloat(model.cfg.scale)
+        let win = window.coverLeft(of: commsPanel, on: screen)
+        let size = CGSize(width: min(Self.panelWidth * s, max(0, win.width - FlyoutWindow.connector * s)),
+                          height: min(Self.panelHeight * s, win.height))
+        let x = win.maxX - (FlyoutWindow.connector + Self.panelWidth) * s
+        let rect = TodoGeometry.detailRect(anchorY: anchorY, x: x, size: size, bounds: win)
+        state.scale = s
+        state.anchorY = win.maxY - anchorY
+        state.panelRect = CGRect(x: rect.minX - win.minX, y: win.maxY - rect.maxY, width: rect.width, height: rect.height)
+    }
+}

@@ -19,7 +19,7 @@ let mediaAndPlexTests: [(String, () throws -> Void)] = glassStyleTests + logText
 let allTests: [(String, () throws -> Void)] = modelTests + geometryTests + fileTests + editorTests + commsSidePanelTests + terminalPTYTests + terminalScreenTests + terminalParserTests + terminalKeysTests + terminalSelectionTests + terminalGeometryTests + terminalDemoTests + terminalSessionStateTests + terminalEmulatorTests + terminalViewContractTests
     + claudeStreamTests + claudeControlTests + claudeProcessTests + audioResampleTests + outputLatencyTests + voiceProfileTests + holdToTalkTests + daxSessionTests + daxBriefingTests + speechTextTests + commsSupportTests
     + commsModelTests + daxDisplayTests + vizSignalTests + overlayLevelTests
-    + awayMissionTests + leaderVoicesTests + talkTextTests + missionRunTests + missionPathsTests + missionControlTests + missionTalkTests + debriefModelTests + mcpHTTPTests + missionToolsTests
+    + awayMissionTests + leaderVoicesTests + talkTextTests + missionRunTests + missionPathsTests + missionControlTests + missionTalkTests + debriefModelTests + mcpHTTPTests + missionToolsTests + missionLogTests
     + speechWarmupTests + sentenceStreamTests + toolStatusTests + commsVoiceTests + commsStreamingTests + mediaAndPlexTests
 
 for (name, body) in allTests { run(name, body) }

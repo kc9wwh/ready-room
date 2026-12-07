@@ -73,22 +73,24 @@ func testRestartInterruptsLive() {
 }
 
 func testFolderSlug() {
-    let path = MissionFolder.path(root: "/r", title: "Acme SSO: feature request!", on: at(2026, 12, 5), exists: { _ in false })
-    check(path == "/r/2026-12-05-acme-sso-feature-request", "slug \(path)")
+    let path = MissionFolder.path(root: "/r", title: "Acme SSO: feature request!", on: at(2026, 12, 5), calendar: chicago,
+                                  exists: { _ in false })
+    check(path == "/r/2026/12/05/acme-sso-feature-request", "slug \(path)")
 }
 
 func testFolderCollision() {
-    let first = "/r/2026-12-05-acme-sso-feature-request"
-    let one = MissionFolder.path(root: "/r", title: "Acme SSO feature request", on: at(2026, 12, 5), exists: { $0 == first })
+    let first = "/r/2026/12/05/acme-sso-feature-request"
+    let one = MissionFolder.path(root: "/r", title: "Acme SSO feature request", on: at(2026, 12, 5), calendar: chicago,
+                                 exists: { $0 == first })
     check(one == first + "-2", "second \(one)")
-    let two = MissionFolder.path(root: "/r", title: "Acme SSO feature request", on: at(2026, 12, 5),
+    let two = MissionFolder.path(root: "/r", title: "Acme SSO feature request", on: at(2026, 12, 5), calendar: chicago,
                                  exists: { $0 == first || $0 == first + "-2" })
     check(two == first + "-3", "third \(two)")
 }
 
 func testFolderEmptySlug() {
-    let path = MissionFolder.path(root: "/r", title: "!!!", on: at(2026, 12, 5), exists: { _ in false })
-    check(path == "/r/2026-12-05-mission", "empty slug \(path)")
+    let path = MissionFolder.path(root: "/r", title: "!!!", on: at(2026, 12, 5), calendar: chicago, exists: { _ in false })
+    check(path == "/r/2026/12/05/mission", "empty slug \(path)")
 }
 
 /// TNG-era stardates carried on past the show: 41000 opened 1987, 1000 to a year, the day a fraction of that.
@@ -102,13 +104,18 @@ func testStardate() {
           "leap day \(Stardate.string(on: at(2024, 2, 29), calendar: chicago))")
 }
 
-/// What a team writes for Josh lands at the missions root, named by stardate and mission.
+/// What a team writes for Josh lands in its day folder, named by stardate, commander and a short description.
 func testBriefFile() {
-    let file = MissionFolder.briefFile(root: "/missions", id: "M9",
-                                        title: "Shopify prep (meeting skill), Dec 8", on: at(2026, 12, 7), calendar: chicago)
-    check(file == "/missions/80931.5-m9-shopify-prep-meeting-skill-dec-8.md", "brief \(file)")
-    let blank = MissionFolder.briefFile(root: "/m", id: "M3", title: "!!!", on: at(2026, 12, 7), calendar: chicago)
-    check(blank == "/m/80931.5-m3-mission.md", "empty slug \(blank)")
+    let file = MissionFolder.briefFile(root: "/missions", title: "Shopify prep (meeting skill), Dec 8", commander: "Priya Okafor",
+                                        on: at(2026, 12, 7), calendar: chicago)
+    check(file == "/missions/2026/12/07/80931.5-priya-okafor-shopify-prep-meeting.md", "brief \(file)")
+    let blank = MissionFolder.briefFile(root: "/m", title: "!!!", commander: nil, on: at(2026, 12, 7), calendar: chicago)
+    check(blank == "/m/2026/12/07/80931.5-dax-mission.md", "empty slug \(blank)")
+    // Same commander and title again: the day's files never collide.
+    let base = "/missions/2026/12/07/80931.5-priya-okafor-shopify-prep-meeting.md"
+    let second = MissionFolder.briefFile(root: "/missions", title: "Shopify prep (meeting skill), Dec 8", commander: "Priya Okafor",
+                                          on: at(2026, 12, 7), calendar: chicago, taken: { $0 == base })
+    check(second == "/missions/2026/12/07/80931.5-priya-okafor-shopify-prep-meeting-2.md", "second brief \(second)")
 }
 
 func testStatusCodes() {

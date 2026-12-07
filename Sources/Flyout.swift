@@ -250,18 +250,33 @@ struct FlyoutGrow: ViewModifier {
     /// The middle of the connector bar, flyout window coordinates.
     let anchorY: CGFloat
     let scale: CGFloat
+    /// The arm reaches back to the left (a panel right of its column) unless this is false.
+    var armOnLeft = true
+    /// The arm's length, when it isn't the panel's own left edge.
+    var armLength: CGFloat? = nil
 
     func body(content: Content) -> some View {
         let open = phase == .open
         let barH = FlyoutWindow.barHeight * scale
         let m = Reveal.margin * scale
-        let arm = rect.minX
-        content
+        let arm = armLength ?? rect.minX
+        let width: CGFloat
+        let x: CGFloat
+        if open {
+            width = arm + rect.width + m
+            x = armOnLeft ? -arm : -m
+        } else if phase == .closed {
+            width = 0
+            x = armOnLeft ? -arm : rect.width
+        } else {
+            width = arm
+            x = armOnLeft ? -arm : rect.width
+        }
+        return content
             .mask(alignment: .topLeading) {
                 Rectangle()
-                    .frame(width: phase == .closed ? 0 : (open ? arm + rect.width + m : arm),
-                           height: open ? rect.height + 2 * m : barH + 2 * m)
-                    .offset(x: -arm, y: open ? -m : anchorY - barH / 2 - m - rect.minY)
+                    .frame(width: width, height: open ? rect.height + 2 * m : barH + 2 * m)
+                    .offset(x: x, y: open ? -m : anchorY - barH / 2 - m - rect.minY)
             }
             .offset(x: rect.minX, y: rect.minY)
     }

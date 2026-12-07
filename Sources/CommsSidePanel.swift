@@ -23,6 +23,8 @@ final class CommsSidePanelState: ObservableObject {
     @Published var missionCardCenters: [String: CGFloat] = [:]
     /// Vertical midpoint of the TUI button in the side panel's top-down coordinate space.
     @Published var tuiAnchorY: CGFloat? = nil
+    /// Vertical midpoint of the MISSION LOGS button, for its pop-out.
+    @Published var missionLogsAnchorY: CGFloat? = nil
 }
 
 @MainActor

@@ -3,7 +3,8 @@ import Foundation
 /// Runs away missions. One `claude -p` run per mission at a time; `id` is the mission's id.
 @MainActor protocol MissionAgent: AnyObject {
     /// `permissions` and `progress` hear the run's questions and tool calls on the main thread, before it returns.
-    func run(id: String, prompt: String, resume: String?, folder: String, briefFile: String, leader: String?, mode: MissionRunMode,
+    func run(id: String, prompt: String, resume: String?, folder: String, briefFile: String, stardate: String, leader: String?,
+             mode: MissionRunMode,
              permissions: @escaping @MainActor (PermissionEvent) -> Void,
              progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn
     func answer(id: String, _ request: PermissionRequest, allow: Bool)
@@ -90,6 +91,8 @@ enum TalkEnd: Equatable {
     /// The run each mission has now. A run that ends after it was replaced or cancelled changes nothing.
     private var runs: [String: UUID] = [:]
     private var talks: [String: Talk] = [:]
+    /// Brief paths handed to runs this launch, so two missions starting together never share one.
+    private var reservedBriefs: Set<String> = []
     private var shuttingDown = false
 
     init(agent: MissionAgent, store: MissionStore, root: String, voices: [LeaderVoice] = [],
@@ -115,6 +118,9 @@ enum TalkEnd: Equatable {
     }
 
     // MARK: Reading
+
+    /// Where the teams' folders and md briefs live.
+    var missionsRoot: String { root }
 
     /// A card is blinking: a question waits, or a result or fault Josh hasn't looked at.
     var needsAttention: Bool {
@@ -152,12 +158,15 @@ enum TalkEnd: Equatable {
     func start(title: String, description: String, brief: String) -> StartOutcome {
         let id = "M\(nextNumber)"
         nextNumber += 1
-        let folder = MissionFolder.path(root: root, title: title, on: now(), exists: exists)
+        let started = now()
+        let folder = MissionFolder.path(root: root, title: title, on: started, exists: exists)
         let leader = LeaderPicker.pick(voices: voices, inUse: missions.compactMap(\.leader), random: random)
         missions.append(AwayMission(id: id, title: title, description: description, brief: brief, folder: folder,
-                                    sessionID: nil, status: .queued, started: now(), finished: nil, result: nil,
+                                    sessionID: nil, status: .queued, started: started, finished: nil, result: nil,
                                     error: nil, seen: false, reported: false, held: [], leader: leader))
         do {
+            // The day folder first: the team's md brief lands beside its scratch folder, not inside it.
+            try FileManager.default.createDirectory(atPath: MissionFolder.day(root: root, on: started), withIntermediateDirectories: true)
             try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         } catch {
             let reason = "Couldn't make its folder: \(error.localizedDescription)"
@@ -358,14 +367,23 @@ enum TalkEnd: Equatable {
         }
         let agent = self.agent
         let root = self.root
-        // The team's md brief, at the missions root, named by stardate and mission: fixed at start, so reruns
-        // and debrief edits keep landing in the same file.
-        let briefFile = MissionFolder.briefFile(root: root, id: m.id, title: m.title, on: m.started)
+        // The team's md brief, in its day folder, named by stardate, commander and what it's about: fixed at
+        // start, so reruns and debrief edits keep landing in the same file.
+        let stardate = Stardate.string(on: m.started)
+        let briefFile = MissionFolder.briefFile(root: root, title: m.title, commander: m.leader?.name, on: m.started) { path in
+            if reservedBriefs.contains(path) { return true }
+            guard exists(path) else { return false }
+            // This mission's own brief (its frontmatter names it) is not a collision.
+            guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return true }
+            let named = MissionDebrief.metadata(in: text)?.missionNumber
+            return MissionLog.normalizedMissionNumber(named) != m.id
+        }
+        reservedBriefs.insert(briefFile)
         Task { [weak self] in
             let outcome: Result<ClaudeTurn, Error>
             do {
                 outcome = .success(try await agent.run(
-                    id: id, prompt: prompt, resume: resume, folder: m.folder, briefFile: briefFile,
+                    id: id, prompt: prompt, resume: resume, folder: m.folder, briefFile: briefFile, stardate: stardate,
                     leader: m.leader?.name, mode: mode,
                     permissions: { [weak self] in self?.heard(id, token, $0) },
                     progress: { [weak self] in self?.progressed(id, token, $0) }))
