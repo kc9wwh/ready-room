@@ -8,6 +8,8 @@ let terminalViewContractTests: [(String, () throws -> Void)] = [
     ("testTerminalFrameUsesDebriefDesign", testTerminalFrameUsesDebriefDesign),
     ("testTerminalPanelInsetsMatchDebriefSections", testTerminalPanelInsetsMatchDebriefSections),
     ("testTerminalGridSizingMatchesSnappedCells", testTerminalGridSizingMatchesSnappedCells),
+    ("testTerminalViewIsUnscaledAndCrisp", testTerminalViewIsUnscaledAndCrisp),
+    ("testTerminalSessionUsesTypographicLineHeight", testTerminalSessionUsesTypographicLineHeight),
     ("testTuiButtonMinimizesWhileOpen", testTuiButtonMinimizesWhileOpen),
     ("testMinimizeKeepsTheSession", testMinimizeKeepsTheSession),
 ]
@@ -26,15 +28,15 @@ func testTerminalDrawingSharesNerdFont() throws {
           "the font is 0xProto Nerd Font Mono Regular at size 12")
     check(session.contains("monospacedSystemFont(ofSize: 12"),
           "the fallback matches the chosen size")
-    check(live.contains("let font = TerminalSession.font"), "live drawing uses the grid sizing font")
-    check(offline.contains("let font = TerminalSession.font"), "offline drawing uses the grid sizing font")
+    check(live.contains("TerminalSession.font"), "live drawing uses the grid sizing font")
+    check(offline.contains("TerminalSession.font"), "offline drawing uses the grid sizing font")
 }
 
 /// A cell size off the pixel grid puts every colored background fill on a subpixel boundary,
 /// which antialiases into a faint line between each letter of a prompt segment.
 func testTerminalCellSizeSnapsToPixels() {
-    // 0xProto Nerd Font Mono at 13pt measures 8.06 × 18.304 — fractional at every scale.
-    let raw = CGSize(width: 8.06, height: 18.304)
+    // 0xProto Nerd Font Mono at 12pt measures 7.44 × 14.40 — fractional at every scale.
+    let raw = CGSize(width: 7.44, height: 14.40)
     for scale in [CGFloat(1), 2, 3] {
         let cell = CGSize(width: TerminalMetrics.snapToPixels(raw.width, screenScale: scale),
                           height: TerminalMetrics.snapToPixels(raw.height, screenScale: scale))
@@ -55,36 +57,57 @@ func testTerminalDrawingUsesPixelSnappedCells() throws {
     check(offline.contains("TerminalSession.cellSize(for:"), "offline drawing shares the snapped cell size")
 }
 
-/// The terminal panel is framed the way the debrief display is: RSection bars and rail, LCARS elbows, glass backdrop.
+/// The terminal panel uses a clean LCARS shell like the other flyouts: unified Raised shadow, CLOSE ✕ cap,
+/// sleek 20pt bottom bar without a bottom-left cap, and no solid slab behind the top bar or terminal content.
 func testTerminalFrameUsesDebriefDesign() throws {
     let frame = try String(contentsOfFile: "Sources/TerminalFlyoutViews.swift", encoding: .utf8)
-    check(frame.contains("RSection(theme:"), "the frame is built from the shared LCARS sections")
-    check(frame.contains("LCARSMetrics.elbow"), "the glass is cut to the same 38pt elbows as the debrief")
-    check(frame.contains("legacyRadius: 40"), "the non-glass backdrop matches the debrief card")
-    check(frame.contains("cfg.railWidth"), "the rail follows the configured width, like the debrief rail")
-    check(frame.contains("HIDE ✕"), "the close button is the debrief's bar cap")
-    check(!frame.contains("private func topBar") && !frame.contains("private func bottomBar"),
-          "no hand-rolled bars remain")
+    check(frame.contains("LCARSMetrics.elbow"), "the glass is cut to the same 38pt elbows as the other right-rail panels")
+    check(frame.contains("legacyRadius: 40"), "the non-glass backdrop matches the other pop-outs")
+    check(frame.contains("cfg.railWidth"), "the rail follows the configured width")
+    check(frame.contains("CLOSE ✕") && !frame.contains("HIDE ✕"), "the close cap is renamed CLOSE ✕")
+    check(frame.contains("compositingGroup().modifier(Raised())"), "shell pieces share one unified shadow")
+    check(!frame.contains("Color.clear.surface(t, logHex)"), "no solid slab behind the top bar and CLOSE cap")
+    check(!frame.contains(".modifier(Halo())"), "no drop-shadow Halo on terminal text")
+    check(!frame.contains("RSection(theme:"), "terminal uses its own clean LCARS shell without a bottom-left end cap")
+    check(frame.contains(".padding(.leading, LCARSMetrics.capRadius)"),
+          "black TUI and glass inset past the 10pt curved cap tips so caps extend cleanly")
 }
 
 func testTerminalPanelInsetsMatchDebriefSections() {
     let insets = TerminalMetrics.contentInsets(rail: 64)
-    check(insets.top == 30, "grid starts below the 20pt bar plus the section's 10pt content padding")
-    check(insets.left == 4, "grid starts at the section's leading content padding")
-    check(insets.bottom == 46, "grid ends above the 4pt section gap, the 36pt bottom section and its padding")
-    check(insets.right == 64 + 14, "grid stops at the configured rail plus the section's trailing padding")
-    check(TerminalMetrics.bottomSectionHeight == 36, "the bottom section is bar (20) plus padding (6 + 10)")
-    check(TerminalMetrics.sectionSpacing == 4, "sections separate by the debrief's 4pt gap")
+    check(insets.top == 28, "grid starts below the 20pt top bar plus 8pt padding")
+    check(insets.left == 18, "grid starts past the 10pt cap curve plus 8pt padding")
+    check(insets.bottom == 28, "grid ends above the 20pt bottom bar plus 8pt padding")
+    check(insets.right == 64 + 14, "grid stops at the configured rail plus 14pt trailing padding")
+    check(TerminalMetrics.bottomRailHeight == 42, "bottom rail fits the 38pt elbow and 22pt inner corner")
+    check(TerminalMetrics.sectionSpacing == 4, "rail segments separate by 4pt")
 }
 
 func testTerminalGridSizingMatchesSnappedCells() throws {
     let session = try String(contentsOfFile: "Sources/TerminalSession.swift", encoding: .utf8)
     check(session.contains("static func cellSize(for screenScale: CGFloat)"), "the session snaps the cell to the pixel grid")
     check(session.contains("TerminalMetrics.snapToPixels"), "snapping is shared with the pure metrics")
-    check(session.contains("gridSize(for panelSize: CGSize, rail: CGFloat"),
-          "grid sizing knows the configured rail")
-    check(session.contains("TerminalMetrics.contentInsets(rail: rail)"),
-          "grid sizing uses the section insets, so the text grid fits inside the frame")
+    check(session.contains("gridSize(forViewport"), "grid sizing measures the unscaled viewport directly")
+}
+
+func testTerminalViewIsUnscaledAndCrisp() throws {
+    let flyoutViews = try String(contentsOfFile: "Sources/TerminalFlyoutViews.swift", encoding: .utf8)
+    let live = try String(contentsOfFile: "Sources/TerminalView.swift", encoding: .utf8)
+    check(flyoutViews.contains("TerminalGeometry.viewportRect("), "TerminalView is positioned in unscaled viewport coords")
+    check(live.contains("override var isOpaque: Bool { true }"), "TerminalKeyView declares itself opaque")
+    check(live.contains("setShouldSmoothFonts(false)"), "CoreGraphics font smoothing is disabled on dark background")
+    check(live.contains("CTLineDraw"), "live terminal draws glyphs with CoreText")
+    check(live.contains("0xE0B0"), "built-in Powerline triangles are drawn pixel-exact")
+    check(live.contains("cellData.inverse") && live.contains("cellData.underline"), "live view renders inverse and underline")
+}
+
+func testTerminalSessionUsesTypographicLineHeight() throws {
+    let session = try String(contentsOfFile: "Sources/TerminalSession.swift", encoding: .utf8)
+    check(session.contains("CTFontGetAscent") && session.contains("CTFontGetDescent"),
+          "cell height uses typographic ascent + descent + leading")
+    check(!session.contains("boundingRectForFont"), "cell height does not inflate to boundingRectForFont")
+    check(session.contains("0xProtoNFM-Bold") && session.contains("0xProtoNFM-Italic"),
+          "session provides bold and italic Nerd Font variants")
 }
 
 private extension String {

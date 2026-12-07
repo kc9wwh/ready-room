@@ -52,8 +52,9 @@ final class TerminalFlyoutWindow {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         session.start(home: home)
         guard shown else { return } // Startup failure closes the flyout so the next click retries.
-        session.resize(to: CGSize(width: state.panelRect.width / state.scale, height: state.panelRect.height / state.scale),
-                       rail: CGFloat(model.cfg.railWidth), screenScale: screen.backingScaleFactor)
+        let viewport = TerminalGeometry.viewportRect(in: state.panelRect, rail: CGFloat(model.cfg.railWidth),
+                                                     inset: PanelBackdrop.inset(model.cfg), scale: state.scale)
+        session.resize(viewportSize: viewport.size, screenScale: screen.backingScaleFactor)
         window.open(focus: true) { [weak self] in
             self?.onFocusChange?(true)
             self?.focus()
@@ -97,12 +98,15 @@ final class TerminalFlyoutWindow {
         let columnMaxX = screen.frame.minX + CGFloat(model.cfg.left) + CGFloat(model.cfg.width) * s
         let panel = TerminalGeometry.terminalPanel(commsPanel: commsPanel, visible: screen.visibleFrame, scale: s,
                                                    anchorY: tuiAnchorY, columnMaxX: columnMaxX)
-        let placement = TerminalGeometry.connectorPlacement(panelScreenRect: panel, windowFrame: win, anchorY: tuiAnchorY)
+        let inset = PanelBackdrop.inset(model.cfg)
+        let placement = TerminalGeometry.connectorPlacement(panelScreenRect: panel, windowFrame: win,
+                                                            anchorY: tuiAnchorY, scale: s, inset: inset)
         state.scale = s
         state.anchorY = placement.barY
         state.panelRect = placement.panel
-        session.resize(to: CGSize(width: state.panelRect.width / s, height: state.panelRect.height / s),
-                       rail: CGFloat(model.cfg.railWidth), screenScale: screen.backingScaleFactor)
+        let viewport = TerminalGeometry.viewportRect(in: state.panelRect, rail: CGFloat(model.cfg.railWidth),
+                                                     inset: PanelBackdrop.inset(model.cfg), scale: s)
+        session.resize(viewportSize: viewport.size, screenScale: screen.backingScaleFactor)
     }
 
     func setViewRef(_ view: TerminalKeyView?) {

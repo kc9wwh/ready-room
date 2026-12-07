@@ -14,18 +14,20 @@ enum TerminalMetrics {
     static let barHeight: CGFloat = 14
     static let gap: CGFloat = 0
     static let rightMargin: CGFloat = 14
-    /// The terminal panel's frame is built from `RSection`s, like the debrief display; its rail follows
-    /// the configured column rail width.
+    /// The terminal panel's frame uses the same 20pt bars and 38pt right rail elbows as the other
+    /// right-rail pop-outs, with a sleek 20pt bottom bar and a 42pt bottom rail segment.
     static let frameBarHeight: CGFloat = 20
-    static let bottomSectionHeight: CGFloat = 36
+    static let innerCorner: CGFloat = 22
+    static let capRadius: CGFloat = 10
+    static let elbow: CGFloat = 38
+    static let bottomRailHeight: CGFloat = frameBarHeight + innerCorner
     static let sectionSpacing: CGFloat = 4
 
-    /// Grid insets inside the panel: the top section's bar (20) plus its content padding (10), the section's
-    /// leading padding (4), the trailing padding (14) plus the rail, and the bottom section (36) plus its
-    /// padding (6) and the 4pt gap between sections.
+    /// Grid insets inside the panel: 20pt top/bottom bars plus 8pt breathing room, left aligned inside
+    /// the 10pt cap curve plus 8pt padding, and the configured rail plus 14pt trailing padding on the right.
     static func contentInsets(rail: CGFloat) -> TerminalInsets {
-        TerminalInsets(top: frameBarHeight + 10, left: 4,
-                      bottom: sectionSpacing + bottomSectionHeight + 6, right: rail + 14)
+        TerminalInsets(top: frameBarHeight + 8, left: capRadius + 8,
+                       bottom: frameBarHeight + 8, right: rail + 14)
     }
 
     /// A value rounded up to the nearest whole pixel at the display's backing scale. A cell off the
@@ -82,6 +84,17 @@ enum TerminalGeometry {
                       height: max(0, panel.height - insets.top - insets.bottom))
     }
 
+    /// The unscaled screen-point viewport rect inside a scaled `panelRect`, so `TerminalKeyView`
+    /// renders at native 1:1 display points without SwiftUI `.scaleEffect` resampling.
+    static func viewportRect(in panelRect: CGRect, rail: CGFloat, inset: CGFloat, scale: CGFloat) -> CGRect {
+        let insets = TerminalMetrics.contentInsets(rail: rail)
+        let x = panelRect.minX + (inset + insets.left) * scale
+        let y = panelRect.minY + (inset + insets.top) * scale
+        let width = max(0, panelRect.width - (2 * inset + insets.left + insets.right) * scale)
+        let height = max(0, panelRect.height - (2 * inset + insets.top + insets.bottom) * scale)
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
     /// Reveal geometry for a panel attached to COMMS on its right. The closed mask is empty; the bar mask starts
     /// at the panel's right edge and grows toward COMMS; the open mask includes the panel, connector and shadows.
     static func leftGrow(panelRect rect: CGRect, windowSize: CGSize, anchorY: CGFloat,
@@ -108,12 +121,17 @@ enum TerminalGeometry {
         return CGRect(x: CGFloat(col) * cellSize.width, y: y, width: cellSize.width, height: cellSize.height)
     }
 
-    static func connectorPlacement(panelScreenRect: CGRect, windowFrame: CGRect, anchorY: CGFloat) -> TerminalConnectorPlacement {
+    static func connectorPlacement(panelScreenRect: CGRect, windowFrame: CGRect, anchorY: CGFloat,
+                                   scale: CGFloat = 1, inset: CGFloat = 0) -> TerminalConnectorPlacement {
         let panel = CGRect(x: panelScreenRect.minX - windowFrame.minX,
                            y: windowFrame.maxY - panelScreenRect.maxY,
                            width: panelScreenRect.width,
                            height: panelScreenRect.height)
-        let barY = windowFrame.maxY - anchorY
+        let rawBarY = windowFrame.maxY - anchorY
+        let halfBar = (TerminalMetrics.barHeight / 2) * scale
+        let minBarY = panel.minY + (inset + TerminalMetrics.elbow) * scale + halfBar
+        let maxBarY = panel.maxY - (inset + TerminalMetrics.bottomRailHeight + TerminalMetrics.sectionSpacing) * scale - halfBar
+        let barY = minBarY <= maxBarY ? min(max(rawBarY, minBarY), maxBarY) : panel.midY
         return TerminalConnectorPlacement(panel: panel, barY: barY, armLength: TerminalMetrics.connector)
     }
 }

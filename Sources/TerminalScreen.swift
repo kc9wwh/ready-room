@@ -13,6 +13,10 @@ struct TerminalStyle: Equatable {
     var foreground: TerminalColor = .default
     var background: TerminalColor = .default
     var bold = false
+    var dim = false
+    var italic = false
+    var underline = false
+    var inverse = false
 }
 
 /// One cell in the terminal grid.
@@ -22,6 +26,10 @@ struct TerminalCell: Equatable {
     var foreground: TerminalColor { style.foreground }
     var background: TerminalColor { style.background }
     var bold: Bool { style.bold }
+    var dim: Bool { style.dim }
+    var italic: Bool { style.italic }
+    var underline: Bool { style.underline }
+    var inverse: Bool { style.inverse }
 }
 
 /// A two-dimensional terminal screen with main/alternate buffers, scroll region, and cursor.
@@ -269,6 +277,22 @@ final class TerminalScreen {
 
     func setBold(_ bold: Bool) {
         style.bold = bold
+    }
+
+    func setDim(_ dim: Bool) {
+        style.dim = dim
+    }
+
+    func setItalic(_ italic: Bool) {
+        style.italic = italic
+    }
+
+    func setUnderline(_ underline: Bool) {
+        style.underline = underline
+    }
+
+    func setInverse(_ inverse: Bool) {
+        style.inverse = inverse
     }
 
     // MARK: - Modes

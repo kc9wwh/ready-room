@@ -206,7 +206,16 @@ final class TerminalParser {
             switch p {
             case 0: screen.resetStyle()
             case 1: screen.setBold(true)
-            case 22: screen.setBold(false)
+            case 2: screen.setDim(true)
+            case 3: screen.setItalic(true)
+            case 4: screen.setUnderline(true)
+            case 7: screen.setInverse(true)
+            case 22:
+                screen.setBold(false)
+                screen.setDim(false)
+            case 23: screen.setItalic(false)
+            case 24: screen.setUnderline(false)
+            case 27: screen.setInverse(false)
             case 30...37: screen.setForeground(.indexed16(UInt8(p - 30)))
             case 40...47: screen.setBackground(.indexed16(UInt8(p - 40)))
             case 90...97: screen.setForeground(.indexed16(UInt8(p - 90 + 8)))

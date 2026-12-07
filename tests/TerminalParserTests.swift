@@ -19,6 +19,7 @@ let terminalParserTests: [(String, () throws -> Void)] = [
     ("testUnknownSequenceDoesNotLeak", testParserUnknownSequenceDoesNotLeak),
     ("testLargePromptOutputIsNotQuadratic", testParserLargePromptOutputIsNotQuadratic),
     ("testParserReplaysRealTUIStream", testParserReplaysRealTUIStream),
+    ("testParserSGRReverseAndStyles", testParserSGRReverseAndStyles),
 ]
 
 private func parse(_ string: String) -> TerminalScreen {
@@ -179,4 +180,20 @@ func testParserReplaysRealTUIStream() throws {
     check(rowText(15).contains("Ask anything"), "the composer row lands where the app painted it")
     check(rowText(19).contains("ctrl+p commands"), "the footer row lands where the app painted it")
     check(screen.cursor.row == 15 && screen.cursor.col == 10, "the cursor rests in the composer: \(screen.cursor)")
+}
+
+func testParserSGRReverseAndStyles() {
+    let screen = parse("\u{001B}[1;2;3;4;7mA\u{001B}[22mB\u{001B}[23mC\u{001B}[24mD\u{001B}[27mE\u{001B}[0mF")
+    let a = screen.cellAt(row: 0, col: 0)!
+    check(a.bold && a.dim && a.italic && a.underline && a.inverse, "SGR 1;2;3;4;7 sets all styles: \(a.style)")
+    let b = screen.cellAt(row: 0, col: 1)!
+    check(!b.bold && !b.dim && b.italic && b.underline && b.inverse, "SGR 22 clears bold and dim: \(b.style)")
+    let c = screen.cellAt(row: 0, col: 2)!
+    check(!c.italic && c.underline && c.inverse, "SGR 23 clears italic: \(c.style)")
+    let d = screen.cellAt(row: 0, col: 3)!
+    check(!d.underline && d.inverse, "SGR 24 clears underline: \(d.style)")
+    let e = screen.cellAt(row: 0, col: 4)!
+    check(!e.inverse, "SGR 27 clears inverse: \(e.style)")
+    let f = screen.cellAt(row: 0, col: 5)!
+    check(f.style == TerminalStyle(), "SGR 0 resets all styles: \(f.style)")
 }

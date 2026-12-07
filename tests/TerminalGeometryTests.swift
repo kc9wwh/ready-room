@@ -17,6 +17,8 @@ let terminalGeometryTests: [(String, () throws -> Void)] = [
     ("testPanelAvoidsLeftColumn", testPanelAvoidsLeftColumn),
     ("testTerminalContentRectMatchesFrameInsets", testTerminalContentRectMatchesFrameInsets),
     ("testConnectorPlacementUsesTopLeftWindowCoordinates", testConnectorPlacementUsesTopLeftWindowCoordinates),
+    ("testViewportRectScalesWithPanel", testViewportRectScalesWithPanel),
+    ("testConnectorPlacementClearsBottomSeamAndElbows", testConnectorPlacementClearsBottomSeamAndElbows),
 ]
 
 private let screen = CGRect(x: 0, y: 0, width: 1920, height: 1080)
@@ -139,15 +141,15 @@ func testPanelAvoidsLeftColumn() {
 func testTerminalContentRectMatchesFrameInsets() {
     let rail: CGFloat = 64
     let insets = TerminalMetrics.contentInsets(rail: rail)
-    check(insets.top == 30 && insets.bottom == 46,
-          "grid clears the top bar and the bottom section")
-    check(insets.left == 4 && insets.right == rail + 14,
-          "grid clears the section paddings and stops at the configured rail")
+    check(insets.top == 28 && insets.bottom == 28,
+          "grid clears the 20pt top and bottom bars with symmetric 8pt padding")
+    check(insets.left == 18 && insets.right == rail + 14,
+          "grid aligns inside the 10pt cap curve plus 8pt padding and stops at the configured rail plus trailing padding")
     let content = TerminalGeometry.contentRect(in: growRect, rail: rail)
     check(content.origin == CGPoint(x: growRect.minX + insets.left, y: growRect.minY + insets.top),
-          "content starts at the section's padded origin")
+          "content starts at the padded origin")
     check(content.width == growRect.width - insets.left - insets.right, "content width excludes rail and paddings")
-    check(content.height == growRect.height - insets.top - insets.bottom, "content height excludes bars and the bottom section")
+    check(content.height == growRect.height - insets.top - insets.bottom, "content height excludes top and bottom bars")
 }
 
 func testConnectorPlacementUsesTopLeftWindowCoordinates() {
@@ -156,4 +158,41 @@ func testConnectorPlacementUsesTopLeftWindowCoordinates() {
     check(placement.panel.origin == CGPoint(x: growRect.minX - window.minX, y: window.maxY - growRect.maxY),
           "panel origin converts from bottom-left screen coordinates to top-left window coordinates")
     check(placement.barY == window.maxY - 500, "anchor uses the same top-left conversion")
+}
+
+func testViewportRectScalesWithPanel() {
+    let rail: CGFloat = 64
+    let inset: CGFloat = 10
+    let scale: CGFloat = 1.5
+    let panel = CGRect(x: 100, y: 50, width: 840 * scale, height: 560 * scale)
+    let vp = TerminalGeometry.viewportRect(in: panel, rail: rail, inset: inset, scale: scale)
+    let insets = TerminalMetrics.contentInsets(rail: rail)
+    check(abs(vp.minX - (100 + (inset + insets.left) * scale)) < 0.001, "scaled minX \(vp.minX)")
+    check(abs(vp.minY - (50 + (inset + insets.top) * scale)) < 0.001, "scaled minY \(vp.minY)")
+    check(abs(vp.width - (840 - 2 * inset - insets.left - insets.right) * scale) < 0.001, "scaled width \(vp.width)")
+    check(abs(vp.height - (560 - 2 * inset - insets.top - insets.bottom) * scale) < 0.001, "scaled height \(vp.height)")
+}
+
+func testConnectorPlacementClearsBottomSeamAndElbows() {
+    let window = TerminalGeometry.coverLeftFrame(commsPanel: comms, visible: visible)
+    let scale: CGFloat = 1.25
+    let inset: CGFloat = 0
+    let panel = CGRect(x: 400, y: 100, width: 840 * scale, height: 560 * scale)
+    // Anchor near the bottom ZSH rail / seam: arm bottom in top-left window coords must stay above the 4pt gap.
+    let lowAnchorY = panel.minY + 20 * scale
+    let low = TerminalGeometry.connectorPlacement(panelScreenRect: panel, windowFrame: window,
+                                                  anchorY: lowAnchorY, scale: scale, inset: inset)
+    let seamTopInWindow = (window.maxY - panel.maxY) + panel.height - (inset + TerminalMetrics.bottomRailHeight + TerminalMetrics.sectionSpacing) * scale
+    let armBottom = low.barY + (TerminalMetrics.barHeight / 2) * scale
+    check(armBottom <= seamTopInWindow + 0.001,
+          "arm bottom \(armBottom) stays above the TUI/ZSH seam \(seamTopInWindow)")
+
+    // Anchor near the top elbow: arm top must clear the 38pt elbow.
+    let highAnchorY = panel.maxY - 10 * scale
+    let high = TerminalGeometry.connectorPlacement(panelScreenRect: panel, windowFrame: window,
+                                                   anchorY: highAnchorY, scale: scale, inset: inset)
+    let elbowBottomInWindow = (window.maxY - panel.maxY) + (inset + TerminalMetrics.elbow) * scale
+    let armTop = high.barY - (TerminalMetrics.barHeight / 2) * scale
+    check(armTop >= elbowBottomInWindow - 0.001,
+          "arm top \(armTop) clears the top elbow \(elbowBottomInWindow)")
 }

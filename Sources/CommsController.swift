@@ -340,8 +340,9 @@ final class CommsController {
         relayoutTerminal()
         guard let screen = columnScreen,
               let tuiCenter = sidePanelState.tuiAnchorY else { return }
-        let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: CGFloat(app.cfg.scale))
-        let screenY = panel.maxY - tuiCenter
+        let scale = CGFloat(app.cfg.scale)
+        let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
+        let screenY = panel.maxY - tuiCenter * scale
         if terminalFlyout == nil { terminalFlyout = makeTerminalFlyout() }
         terminalFlyout?.open(commsPanel: panel, tuiAnchorY: screenY, on: screen)
     }
@@ -366,8 +367,9 @@ final class CommsController {
         guard let flyout = terminalFlyout, flyout.isOpen,
               let screen = columnScreen,
               let tuiCenter = sidePanelState.tuiAnchorY else { return }
-        let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: CGFloat(app.cfg.scale))
-        let screenY = panel.maxY - tuiCenter
+        let scale = CGFloat(app.cfg.scale)
+        let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
+        let screenY = panel.maxY - tuiCenter * scale
         flyout.relayout(commsPanel: panel, tuiAnchorY: screenY, on: screen)
     }
 
