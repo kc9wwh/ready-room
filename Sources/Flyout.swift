@@ -197,6 +197,15 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
         return win
     }
 
+    /// Sizes the window from the screen's left edge to the COMMS panel's left edge, top to bottom.
+    @discardableResult
+    func coverLeft(of commsPanel: CGRect, on screen: NSScreen) -> CGRect {
+        let win = TerminalGeometry.coverLeftFrame(commsPanel: commsPanel, visible: screen.visibleFrame)
+        panel.setFrame(win, display: true)
+        underlay.setFrame(win, display: true)
+        return win
+    }
+
     // MARK: Float while focused
 
     func windowDidBecomeKey(_ notification: Notification) { updateLevel() }

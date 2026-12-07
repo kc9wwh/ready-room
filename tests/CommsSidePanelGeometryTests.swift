@@ -6,6 +6,9 @@ let commsSidePanelTests: [(String, () throws -> Void)] = [
     ("testSidePanelMatchesLeftPanelFrame", testSidePanelMatchesLeftPanelFrame),
     ("testRevealDelays", testRevealDelays),
     ("testSidePanelShowStep", testSidePanelShowStep),
+    ("testSixSectionMetrics", testSixSectionMetrics),
+    ("testSixSectionLayoutNaturalMissions", testSixSectionLayoutNaturalMissions),
+    ("testSixSectionLayoutConstrainedMissions", testSixSectionLayoutConstrainedMissions),
     ("testDebriefSitsLeftOfPanel", testDebriefSitsLeftOfPanel),
     ("testDebriefNeverCoversPanel", testDebriefNeverCoversPanel),
     ("testDebriefScales", testDebriefScales),
@@ -21,6 +24,41 @@ let commsSidePanelTests: [(String, () throws -> Void)] = [
 
 private let idleStates: [CommsState] = [.standby, .needsApproval([]), .error(CommsProblem(title: "FAULT", fix: nil))]
 private let liveStates: [CommsState] = [.listening, .transcribing, .working, .speaking, .awaitingApproval(ask("r1"))]
+
+func testSixSectionMetrics() {
+    check(CommsSidePanelMetrics.sections == 6, "sections == 6")
+    check(CommsSidePanelMetrics.quickIndex == 4, "quickIndex == 4")
+    check(CommsSidePanelMetrics.sysIndex == 5, "sysIndex == 5")
+    check(abs(CommsSidePanelMetrics.openDelay(5) - 0.45) < 1e-9, "openDelay(5) == 0.45")
+    check(abs(CommsSidePanelMetrics.closeDelay(0) - 0.25) < 1e-9, "closeDelay(0) == 0.25")
+    check(CommsSidePanelMetrics.closeDelay(5) == 0, "closeDelay(5) == 0")
+    check(abs(CommsSidePanelMetrics.closeTotal - 0.45) < 1e-9, "closeTotal == 0.45")
+}
+
+func testSixSectionLayoutNaturalMissions() {
+    let heights = CommsSidePanelLayout.heights(
+        boundsHeight: 900,
+        natural: [80, 120, 200, 60, 44, 80],
+        spacing: 4,
+        logMinimum: 120
+    )
+    let expected: [CGFloat] = [80, 120, 200, 356, 44, 80]
+    check(heights == expected, "natural missions: \(heights) != \(expected)")
+}
+
+func testSixSectionLayoutConstrainedMissions() {
+    let heights = CommsSidePanelLayout.heights(
+        boundsHeight: 500,
+        natural: [80, 120, 200, 60, 44, 80],
+        spacing: 4,
+        logMinimum: 120
+    )
+    let header: CGFloat = 80, voice: CGFloat = 120, quick: CGFloat = 44, sys: CGFloat = 80
+    let rest = max(0, 500 - header - voice - quick - sys - 4 * 5)
+    check(rest == 156, "rest \(rest)")
+    check(heights[2] < 200 && heights[3] == 120, "missions shrank and log kept minimum: \(heights)")
+    check(heights[2] + heights[3] == rest, "missions + log == rest")
+}
 
 func testSidePanelFloatsWhileLive() {
     typealias F = CommsSidePanelFloat
@@ -120,9 +158,9 @@ func testSidePanelMatchesLeftPanelFrame() {
 }
 
 func testRevealDelays() {
-    check(CommsSidePanelMetrics.openDelay(0) == 0 && abs(CommsSidePanelMetrics.openDelay(4) - 0.36) < 1e-9, "open stagger")
-    check(abs(CommsSidePanelMetrics.closeDelay(0) - 0.2) < 1e-9 && CommsSidePanelMetrics.closeDelay(4) == 0, "close order")
-    check(abs(CommsSidePanelMetrics.closeTotal - 0.4) < 1e-9, "close total")
+    check(CommsSidePanelMetrics.openDelay(0) == 0 && abs(CommsSidePanelMetrics.openDelay(5) - 0.45) < 1e-9, "open stagger")
+    check(abs(CommsSidePanelMetrics.closeDelay(0) - 0.25) < 1e-9 && CommsSidePanelMetrics.closeDelay(5) == 0, "close order")
+    check(abs(CommsSidePanelMetrics.closeTotal - 0.45) < 1e-9, "close total")
 }
 
 func testDebriefSitsLeftOfPanel() {

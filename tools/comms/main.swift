@@ -474,6 +474,10 @@ MainActor.assumeIsolated {
                height: SidePanelScene.height, crop: SidePanelScene.height, scale: 2, to: "\(out)/comms-panel-\(scene.name).png")
     }
     renderMissionScenes(model: model, spectrum: spectrum, opened: opened, out: out)
+    // Offline terminal render: representative screen inside the right-rail frame with a connector.
+    render(TerminalOfflineScene(model: model), width: TerminalMetrics.defaultSize.width + TerminalMetrics.connector,
+           height: TerminalMetrics.defaultSize.height, crop: TerminalMetrics.defaultSize.height, scale: 2,
+           to: "\(out)/comms-terminal.png")
     try? FileManager.default.removeItem(at: scratch)
 }
 

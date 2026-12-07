@@ -4,7 +4,9 @@ import Foundation
 /// Sizes, placement and reveal timings of the COMMS side panel (unscaled points; multiply by `layout.scale`).
 enum CommsSidePanelMetrics {
     static let width: CGFloat = 360, right: CGFloat = 14, top: CGFloat = 6, bottom: CGFloat = 14, rail: CGFloat = 64
-    static let sections = 5
+    static let sections = 6
+    static let quickIndex = 4
+    static let sysIndex = 5
     static let openDuration = 0.28, openStagger = 0.09, closeDuration = 0.2, closeStagger = 0.05
 
     /// Seconds before section `section` starts clipping in (top section first).
@@ -31,6 +33,21 @@ enum CommsSidePanelMetrics {
         let h = max(200, visible.maxY - top - y)
         let w = max(0, min(width * scale, visible.width - 2 * margin))
         return CGRect(x: visible.maxX - margin - w, y: y, width: w, height: h)
+    }
+}
+
+/// Pure six-section layout for the COMMS side panel: header, voice, missions, log, quick, sys.
+enum CommsSidePanelLayout {
+    /// Returns section heights in [header, voice, missions, log, quick, sys] order.
+    /// Fixed sections are header, voice, quick, sys; the remaining vertical space is split between
+    /// MISSIONS (up to its natural height) and LOG (at least `logMinimum`).
+    static func heights(boundsHeight: CGFloat, natural: [CGFloat], spacing: CGFloat, logMinimum: CGFloat) -> [CGFloat] {
+        guard natural.count == CommsSidePanelMetrics.sections else { return natural }
+        let header = natural[0], voice = natural[1], quick = natural[4], sys = natural[5]
+        let rest = max(0, boundsHeight - header - voice - quick - sys - spacing * 5)
+        let missions = min(natural[2], max(0, rest - logMinimum))
+        let log = rest - missions
+        return [header, voice, missions, log, quick, sys]
     }
 }
 

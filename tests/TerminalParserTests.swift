@@ -1,0 +1,141 @@
+import Foundation
+
+let terminalParserTests: [(String, () throws -> Void)] = [
+    ("testHelloWorld", testParserHelloWorld),
+    ("testClearScreen", testParserClearScreen),
+    ("testCursorPosition", testParserCursorPosition),
+    ("testRedText", testParserRedText),
+    ("testSplitUTF8", testParserSplitUTF8),
+    ("testSplitCSI", testParserSplitCSI),
+    ("testSplitOSC", testParserSplitOSC),
+    ("testScrollRegion", testParserScrollRegion),
+    ("testAlternateScreen", testParserAlternateScreen),
+    ("testCursorVisibility", testParserCursorVisibility),
+    ("testApplicationCursor", testParserApplicationCursor),
+    ("testBracketedPaste", testParserBracketedPaste),
+    ("testDeviceAttributes", testParserDeviceAttributes),
+    ("testDeviceAttributesResponseDoesNotLoop", testParserDeviceAttributesResponseDoesNotLoop),
+    ("testCursorPositionReport", testParserCursorPositionReport),
+    ("testUnknownSequenceDoesNotLeak", testParserUnknownSequenceDoesNotLeak),
+]
+
+private func parse(_ string: String) -> TerminalScreen {
+    let screen = TerminalScreen(cols: 80, rows: 24)
+    let parser = TerminalParser(screen: screen)
+    parser.feed(Data(string.utf8))
+    return screen
+}
+
+func testParserHelloWorld() {
+    let screen = parse("hello\r\nworld")
+    check(screen.cellAt(row: 0, col: 0)?.char == "h", "row0")
+    check(screen.cellAt(row: 1, col: 0)?.char == "w", "row1")
+}
+
+func testParserClearScreen() {
+    let screen = parse("hello\u{001B}[2Jx")
+    check(screen.cellAt(row: 0, col: 0)?.char == "x", "only x remains")
+    check(screen.cursor.row == 0 && screen.cursor.col == 1, "cursor after x")
+}
+
+func testParserCursorPosition() {
+    let screen = parse("\u{001B}[3;5Hx")
+    check(screen.cursor.row == 2 && screen.cursor.col == 5, "cursor \(screen.cursor)")
+    check(screen.cellAt(row: 2, col: 4)?.char == "x", "x at 3,5")
+}
+
+func testParserRedText() {
+    let screen = parse("\u{001B}[31mred")
+    check(screen.cellAt(row: 0, col: 0)?.foreground == .indexed16(1), "red foreground")
+}
+
+func testParserSplitUTF8() {
+    let screen = TerminalScreen(cols: 80, rows: 24)
+    let parser = TerminalParser(screen: screen)
+    let bytes = Data("é".utf8)
+    parser.feed(Data([bytes[0]]))
+    parser.feed(Data([bytes[1]]))
+    check(screen.cellAt(row: 0, col: 0)?.char == "é", "split utf-8")
+}
+
+func testParserSplitCSI() {
+    let screen = TerminalScreen(cols: 80, rows: 24)
+    let parser = TerminalParser(screen: screen)
+    parser.feed(Data("\u{001B}[".utf8))
+    parser.feed(Data("2J".utf8))
+    check(screen.cellAt(row: 0, col: 0)?.char.isEmpty != false, "clear applied")
+}
+
+func testParserSplitOSC() {
+    let screen = TerminalScreen(cols: 80, rows: 24)
+    let parser = TerminalParser(screen: screen)
+    parser.feed(Data("\u{001B}]0;".utf8))
+    parser.feed(Data("title\u{0007}".utf8))
+    parser.feed(Data("x".utf8))
+    check(screen.cellAt(row: 0, col: 0)?.char == "x", "osc consumed")
+}
+
+func testParserScrollRegion() {
+    let screen = parse("\u{001B}[2;5r\u{001B}[5;1Ha\n")
+    check(screen.cellAt(row: 3, col: 0)?.char == "a", "scrolled within region")
+}
+
+func testParserAlternateScreen() {
+    let screen = TerminalScreen(cols: 80, rows: 24)
+    let parser = TerminalParser(screen: screen)
+    parser.feed(Data("main".utf8))
+    parser.feed(Data("\u{001B}[?1049h".utf8))
+    parser.feed(Data("alt".utf8))
+    check(screen.cellAt(row: 0, col: 0)?.char == "a", "alt")
+    parser.feed(Data("\u{001B}[?1049l".utf8))
+    check(screen.cellAt(row: 0, col: 0)?.char == "m", "main restored")
+}
+
+func testParserCursorVisibility() {
+    let screen = parse("\u{001B}[?25l")
+    check(screen.cursorVisible == false, "hidden")
+}
+
+func testParserApplicationCursor() {
+    let screen = TerminalScreen(cols: 80, rows: 24)
+    let parser = TerminalParser(screen: screen)
+    parser.feed(Data("\u{001B}[?1h".utf8))
+    parser.feed(Data("\u{001B}[?1l".utf8))
+    check(screen.applicationCursor == false, "app cursor off")
+}
+
+func testParserBracketedPaste() {
+    let screen = parse("\u{001B}[?2004h")
+    check(screen.bracketedPaste == true, "bracketed paste on")
+}
+
+func testParserDeviceAttributes() {
+    var response: Data?
+    let screen = TerminalScreen(cols: 80, rows: 24)
+    let parser = TerminalParser(screen: screen) { data in response = data }
+    parser.feed(Data("\u{001B}[c".utf8))
+    let text = String(decoding: response ?? Data(), as: UTF8.self)
+    check(text.contains("\u{001B}[?1;2c"), "device attributes response \(text)")
+}
+
+func testParserDeviceAttributesResponseDoesNotLoop() {
+    var responses = [Data]()
+    let screen = TerminalScreen(cols: 80, rows: 24)
+    let parser = TerminalParser(screen: screen) { data in responses.append(data) }
+    parser.feed(Data("\u{001B}[?1;2c".utf8))
+    check(responses.isEmpty, "a device attributes response must not trigger another response")
+}
+
+func testParserCursorPositionReport() {
+    var response: Data?
+    let screen = TerminalScreen(cols: 80, rows: 24)
+    let parser = TerminalParser(screen: screen) { data in response = data }
+    parser.feed(Data("\u{001B}[6n".utf8))
+    let text = String(decoding: response ?? Data(), as: UTF8.self)
+    check(text.hasPrefix("\u{001B}[1;1R"), "cursor position response \(text)")
+}
+
+func testParserUnknownSequenceDoesNotLeak() {
+    let screen = parse("\u{001B}[99z\u{001B}[?9999h\u{001B}]99;xx\u{0007}visible")
+    check(screen.cellAt(row: 0, col: 0)?.char == "v", "unknown sequences consumed")
+}

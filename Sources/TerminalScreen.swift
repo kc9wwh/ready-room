@@ -1,0 +1,396 @@
+import Foundation
+
+/// A terminal color used for cell styling.
+enum TerminalColor: Equatable {
+    case `default`
+    case indexed16(UInt8)
+    case indexed256(UInt8)
+    case trueColor(r: UInt8, g: UInt8, b: UInt8)
+}
+
+/// Style carried by a cell.
+struct TerminalStyle: Equatable {
+    var foreground: TerminalColor = .default
+    var background: TerminalColor = .default
+    var bold = false
+}
+
+/// One cell in the terminal grid.
+struct TerminalCell: Equatable {
+    var char: String = ""
+    var style: TerminalStyle = TerminalStyle()
+    var foreground: TerminalColor { style.foreground }
+    var background: TerminalColor { style.background }
+    var bold: Bool { style.bold }
+}
+
+/// A two-dimensional terminal screen with main/alternate buffers, scroll region, and cursor.
+final class TerminalScreen {
+    private(set) var cols: Int
+    private(set) var rows: Int
+    private var mainCells: [[TerminalCell]]
+    private var altCells: [[TerminalCell]]?
+    private var mainCursor = TerminalCursor()
+    private var altCursor: TerminalCursor?
+    private var savedCursor = TerminalCursor()
+    private var mainStyle = TerminalStyle()
+    private var altStyle: TerminalStyle?
+
+    private(set) var cursor: TerminalCursor
+    private var cells: [[TerminalCell]]
+    private var style: TerminalStyle
+
+    private var scrollTop: Int = 0
+    private var scrollBottom: Int = 0
+
+    var cursorVisible = true
+    var applicationCursor = false
+    var bracketedPaste = false
+    var autoWrap = true
+
+    var usingAlternateScreen: Bool { altCells != nil }
+
+    init(cols: Int, rows: Int) {
+        self.cols = max(1, cols)
+        self.rows = max(1, rows)
+        self.mainCells = TerminalScreen.blankCells(cols: self.cols, rows: self.rows)
+        self.cells = TerminalScreen.blankCells(cols: self.cols, rows: self.rows)
+        self.cursor = TerminalCursor()
+        self.style = TerminalStyle()
+        self.scrollBottom = self.rows - 1
+    }
+
+    // MARK: - Writing and cursor motion
+
+    func write(_ text: String) {
+        for scalar in text.unicodeScalars {
+            writeScalar(scalar)
+        }
+    }
+
+    func writeScalar(_ scalar: Unicode.Scalar) {
+        let s = String(scalar)
+        switch scalar.value {
+        case 0x0A:
+            lineFeed()
+        case 0x0D:
+            carriageReturn()
+        case 0x08:
+            moveCursorLeft(1)
+        case 0x09:
+            tab()
+        case 0x07:
+            break // BEL
+        default:
+            guard scalar.value >= 0x20 || scalar.value == 0x09 else { return }
+            if autoWrap && cursor.col >= cols {
+                cursor.col = 0
+                lineFeed()
+            }
+            if cursor.row < rows && cursor.col < cols {
+                cells[cursor.row][cursor.col] = TerminalCell(char: s, style: style)
+                cursor.col += 1
+            }
+        }
+    }
+
+    func lineFeed() {
+        if cursor.row == scrollBottom {
+            scrollUp()
+        } else if cursor.row < rows - 1 {
+            cursor.row += 1
+        }
+    }
+
+    func carriageReturn() {
+        cursor.col = 0
+    }
+
+    func tab() {
+        let next = (cursor.col / 8 + 1) * 8
+        cursor.col = min(next, cols - 1)
+    }
+
+    func moveCursorUp(_ n: Int) {
+        cursor.row = max(scrollTop, cursor.row - max(1, n))
+    }
+
+    func moveCursorDown(_ n: Int) {
+        cursor.row = min(scrollBottom, cursor.row + max(1, n))
+    }
+
+    func moveCursorLeft(_ n: Int) {
+        cursor.col = max(0, cursor.col - max(1, n))
+    }
+
+    func moveCursorRight(_ n: Int) {
+        cursor.col = min(cols - 1, cursor.col + max(1, n))
+    }
+
+    func moveCursorToColumn(_ col: Int) {
+        cursor.col = max(0, min(cols - 1, col - 1))
+    }
+
+    func setCursor(row: Int, col: Int) {
+        cursor.row = max(0, min(rows - 1, row))
+        cursor.col = max(0, min(cols - 1, col))
+    }
+
+    func setCursorFromOneBased(row: Int, col: Int) {
+        setCursor(row: row - 1, col: col - 1)
+    }
+
+    func saveCursor() {
+        savedCursor = cursor
+    }
+
+    func restoreCursor() {
+        cursor = savedCursor
+    }
+
+    // MARK: - Erase and scrolling
+
+    func clearDisplay() {
+        cells = TerminalScreen.blankCells(cols: cols, rows: rows)
+        cursor = TerminalCursor()
+        savedCursor = TerminalCursor()
+    }
+
+    func clearToEndOfScreen() {
+        for c in cursor.col..<cols { cells[cursor.row][c] = TerminalCell() }
+        for r in (cursor.row + 1)..<rows {
+            for c in 0..<cols { cells[r][c] = TerminalCell() }
+        }
+    }
+
+    func clearToStartOfScreen() {
+        for c in 0...cursor.col { cells[cursor.row][c] = TerminalCell() }
+        for r in 0..<cursor.row {
+            for c in 0..<cols { cells[r][c] = TerminalCell() }
+        }
+    }
+
+    func clearLine() {
+        for c in 0..<cols { cells[cursor.row][c] = TerminalCell() }
+    }
+
+    func clearToEndOfLine() {
+        for c in cursor.col..<cols { cells[cursor.row][c] = TerminalCell() }
+    }
+
+    func clearToStartOfLine() {
+        for c in 0...cursor.col { cells[cursor.row][c] = TerminalCell() }
+    }
+
+    func eraseCharacters(_ n: Int) {
+        let count = max(1, n)
+        for i in 0..<count {
+            let col = cursor.col + i
+            guard col < cols else { break }
+            cells[cursor.row][col] = TerminalCell()
+        }
+    }
+
+    func setScrollRegion(top: Int, bottom: Int) {
+        let t = max(1, top)
+        let b = min(rows, bottom)
+        guard t < b else { return }
+        scrollTop = t - 1
+        scrollBottom = b - 1
+    }
+
+    func scrollUp() {
+        let removed = cells.remove(at: scrollTop)
+        let blankRow = Array(repeating: TerminalCell(), count: cols)
+        cells.insert(blankRow, at: scrollBottom)
+        // Discard removed to keep memory bounded.
+        _ = removed
+    }
+
+    func scrollDown() {
+        let removed = cells.remove(at: scrollBottom)
+        let blankRow = Array(repeating: TerminalCell(), count: cols)
+        cells.insert(blankRow, at: scrollTop)
+        _ = removed
+    }
+
+    func insertLines(_ n: Int) {
+        let count = max(1, n)
+        for _ in 0..<count {
+            guard cursor.row <= scrollBottom else { break }
+            cells.insert(Array(repeating: TerminalCell(), count: cols), at: cursor.row)
+            cells.remove(at: scrollBottom + 1)
+        }
+    }
+
+    func deleteLines(_ n: Int) {
+        let count = max(1, n)
+        for _ in 0..<count {
+            guard cursor.row <= scrollBottom else { break }
+            cells.remove(at: cursor.row)
+            cells.insert(Array(repeating: TerminalCell(), count: cols), at: scrollBottom)
+        }
+    }
+
+    func insertCharacters(_ n: Int) {
+        let count = max(1, n)
+        var row = cells[cursor.row]
+        for _ in 0..<count {
+            row.insert(TerminalCell(), at: cursor.col)
+            row.removeLast()
+        }
+        cells[cursor.row] = row
+    }
+
+    func deleteCharacters(_ n: Int) {
+        let count = max(1, n)
+        var row = cells[cursor.row]
+        for _ in 0..<count {
+            guard cursor.col < row.count else { break }
+            row.remove(at: cursor.col)
+            row.append(TerminalCell())
+        }
+        cells[cursor.row] = row
+    }
+
+    // MARK: - Style and color
+
+    func resetStyle() {
+        style = TerminalStyle()
+    }
+
+    func setForeground(_ color: TerminalColor) {
+        style.foreground = color
+    }
+
+    func setBackground(_ color: TerminalColor) {
+        style.background = color
+    }
+
+    func setBold(_ bold: Bool) {
+        style.bold = bold
+    }
+
+    // MARK: - Modes
+
+    func setCursorVisible(_ visible: Bool) {
+        cursorVisible = visible
+    }
+
+    func setApplicationCursor(_ app: Bool) {
+        applicationCursor = app
+    }
+
+    func setBracketedPaste(_ enabled: Bool) {
+        bracketedPaste = enabled
+    }
+
+    func setAutoWrap(_ wrap: Bool) {
+        autoWrap = wrap
+    }
+
+    // MARK: - Alternate screen
+
+    func useAlternateScreen(_ use: Bool) {
+        if use && !usingAlternateScreen {
+            altCells = TerminalScreen.blankCells(cols: cols, rows: rows)
+            altCursor = TerminalCursor()
+            altStyle = TerminalStyle()
+            swapToAlternate()
+        } else if !use && usingAlternateScreen {
+            swapToMain()
+            altCells = nil
+            altCursor = nil
+            altStyle = nil
+        }
+    }
+
+    private func swapToAlternate() {
+        mainCells = cells
+        mainCursor = cursor
+        mainStyle = style
+        cells = altCells!
+        cursor = altCursor!
+        style = altStyle!
+        scrollTop = 0
+        scrollBottom = rows - 1
+    }
+
+    private func swapToMain() {
+        altCells = cells
+        altCursor = cursor
+        altStyle = style
+        cells = mainCells
+        cursor = mainCursor
+        style = mainStyle
+        scrollTop = 0
+        scrollBottom = rows - 1
+    }
+
+    // MARK: - Resize
+
+    func resize(cols newCols: Int, rows newRows: Int) {
+        let nc = max(1, newCols)
+        let nr = max(1, newRows)
+        func resized(_ original: [[TerminalCell]]) -> [[TerminalCell]] {
+            var result = [[TerminalCell]]()
+            for r in 0..<nr {
+                var row = [TerminalCell]()
+                for c in 0..<nc {
+                    if r < original.count && c < original[r].count {
+                        row.append(original[r][c])
+                    } else {
+                        row.append(TerminalCell())
+                    }
+                }
+                result.append(row)
+            }
+            return result
+        }
+        mainCells = resized(mainCells)
+        if usingAlternateScreen {
+            altCells = resized(altCells!)
+            cells = altCells!
+        } else {
+            cells = resized(cells)
+        }
+        self.cols = nc
+        self.rows = nr
+        cursor.row = min(cursor.row, nr - 1)
+        cursor.col = min(cursor.col, nc - 1)
+        scrollTop = 0
+        scrollBottom = nr - 1
+    }
+
+    // MARK: - Queries
+
+    func cursorPositionReport() -> Data {
+        Data("\u{001B}[\(cursor.row + 1);\(cursor.col + 1)R".utf8)
+    }
+
+    func deviceAttributes() -> Data {
+        Data("\u{001B}[?1;2c".utf8)
+    }
+
+    func statusReport() -> Data {
+        Data("\u{001B}[0n".utf8)
+    }
+
+    // MARK: - Access
+
+    func cellAt(row: Int, col: Int) -> TerminalCell? {
+        guard row >= 0, row < rows, col >= 0, col < cols else { return nil }
+        return cells[row][col]
+    }
+
+    // MARK: - Helpers
+
+    private static func blankCells(cols: Int, rows: Int) -> [[TerminalCell]] {
+        Array(repeating: Array(repeating: TerminalCell(), count: cols), count: rows)
+    }
+}
+
+struct TerminalCursor: Equatable {
+    var row = 0
+    var col = 0
+}
