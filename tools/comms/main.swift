@@ -24,7 +24,7 @@ import SwiftUI
 @MainActor final class StagedMissionAgent: MissionAgent {
     private var emits: [String: @MainActor (PermissionEvent) -> Void] = [:]
     private var progresses: [String: @MainActor (TurnProgress) -> Void] = [:]
-    func run(id: String, prompt: String, resume: String?, folder: String, mode: MissionRunMode,
+    func run(id: String, prompt: String, resume: String?, folder: String, leader: String?, mode: MissionRunMode,
              permissions: @escaping @MainActor (PermissionEvent) -> Void,
              progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn {
         emits[id] = permissions
