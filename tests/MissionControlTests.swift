@@ -15,6 +15,8 @@ let missionControlTests: [(String, () throws -> Void)] = [
     ("testCancelEnds", testCancelEnds),
     ("testActivityFromTools", testActivityFromTools),
     ("testWriteInFolderAutoApproved", testWriteInFolderAutoApproved),
+    ("testWriteInMissionsRootAutoApproved", testWriteInMissionsRootAutoApproved),
+    ("testWriteOutsideMissionsRootWaits", testWriteOutsideMissionsRootWaits),
     ("testOtherQuestionWaits", testOtherQuestionWaits),
     ("testDenyAnswersNo", testDenyAnswersNo),
     ("testLateQuestionGetsNo", testLateQuestionGetsNo),
@@ -39,13 +41,15 @@ let missionControlTests: [(String, () throws -> Void)] = [
         let prompt: String
         let resume: String?
         let folder: String
+        let briefFile: String
         let mode: MissionRunMode
 
-        init(id: String, prompt: String, resume: String?, folder: String, mode: MissionRunMode = .work) {
+        init(id: String, prompt: String, resume: String?, folder: String, briefFile: String, mode: MissionRunMode = .work) {
             self.id = id
             self.prompt = prompt
             self.resume = resume
             self.folder = folder
+            self.briefFile = briefFile
             self.mode = mode
         }
     }
@@ -62,10 +66,10 @@ let missionControlTests: [(String, () throws -> Void)] = [
     private var emits: [String: @MainActor (PermissionEvent) -> Void] = [:]
     private var progresses: [String: @MainActor (TurnProgress) -> Void] = [:]
 
-    func run(id: String, prompt: String, resume: String?, folder: String, leader: String?, mode: MissionRunMode,
+    func run(id: String, prompt: String, resume: String?, folder: String, briefFile: String, leader: String?, mode: MissionRunMode,
              permissions: @escaping @MainActor (PermissionEvent) -> Void,
              progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn {
-        calls.append(Call(id: id, prompt: prompt, resume: resume, folder: folder, mode: mode))
+        calls.append(Call(id: id, prompt: prompt, resume: resume, folder: folder, briefFile: briefFile, mode: mode))
         emits[id] = permissions
         progresses[id] = progress
         return try await withCheckedThrowingContinuation { open[id] = $0 }
@@ -148,7 +152,8 @@ func testStartRunsAndCreatesFolder() {
         var dir: ObjCBool = false
         check(FileManager.default.fileExists(atPath: m.folder, isDirectory: &dir) && dir.boolValue, "folder not made")
         check(rig.agent.calls == [.init(id: "M1", prompt: MissionPrompt.first(brief: "Draft the FR", folder: m.folder),
-                                        resume: nil, folder: m.folder)], "calls \(rig.agent.calls)")
+                                        resume: nil, folder: m.folder, briefFile: "\(rig.root)/80926.0-m1-acme-fr.md")],
+              "calls \(rig.agent.calls)")
     }
 }
 
@@ -295,6 +300,39 @@ func testWriteInFolderAutoApproved() {
     }
 }
 
+/// A team's md brief sits at the missions folder's root, outside its own folder. Creating or editing it never
+/// waits on the card, or the mission stalls for an approval that's really a formality.
+func testWriteInMissionsRootAutoApproved() {
+    onMain {
+        let rig = MissionRig()
+        defer { rig.agent.drain() }
+        rig.launch()
+        guard let brief = rig.agent.calls.first?.briefFile else { return check(false, "no call") }
+        for (n, tool) in ["Write", "Edit"].enumerated() {
+            let ask = PermissionRequest(requestID: "r\(n)", toolName: tool, toolUseID: "t\(n)", detail: brief,
+                                         input: .object(["file_path": .string(brief)]))
+            rig.agent.emit("M1", .asked(ask))
+        }
+        check(rig.agent.answers == [.init(id: "M1", request: "r0", allow: true), .init(id: "M1", request: "r1", allow: true)],
+              "answers \(rig.agent.answers)")
+        check(rig.status("M1") == .running && (rig.control.questions["M1"] ?? []).isEmpty, "it waited")
+    }
+}
+
+/// The missions folder is the whole of what a team may write without asking. Outside it, a write still waits.
+func testWriteOutsideMissionsRootWaits() {
+    onMain {
+        let rig = MissionRig()
+        defer { rig.agent.drain() }
+        rig.launch()
+        let write = PermissionRequest(requestID: "r1", toolName: "Write", toolUseID: "t1", detail: "/tmp/x.md",
+                                      input: .object(["file_path": .string("/tmp/x.md")]))
+        rig.agent.emit("M1", .asked(write))
+        check(rig.status("M1") == .waiting && rig.agent.answers.isEmpty, "didn't wait")
+        check(rig.control.questions["M1"]?.first?.requestID == "r1", "question \(String(describing: rig.control.questions["M1"]))")
+    }
+}
+
 func testOtherQuestionWaits() {
     onMain {
         let rig = MissionRig()
@@ -382,7 +420,8 @@ func testResumeInterrupted() {
         check(rig.status("M1") == .interrupted && rig.status("M2") == .interrupted, "not interrupted at launch")
         rig.control.resume(id: "M1")
         check(spin { rig.agent.calls.count == 1 }, "no run")
-        check(rig.agent.calls[0] == .init(id: "M1", prompt: MissionPrompt.restarted, resume: "s-M1", folder: "/r/2026-12-05-acme"),
+        check(rig.agent.calls[0] == .init(id: "M1", prompt: MissionPrompt.restarted, resume: "s-M1", folder: "/r/2026-12-05-acme",
+                                          briefFile: "\(rig.root)/80926.0-m1-acme-sso-feature-request.md"),
               "call \(rig.agent.calls[0])")
         check(rig.status("M1") == .running, "status")
         // No conversation to resume: it starts over from the brief.

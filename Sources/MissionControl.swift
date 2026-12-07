@@ -3,7 +3,7 @@ import Foundation
 /// Runs away missions. One `claude -p` run per mission at a time; `id` is the mission's id.
 @MainActor protocol MissionAgent: AnyObject {
     /// `permissions` and `progress` hear the run's questions and tool calls on the main thread, before it returns.
-    func run(id: String, prompt: String, resume: String?, folder: String, leader: String?, mode: MissionRunMode,
+    func run(id: String, prompt: String, resume: String?, folder: String, briefFile: String, leader: String?, mode: MissionRunMode,
              permissions: @escaping @MainActor (PermissionEvent) -> Void,
              progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn
     func answer(id: String, _ request: PermissionRequest, allow: Bool)
@@ -357,11 +357,16 @@ enum TalkEnd: Equatable {
             $0.error = nil
         }
         let agent = self.agent
+        let root = self.root
+        // The team's md brief, at the missions root, named by stardate and mission: fixed at start, so reruns
+        // and debrief edits keep landing in the same file.
+        let briefFile = MissionFolder.briefFile(root: root, id: m.id, title: m.title, on: m.started)
         Task { [weak self] in
             let outcome: Result<ClaudeTurn, Error>
             do {
                 outcome = .success(try await agent.run(
-                    id: id, prompt: prompt, resume: resume, folder: m.folder, leader: m.leader?.name, mode: mode,
+                    id: id, prompt: prompt, resume: resume, folder: m.folder, briefFile: briefFile,
+                    leader: m.leader?.name, mode: mode,
                     permissions: { [weak self] in self?.heard(id, token, $0) },
                     progress: { [weak self] in self?.progressed(id, token, $0) }))
             } catch {
@@ -538,7 +543,7 @@ enum TalkEnd: Equatable {
             guard runs[id] == token, let m = mission(id), m.status == .running || m.status == .waiting else {
                 return agent.answer(id: id, request, allow: false)
             }
-            if MissionPaths.autoApproves(request, folder: m.folder) {
+            if MissionPaths.autoApproves(request, root: root) {
                 return agent.answer(id: id, request, allow: true)
             }
             questions[id, default: []].append(request)

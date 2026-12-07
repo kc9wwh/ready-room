@@ -15,6 +15,7 @@ let commsSupportTests: [(String, () throws -> Void)] = [
     ("testSpeechRequest", testSpeechRequest),
     ("testClaudeArguments", testClaudeArguments),
     ("testArgumentsWithMissions", testArgumentsWithMissions),
+    ("testMissionGuideSaysHowToRedo", testMissionGuideSaysHowToRedo),
     ("testArgumentsWithoutMissions", testArgumentsWithoutMissions),
     ("testDaxTurnsReadFreely", testDaxTurnsReadFreely),
     ("testAllowReadsGoogle", testAllowReadsGoogle),
@@ -200,6 +201,15 @@ func testArgumentsWithMissions() {
           "guide: \(args)")
     check(Array(args.drop { $0 != "--resume" }.prefix(2)) == ["--resume", "abc-123"], "resume: \(args)")
     check(ClaudeRunner.missionGuide.hasPrefix("Away missions: for anything that will take more than about a minute"), "guide text")
+}
+
+/// Asked to redo four prep missions, she started four new ones and left the old cards behind. The guide now
+/// says a redo goes to the existing mission, and that she doesn't name save paths in her briefs.
+func testMissionGuideSaysHowToRedo() {
+    let guide = ClaudeRunner.missionGuide
+    check(guide.contains("message_mission"), "guide doesn't name message_mission")
+    check(guide.contains("Never start a second mission"), "guide allows duplicate missions")
+    check(guide.contains("Don't name a save path"), "guide lets her name save paths")
 }
 
 func testArgumentsWithoutMissions() {

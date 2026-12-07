@@ -1,16 +1,17 @@
 import Foundation
 
 /// Which of a mission's permission prompts Ready Room answers itself. Dax's settings ask before every write, and an
-/// ask rule beats an allow rule, so `--allowedTools` can't approve them; a write that lands in the mission's own
-/// folder is approved here instead. Everything else goes to the card.
+/// ask rule beats an allow rule, so `--allowedTools` can't approve them; a write that lands in the missions
+/// folder — the team's own, another's, or its md brief at the root — is approved here instead. Everything else
+/// goes to the card.
 enum MissionPaths {
     /// The tools that write a file, and the input key that names it.
     static let writeTools = ["Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"]
 
-    static func autoApproves(_ request: PermissionRequest, folder: String) -> Bool {
+    static func autoApproves(_ request: PermissionRequest, root: String) -> Bool {
         guard let key = writeTools[request.toolName], let path = request.input[key]?.string,
-              let target = resolved(path), let root = resolved(folder) else { return false }
-        return target == root || target.hasPrefix(root + "/")
+              let target = resolved(path), let base = resolved(root) else { return false }
+        return target == base || target.hasPrefix(base + "/")
     }
 
     /// Where an absolute path really lands: symlinks resolved on the deepest part that exists (a dangling link counts

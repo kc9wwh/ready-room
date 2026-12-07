@@ -126,7 +126,6 @@ extension AwayMission {
     }
 }
 
-/// `<root>/<yyyy-MM-dd>-<slug>`, with `-2`, `-3`, … when that's taken.
 extension AwayMission {
     /// Waiting for Josh's approval, or finished or failed and not clicked yet: its chip blinks.
     var wantsJosh: Bool { status == .waiting || ((status == .done || status == .fault) && !seen) }
@@ -175,8 +174,26 @@ enum CardFit {
     }
 }
 
+/// The day's stardate, TNG era carried on: 41000 opened 1987, 1000 to a year, the day a fraction of that. So
+/// December 7, 2026 is 80931.5 — the same scale the fan calculators give for today.
+enum Stardate {
+    static func string(on date: Date, calendar: Calendar = .current) -> String {
+        let year = calendar.component(.year, from: date)
+        let day = calendar.ordinality(of: .day, in: .year, for: date) ?? 1
+        let days = calendar.range(of: .day, in: .year, for: date)?.count ?? 365
+        return String(format: "%.1f", 41000.0 + Double(year - 1987) * 1000 + Double(day - 1) / Double(days) * 1000)
+    }
+}
+
+/// `<root>/<yyyy-MM-dd>-<slug>`, with `-2`, `-3`, … when that's taken.
 enum MissionFolder {
     static let slugLimit = 40
+
+    /// The md brief a team writes what it makes for Josh to: `<root>/<stardate>-m<N>-<slug>.md`, at the missions
+    /// root beside the team folders. The mission number keeps same-day same-title teams from sharing a file.
+    static func briefFile(root: String, id: String, title: String, on date: Date, calendar: Calendar = .current) -> String {
+        "\(root)/\(Stardate.string(on: date, calendar: calendar))-\(id.lowercased())-\(slug(title)).md"
+    }
 
     static func path(root: String, title: String, on date: Date, exists: (String) -> Bool) -> String {
         let day = DateFormatter()
