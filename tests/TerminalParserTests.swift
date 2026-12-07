@@ -18,6 +18,7 @@ let terminalParserTests: [(String, () throws -> Void)] = [
     ("testCursorPositionReport", testParserCursorPositionReport),
     ("testUnknownSequenceDoesNotLeak", testParserUnknownSequenceDoesNotLeak),
     ("testLargePromptOutputIsNotQuadratic", testParserLargePromptOutputIsNotQuadratic),
+    ("testParserReplaysRealTUIStream", testParserReplaysRealTUIStream),
 ]
 
 private func parse(_ string: String) -> TerminalScreen {
@@ -152,4 +153,30 @@ func testParserLargePromptOutputIsNotQuadratic() {
     parser.feed(Data(payload.utf8))
     let elapsed = Date().timeIntervalSince(start)
     check(elapsed < 1.0, "\(payload.utf8.count) bytes of prompt output parsed in \(String(format: "%.2f", elapsed))s, expected under 1s")
+}
+
+/// Replays a captured OpenCode TUI frame (full absolute-position repaints, per-cell color gradients,
+/// synchronized output, alt screen) through the parser in flush-sized chunks. A real TUI must land
+/// intact on the screen: content rows where the app put them, no stacked frames, cursor at the composer.
+func testParserReplaysRealTUIStream() throws {
+    let data = try Data(contentsOf: URL(fileURLWithPath: "tests/fixtures/opencode-frame.bin"))
+    check(data.count > 7000, "fixture is the full first frame (\(data.count) bytes)")
+    let screen = TerminalScreen(cols: 89, rows: 27)
+    let parser = TerminalParser(screen: screen) { _ in }
+    var i = 0
+    while i < data.count {
+        let n = min(4096, data.count - i)
+        parser.feed(data.subdata(in: i..<(i + n)))
+        i += n
+    }
+    func rowText(_ r: Int) -> String {
+        (0..<89).compactMap { screen.cellAt(row: r, col: $0)?.char }.joined()
+    }
+    let status = rowText(0)
+    check(status.contains("New session") && status.range(of: "New session", options: .backwards) == status.range(of: "New session"),
+          "the status row shows one clean header, not stacked frames: \(status)")
+    check(rowText(9).contains("█▀▀█"), "the logo row lands where the app painted it")
+    check(rowText(15).contains("Ask anything"), "the composer row lands where the app painted it")
+    check(rowText(19).contains("ctrl+p commands"), "the footer row lands where the app painted it")
+    check(screen.cursor.row == 15 && screen.cursor.col == 10, "the cursor rests in the composer: \(screen.cursor)")
 }
