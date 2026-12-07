@@ -110,6 +110,8 @@ final class DaxPanelModel: ObservableObject {
         let ids = Set(items.map(\.id))
         let isNew = !ids.subtracting(seenApprovalIDs).isEmpty
         seenApprovalIDs = ids
+        // Nothing left to show: don't leave an empty panel up.
+        if items.isEmpty && payload == nil { close() }
         guard isNew else { return }
         isOpen = true
         onOpened?()

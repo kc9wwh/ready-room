@@ -374,7 +374,7 @@ struct DaxPanelApprovalsSection: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxHeight: 120)
+                .frame(height: detailHeight)
                 .scrollIndicators(.never)
                 HStack(spacing: 6) {
                     TodoPill(theme: t, label: "APPROVE", hex: t.hexValue("warn"), on: true) { onApprove() }
@@ -400,6 +400,14 @@ struct DaxPanelApprovalsSection: View {
         case .dax: return "DAX"
         case .mission(let id, let leader): return leader.map { "\(id) · \($0.uppercased())" } ?? id
         }
+    }
+
+    /// The whole call gets a real box: a ScrollView asked for its ideal height can collapse to nothing,
+    /// and the command is the important part. Two lines at least, six at most, scrolling beyond that.
+    private var detailHeight: CGFloat {
+        let charsPerLine = 54.0
+        let lines = ceil(Double(approval.request.fullDetail.count) / charsPerLine)
+        return min(6, max(2, lines)) * 17 + 4
     }
 }
 

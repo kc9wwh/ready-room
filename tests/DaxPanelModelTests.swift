@@ -5,6 +5,7 @@ let daxPanelModelTests: [(String, () throws -> Void)] = [
     ("testMultipleDispatchesCoalesce", testMultipleDispatchesCoalesce),
     ("testToggleCheckFlipsAndIgnoresUnknown", testToggleCheckFlipsAndIgnoresUnknown),
     ("testSyncApprovalsAutoOpensAndClears", testSyncApprovalsAutoOpensAndClears),
+    ("testApprovalPanelClosesWhenLastApprovalClears", testApprovalPanelClosesWhenLastApprovalClears),
     ("testCloseKeepsPayloadForReopen", testCloseKeepsPayloadForReopen),
 ]
 
@@ -83,6 +84,23 @@ func testSyncApprovalsAutoOpensAndClears() {
         model.syncApprovals(dax: nil, missions: [mission], questions: [:])
         check(model.pendingApprovals.isEmpty && opened == 1, "cleared without reopening")
         check(!model.hasPendingApprovals, "no pending")
+    }
+}
+
+func testApprovalPanelClosesWhenLastApprovalClears() {
+    onMain {
+        let model = DaxPanelModel()
+        let mission = sampleMission("M1", .waiting)
+        model.syncApprovals(dax: ask("r1"), missions: [mission], questions: [:])
+        check(model.isOpen, "an approval opens it")
+        model.syncApprovals(dax: nil, missions: [mission], questions: [:])
+        check(!model.isOpen, "the last approval clearing closes an empty panel")
+
+        model.present(samplePanelPayload())
+        model.syncApprovals(dax: ask("r2"), missions: [mission], questions: [:])
+        model.syncApprovals(dax: nil, missions: [mission], questions: [:])
+        check(model.isOpen, "a payload keeps it open")
+        check(model.payload?.id == "p1", "payload kept")
     }
 }
 
