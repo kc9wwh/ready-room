@@ -174,10 +174,10 @@ private struct DaxPanelAnchorLayout: Layout {
 }
 
 /// Stacks the populated sections from the top, places the backdrop underneath, and bridges the header's rail
-/// to the side panel. Subviews: backdrop, top arm, bottom arm, header, then any of approvals, team, info.
+/// to the side panel. Subviews: backdrop, top arm, bottom arm, then the header and any of approvals, team, info.
 private struct DaxPanelBoxLayout: Layout {
     static let spacing: CGFloat = 4
-    static let firstSection = 4
+    static let firstSection = 3
 
     let panelWidth: CGFloat
     let connector: CGFloat

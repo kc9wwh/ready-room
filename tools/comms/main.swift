@@ -302,6 +302,8 @@ struct SidePanelScene: View {
     var missions: MissionControl = quietMissions
     var debrief: DebriefModel? = nil
     var debriefViz: VizDriver? = nil
+    /// The Dax ops sub-panel, drawn to the side panel's left when it's open.
+    var daxPanel: DaxPanelModel? = nil
 
     static let width: CGFloat = 1728, height: CGFloat = 1117, menuBar: CGFloat = 37
 
@@ -309,14 +311,20 @@ struct SidePanelScene: View {
         let visible = CGRect(x: 0, y: 0, width: Self.width, height: Self.height - Self.menuBar)
         let f = CommsSidePanelMetrics.frame(in: visible, scale: 1)
         let df = DebriefMetrics.frame(panel: f, visible: visible, scale: 1)
+        let of = DaxPanelMetrics.frame(panel: f, visible: visible, scale: 1)
         let activeDebrief = debrief ?? DebriefModel(missions: missions, speech: SilentSpeech(), voiceFor: { _ in SilentSpeech() }, recorder: SilentRecorder(), player: SilentPlayer(), otherVoiceBusy: { false })
         ZStack(alignment: .topLeading) {
             LinearGradient(colors: [Color(hex: "#101828"), Color(hex: "#1E3A4C")], startPoint: .topLeading, endPoint: .bottomTrailing)
             // AppKit's frame runs bottom-up; the scene runs top-down.
             CommsSidePanelRoot(model: model, comms: comms, state: state, viz: viz,
-                               missions: missions, debrief: activeDebrief)
+                               missions: missions, debrief: activeDebrief, daxPanel: daxPanel)
                 .frame(width: f.width, height: f.height)
                 .offset(x: f.minX, y: Self.height - f.maxY)
+            if let daxPanel, daxPanel.isOpen {
+                DaxPanelRoot(model: model, daxPanel: daxPanel, missions: missions, state: state, sidePanelState: state)
+                    .frame(width: of.width, height: of.height)
+                    .offset(x: of.minX, y: Self.height - of.maxY)
+            }
             if activeDebrief.openID != nil {
                 DebriefDisplayRoot(model: model, comms: comms, debrief: activeDebrief, state: state,
                                    sidePanelState: state, missions: missions, viz: debriefViz ?? viz)
@@ -476,6 +484,7 @@ MainActor.assumeIsolated {
     }
     renderMissionScenes(model: model, spectrum: spectrum, opened: opened, out: out)
     renderMissionLogScenes(model: model, out: out)
+    renderOpsScenes(model: model, spectrum: spectrum, opened: opened, out: out)
     // Offline terminal render: representative screen inside the right-rail frame with a connector.
     render(TerminalOfflineScene(model: model), width: TerminalMetrics.defaultSize.width + TerminalMetrics.connector,
            height: TerminalMetrics.defaultSize.height, crop: TerminalMetrics.defaultSize.height, scale: 2,
@@ -681,4 +690,114 @@ func renderMissionLogScenes(model: Model, out: String) {
         render(MissionLogsScene(model: model, state: state), width: MissionLogsScene.width, height: MissionLogsScene.height,
                crop: MissionLogsScene.height, scale: 2, to: "\(out)/comms-mission-logs-reader.png")
     }
+}
+
+/// The Dax ops sub-panel beside the side panel: a dispatch receipt, a queue of approvals, and a structured
+/// status brief. Missions are staged through a real MissionControl; nothing runs claude.
+@MainActor
+func renderOpsScenes(model: Model, spectrum: SpectrumMonitor, opened: Date, out: String) {
+    // M13 is resumed from a fault so it's live (its id and leader kept); the rest are finished prep missions.
+    let agent = StagedMissionAgent()
+    let missions = stagedMissions("ops", [
+        card("M13", "Netflix renewal pack", "Verify the renewal before Thursday's call", .fault, minutes: 4,
+             leader: TeamLeader(name: "Priya Okafor", voice: nil)),
+        card("M5", "Shopify prep", "Account notes for the renewal call", .done, minutes: 18, seen: true,
+             result: MissionResult(summary: "Prep notes ready", links: [MissionLink(label: "Draft", target: "/tmp/M5/notes.md")], assumptions: [])),
+        card("M6", "RV Tech prep", "Usage numbers from the quarter", .done, minutes: 12, seen: true,
+             result: MissionResult(summary: "Numbers pulled", links: [MissionLink(label: "Sheet", target: "https://docs.google.com/spreadsheets/d/x")], assumptions: [])),
+        card("M7", "SpaceX prep", "Renewal terms check", .done, minutes: 9, seen: true,
+             result: MissionResult(summary: "Terms match", links: [], assumptions: [])),
+        card("M8", "Block prep", "Seat count from Salesforce", .done, minutes: 7, seen: true,
+             result: MissionResult(summary: "Seats counted", links: [MissionLink(label: "Notes", target: "/tmp/M8/notes.md")], assumptions: [])),
+    ], agent: agent)
+    missions.resume(id: "M13")
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    agent.doing("M13", "mcp__claude_ai_Gong__get_transcript")
+
+    let scope = [
+        DaxPanelCheckItem(id: "s1", text: "Sources: the Gong call and the Netflix Slack thread", checked: true, detail: nil),
+        DaxPanelCheckItem(id: "s2", text: "Seat count against Salesforce", checked: false, detail: nil),
+        DaxPanelCheckItem(id: "s3", text: "Renewal date and terms", checked: false, detail: nil),
+        DaxPanelCheckItem(id: "s4", text: "Draft the one-page prep brief", checked: false, detail: nil),
+    ]
+    let dispatch = DaxPanelModel()
+    dispatch.stage(payload: DaxPanelPayload.sanitized(
+        id: "dispatch-m13", kind: .dispatch, title: "Netflix · M13",
+        subtitle: "Away team dispatched: verifying the renewal pack",
+        missionIDs: ["M13", "M5", "M6", "M7", "M8"],
+        fields: [DaxPanelField(label: "LEADER", value: "Priya", tone: .accent)],
+        checklist: scope))
+    renderOps("ops-dispatch", model: model, spectrum: spectrum, opened: opened, missions: missions,
+              state: .working, dax: dispatch, out: out)
+
+    let longCommand = """
+        gh pr list -R fleetdm/fleet --state open --json number,title,labels,assignees --limit 200 \\
+          | jq '.[] | select(.labels | any(.name == "customer-netflix")) | .number' \\
+          | while read n; do gh pr view "$n" --json title,files,reviewDecision; done
+        """
+    let daxAsk = PermissionRequest(requestID: "r1", toolName: "Bash", toolUseID: "t1",
+                                   detail: "gh pr list -R fleetdm/fleet", input: .object(["command": .string(longCommand)]))
+    let missionAsk = PermissionRequest(requestID: "r2", toolName: "Write", toolUseID: "t2",
+                                       detail: "~/repos/fleet-gitops/teams/netflix.yml",
+                                       input: .object(["file_path": .string(NSHomeDirectory() + "/repos/fleet-gitops/teams/netflix.yml"),
+                                                       "content": .string("---\nname: Netflix\n")]))
+    let approval = DaxPanelModel()
+    approval.stage(payload: nil, approvals: [
+        PendingApprovalItem(source: .dax, request: daxAsk),
+        PendingApprovalItem(source: .mission(id: "M13", leader: "Priya"), request: missionAsk),
+    ])
+    renderOps("ops-approval", model: model, spectrum: spectrum, opened: opened, missions: missions,
+              state: .awaitingApproval(daxAsk), dax: approval, out: out)
+
+    let fields = [
+        DaxPanelField(label: "HOSTS", value: "1,204", tone: .accent),
+        DaxPanelField(label: "RENEWAL", value: "14 DAYS", tone: .info),
+        DaxPanelField(label: "RISK", value: "HIGH", tone: .alert),
+        DaxPanelField(label: "OWNER", value: "Priya Okafor", tone: .normal),
+        DaxPanelField(label: "SEATS", value: "240", tone: .accent),
+        DaxPanelField(label: "SSO", value: "Okta · SCIM", tone: .info),
+        DaxPanelField(label: "VERSION", value: "4.92.0", tone: .normal),
+        DaxPanelField(label: "HEALTH", value: "AMBER", tone: .warn),
+    ]
+    let briefChecks = [
+        DaxPanelCheckItem(id: "b1", text: "Sources checked", checked: true, detail: "Gong, Slack, Salesforce"),
+        DaxPanelCheckItem(id: "b2", text: "Numbers reconciled", checked: true, detail: "1,204 hosts"),
+        DaxPanelCheckItem(id: "b3", text: "Confirm the renewal owner", checked: false, detail: nil),
+    ]
+    let briefItems = [
+        DaxPanelListItem(id: "i1", tag: "BLOCKER", text: "Legal is still reviewing the amendment", tone: .alert),
+        DaxPanelListItem(id: "i2", tag: "FYI", text: "Okta tenant matches the SSO guide", tone: .info),
+        DaxPanelListItem(id: "i3", tag: "DONE", text: "Prep brief sent to the team", tone: .dim),
+    ]
+    let briefLinks = [
+        DaxPanelLink(label: "Account", target: "https://fleetdm.lightning.force.com/lightning/r/Account/001/view"),
+        DaxPanelLink(label: "Notes", target: "/tmp/M13/notes.md"),
+        DaxPanelLink(label: "Debrief", target: "mission:M13"),
+    ]
+    let brief = DaxPanelModel()
+    brief.stage(payload: DaxPanelPayload.sanitized(
+        id: "brief-netflix", kind: .brief, title: "Netflix renewal · status",
+        subtitle: "What the away team has so far", missionIDs: ["M13"],
+        fields: fields, checklist: briefChecks, items: briefItems, links: briefLinks), pinned: true)
+    renderOps("ops-brief", model: model, spectrum: spectrum, opened: opened, missions: missions,
+              state: .speaking, dax: brief, out: out)
+}
+
+/// One ops render: side panel and ops sub-panel over the stand-in wallpaper.
+@MainActor
+func renderOps(_ name: String, model: Model, spectrum: SpectrumMonitor, opened: Date, missions: MissionControl,
+               state commsState: CommsState, dax: DaxPanelModel, out: String) {
+    let comms = demoComms()
+    comms.config.display = .panel
+    comms.stage(commsState, exchanges: [calendarDone, ciDone], channelOpened: opened)
+    let viz = VizDriver(comms: comms, spectrum: spectrum)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    viz.showStill(panelFrame(VizMode(commsState)))
+    let state = CommsSidePanelState()
+    state.revealed = true
+    state.phase = .open
+    state.onScreen = true
+    render(SidePanelScene(model: model, comms: comms, state: state, viz: viz, missions: missions, daxPanel: dax),
+           width: SidePanelScene.width, height: SidePanelScene.height, crop: SidePanelScene.height, scale: 2,
+           to: "\(out)/\(name).png")
 }
