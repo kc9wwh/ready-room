@@ -215,7 +215,6 @@ final class CommsController {
         let sidePanel = CommsSidePanelWindow(
             state: sidePanelState,
             content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
-            content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
                                         missions: missions, debrief: debrief, daxPanel: daxPanel, layer: .content,
                                         onTUI: { [weak self] in self?.openTerminal() },
                                         onMissionLogs: { [weak self] in self?.openMissionLogs() },
@@ -271,6 +270,7 @@ final class CommsController {
         daxPanel.onOpened = { [weak self] in
             self?.debrief.close()
             self?.closeTerminal()
+            self?.closeMissionLogs()
         }
         // The row's only move hook: the flyout follows the row, and the side panel the column's screen and scale.
         slot.onMove = { [weak self] in
@@ -436,6 +436,7 @@ final class CommsController {
             missionLogsFlyout = MissionLogsFlyoutWindow(model: app, root: missions.missionsRoot)
         }
         debrief.close()
+        daxPanel.close()
         missionLogsFlyout?.toggle(commsPanel: panel, anchorY: anchor, on: screen)
     }
 
