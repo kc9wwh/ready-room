@@ -22,6 +22,10 @@ func testTerminalDrawingSharesNerdFont() throws {
     let live = try String(contentsOfFile: "Sources/TerminalView.swift", encoding: .utf8)
     let offline = try String(contentsOfFile: "Sources/TerminalOfflineRenderer.swift", encoding: .utf8)
     check(session.contains("0xProto Nerd Font Mono"), "prefer the installed monospace Nerd Font for prompt glyphs")
+    check(session.contains("NSFont(name: \"0xProto Nerd Font Mono\", size: 12)"),
+          "the font is 0xProto Nerd Font Mono Regular at size 12")
+    check(session.contains("monospacedSystemFont(ofSize: 12"),
+          "the fallback matches the chosen size")
     check(live.contains("let font = TerminalSession.font"), "live drawing uses the grid sizing font")
     check(offline.contains("let font = TerminalSession.font"), "offline drawing uses the grid sizing font")
 }
