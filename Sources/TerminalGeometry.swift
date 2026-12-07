@@ -14,9 +14,27 @@ enum TerminalMetrics {
     static let barHeight: CGFloat = 14
     static let gap: CGFloat = 0
     static let rightMargin: CGFloat = 14
-    static let railWidth: CGFloat = 26
+    /// The terminal panel's frame is built from `RSection`s, like the debrief display; its rail follows
+    /// the configured column rail width.
     static let frameBarHeight: CGFloat = 20
-    static let contentInsets = TerminalInsets(top: frameBarHeight, left: 0, bottom: frameBarHeight, right: railWidth)
+    static let bottomSectionHeight: CGFloat = 36
+    static let sectionSpacing: CGFloat = 4
+
+    /// Grid insets inside the panel: the top section's bar (20) plus its content padding (10), the section's
+    /// leading padding (4), the trailing padding (14) plus the rail, and the bottom section (36) plus its
+    /// padding (6) and the 4pt gap between sections.
+    static func contentInsets(rail: CGFloat) -> TerminalInsets {
+        TerminalInsets(top: frameBarHeight + 10, left: 4,
+                      bottom: sectionSpacing + bottomSectionHeight + 6, right: rail + 14)
+    }
+
+    /// A value rounded up to the nearest whole pixel at the display's backing scale. A cell off the
+    /// pixel grid puts every colored background fill on a subpixel boundary, which antialiases into a
+    /// faint line between each letter of a prompt segment.
+    static func snapToPixels(_ value: CGFloat, screenScale: CGFloat) -> CGFloat {
+        let scale = max(1, screenScale)
+        return ceil(value * scale) / scale
+    }
 }
 
 enum TerminalRevealPhase {
@@ -57,8 +75,8 @@ enum TerminalGeometry {
     }
 
     /// The AppKit terminal's bounds inside the LCARS panel, in top-left coordinates.
-    static func contentRect(in panel: CGRect) -> CGRect {
-        let insets = TerminalMetrics.contentInsets
+    static func contentRect(in panel: CGRect, rail: CGFloat) -> CGRect {
+        let insets = TerminalMetrics.contentInsets(rail: rail)
         return CGRect(x: panel.minX + insets.left, y: panel.minY + insets.top,
                       width: max(0, panel.width - insets.left - insets.right),
                       height: max(0, panel.height - insets.top - insets.bottom))

@@ -137,15 +137,17 @@ func testPanelAvoidsLeftColumn() {
 }
 
 func testTerminalContentRectMatchesFrameInsets() {
-    let insets = TerminalMetrics.contentInsets
-    check(insets.top == 20 && insets.bottom == 20, "black touches the top and bottom LCARS bars without gaps")
-    check(insets.left == 0, "black starts at the terminal's square leading edge")
-    check(insets.right == TerminalMetrics.railWidth, "black touches the right rail without covering it")
-    let content = TerminalGeometry.contentRect(in: growRect)
-    check(content.origin == CGPoint(x: growRect.minX, y: growRect.minY + 20),
-          "content starts immediately below the top bar at the leading edge")
-    check(content.width == growRect.width - TerminalMetrics.railWidth, "content width excludes only the right rail")
-    check(content.height == growRect.height - 40, "content height excludes exactly the two 20-point bars")
+    let rail: CGFloat = 64
+    let insets = TerminalMetrics.contentInsets(rail: rail)
+    check(insets.top == 30 && insets.bottom == 46,
+          "grid clears the top bar and the bottom section")
+    check(insets.left == 4 && insets.right == rail + 14,
+          "grid clears the section paddings and stops at the configured rail")
+    let content = TerminalGeometry.contentRect(in: growRect, rail: rail)
+    check(content.origin == CGPoint(x: growRect.minX + insets.left, y: growRect.minY + insets.top),
+          "content starts at the section's padded origin")
+    check(content.width == growRect.width - insets.left - insets.right, "content width excludes rail and paddings")
+    check(content.height == growRect.height - insets.top - insets.bottom, "content height excludes bars and the bottom section")
 }
 
 func testConnectorPlacementUsesTopLeftWindowCoordinates() {

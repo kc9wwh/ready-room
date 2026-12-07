@@ -29,21 +29,30 @@ final class TerminalSession: ObservableObject {
 
     static let font = NSFont(name: "0xProto Nerd Font Mono", size: 13)
         ?? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
-    static let contentInsets = TerminalMetrics.contentInsets
 
-    static func cellSize() -> CGSize {
-        let font = TerminalSession.font
+    /// The font's natural cell, before pixel-grid snapping.
+    static func rawCellSize() -> CGSize {
         let attr = [NSAttributedString.Key.font: font]
         let m = ("M" as NSString).size(withAttributes: attr)
         let h = font.boundingRectForFont.height
         return CGSize(width: m.width, height: max(h, m.height))
     }
 
+    /// The cell size snapped up to the nearest whole pixel at the display's backing scale. A cell off the
+    /// pixel grid puts every colored background fill on a subpixel boundary, which antialiases into a
+    /// faint line between each letter of a prompt segment.
+    static func cellSize(for screenScale: CGFloat) -> CGSize {
+        let raw = rawCellSize()
+        return CGSize(width: max(1, TerminalMetrics.snapToPixels(raw.width, screenScale: screenScale)),
+                      height: max(1, TerminalMetrics.snapToPixels(raw.height, screenScale: screenScale)))
+    }
+
     /// Compute grid size for the usable content area inside the LCARS frame.
-    static func gridSize(for panelSize: CGSize) -> (cols: UInt16, rows: UInt16) {
-        let cell = cellSize()
-        let content = CGSize(width: max(0, panelSize.width - contentInsets.left - contentInsets.right),
-                             height: max(0, panelSize.height - contentInsets.top - contentInsets.bottom))
+    static func gridSize(for panelSize: CGSize, rail: CGFloat, screenScale: CGFloat = 2) -> (cols: UInt16, rows: UInt16) {
+        let cell = cellSize(for: screenScale)
+        let insets = TerminalMetrics.contentInsets(rail: rail)
+        let content = CGSize(width: max(0, panelSize.width - insets.left - insets.right),
+                             height: max(0, panelSize.height - insets.top - insets.bottom))
         let cols = max(1, Int(content.width / cell.width))
         let rows = max(1, Int(content.height / cell.height))
         return (UInt16(min(cols, 999)), UInt16(min(rows, 999)))
@@ -59,8 +68,8 @@ final class TerminalSession: ObservableObject {
         }
     }
 
-    func resize(to size: CGSize) {
-        let grid = TerminalSession.gridSize(for: size)
+    func resize(to size: CGSize, rail: CGFloat, screenScale: CGFloat = 2) {
+        let grid = TerminalSession.gridSize(for: size, rail: rail, screenScale: screenScale)
         pendingCols = grid.cols
         pendingRows = grid.rows
         if state.isRunning {

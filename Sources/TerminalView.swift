@@ -66,7 +66,7 @@ final class TerminalKeyView: NSView {
         context?.clip(to: bounds)
 
         let font = TerminalSession.font
-        let cell = TerminalKeyView.cellSize(for: font)
+        let cell = TerminalSession.cellSize(for: window?.backingScaleFactor ?? 2)
         let bg = NSColor.black
         bg.setFill()
         bounds.fill()
@@ -98,13 +98,6 @@ final class TerminalKeyView: NSView {
             NSColor.textColor.withAlphaComponent(0.5).setFill()
             rect.fill()
         }
-    }
-
-    static func cellSize(for font: NSFont) -> CGSize {
-        let attr = [NSAttributedString.Key.font: font]
-        let m = ("M" as NSString).size(withAttributes: attr)
-        let h = font.boundingRectForFont.height
-        return CGSize(width: m.width, height: max(h, m.height))
     }
 }
 

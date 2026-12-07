@@ -20,6 +20,8 @@ enum TerminalDemo {
             "\t\u{001B}[32mnew file:   Sources/TerminalKeys.swift\u{001B}[0m",
             "\t\u{001B}[32mnew file:   Sources/TerminalGeometry.swift\u{001B}[0m",
             "",
+            // An oh-my-posh style prompt segment: a run of same-colored background cells.
+            "\u{001B}[48;5;39m  \u{001B}[38;5;231mready-room \u{001B}[38;5;39m❯\u{001B}[0m",
             "\u{001B}[1;32mready-room\u{001B}[0m \u{001B}[1;34m~\u{001B}[0m % ",
         ]
         parser.feed(Data(lines.joined(separator: "\r\n").utf8))

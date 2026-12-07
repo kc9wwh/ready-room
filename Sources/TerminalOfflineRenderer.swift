@@ -7,7 +7,7 @@ struct TerminalOfflineView: View {
     var body: some View {
         Canvas { ctx, size in
             let font = TerminalSession.font
-            let cell = TerminalOfflineRenderer.cellSize(for: font)
+            let cell = TerminalSession.cellSize(for: 2)
             ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
             for row in 0..<screen.rows {
                 for col in 0..<screen.cols {
@@ -36,13 +36,6 @@ struct TerminalOfflineView: View {
 }
 
 enum TerminalOfflineRenderer {
-    static func cellSize(for font: NSFont) -> CGSize {
-        let attr = [NSAttributedString.Key.font: font]
-        let m = ("M" as NSString).size(withAttributes: attr)
-        let h = font.boundingRectForFont.height
-        return CGSize(width: m.width, height: max(h, m.height))
-    }
-
     static func swiftUIColor(_ color: TerminalColor) -> Color? {
         switch color {
         case .default: return nil

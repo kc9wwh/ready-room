@@ -59,7 +59,9 @@ struct TerminalGrow: ViewModifier {
     }
 }
 
-/// Right-rail LCARS frame for the terminal panel.
+/// The terminal panel's frame, built the way the debrief display is: shared `RSection` bars and rail,
+/// LCARS elbows and glass backdrop, with the black display mounted flush between the top bar and the
+/// bottom section.
 struct TerminalPanelFrame<Content: View>: View {
     @ObservedObject var model: Model
     var onClose: (() -> Void)? = nil
@@ -68,94 +70,65 @@ struct TerminalPanelFrame<Content: View>: View {
     @ViewBuilder let content: Content
 
     @Environment(\.glassLayer) private var layer
-    private let rail = TerminalMetrics.railWidth
-    private let elbow: CGFloat = 28
-    private let bar = TerminalMetrics.frameBarHeight
 
     var body: some View {
         let t = model.theme
+        let rail = CGFloat(model.cfg.railWidth)
+        let topHex = t.hexValue("railCore")
+        let logHex = t.hexValue("railAtmos")
         if layer == .underlay {
-            Color.clear.background { PanelBackdrop(cfg: model.cfg, elbow: elbow, railOnRight: true) }
+            Color.clear.background { backdrop }
         } else {
             ZStack(alignment: .topLeading) {
-                shell(t.hexValue("railCore")).compositingGroup().modifier(Raised())
-                content
-                    .padding(.leading, TerminalMetrics.contentInsets.left)
-                    .padding(.trailing, TerminalMetrics.contentInsets.right)
-                    .padding(.top, TerminalMetrics.contentInsets.top)
-                    .padding(.bottom, TerminalMetrics.contentInsets.bottom)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .modifier(Halo())
+                Color.clear.background { backdrop }
+                // Atmosphere behind the sections, as in the debrief display, cut to the frame's outline so
+                // nothing square shows past the rail elbows or the bars' end caps.
+                Color.clear.surface(t, logHex)
+                    .clipShape(outline)
+                // The display: black flush from the top bar down to the bottom section, clear to the rail.
+                Color.black
+                    .padding(.top, TerminalMetrics.frameBarHeight)
+                    .padding(.bottom, TerminalMetrics.sectionSpacing + TerminalMetrics.bottomSectionHeight)
+                    .padding(.trailing, rail)
                     .opacity(contentShown ? 1 : 0)
                     .animation(.easeIn(duration: 0.1).delay(contentShown ? 0.2 : 0), value: contentShown)
+                VStack(spacing: TerminalMetrics.sectionSpacing) {
+                    RSection(theme: t, railWidth: rail, railHex: topHex, code: "TUI", top: true,
+                             barText: "TERMINAL",
+                             barCaps: [RSectionCap(label: "HIDE ✕") { onClose?() }]) {
+                        content
+                            .opacity(contentShown ? 1 : 0)
+                            .animation(.easeIn(duration: 0.1).delay(contentShown ? 0.2 : 0), value: contentShown)
+                    }
+                    .frame(maxHeight: .infinity)
+                    RSection(theme: t, railWidth: rail, railHex: logHex, code: "ZSH", bottom: true) {
+                        Color.clear
+                    }
+                    .frame(height: TerminalMetrics.bottomSectionHeight)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-            .background { PanelBackdrop(cfg: model.cfg, elbow: elbow, railOnRight: true) }
+            .background(alignment: .topTrailing) {
+                if let arm {
+                    // The bar joining the panel to COMMS, drawn as an arm of the rail.
+                    Color.clear
+                        .frame(width: arm.length + rail / 2, height: FlyoutWindow.barHeight)
+                        .surface(t, topHex)
+                        .offset(x: arm.length, y: arm.y - FlyoutWindow.barHeight / 2)
+                }
+            }
             .background(Rectangle().fill(clickCatcher))
             .foregroundColor(t("text"))
         }
     }
 
-    private func shell(_ railHex: String) -> some View {
-        let t = model.theme
-        return HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                topBar(railHex)
-                Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
-                bottomBar(railHex)
-            }
-            Color.clear.frame(width: rail)
-        }
-        .background(alignment: .trailing) {
-            Color.clear.frame(width: rail)
-                .surface(t, railHex, UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0,
-                                                            bottomTrailingRadius: elbow, topTrailingRadius: elbow))
-        }
-        .background(alignment: .topTrailing) {
-            if let arm {
-                Color.clear
-                    .frame(width: arm.length + rail / 2, height: FlyoutWindow.barHeight)
-                    .surface(t, railHex)
-                    .offset(x: arm.length, y: arm.y - FlyoutWindow.barHeight / 2)
-            }
-        }
+    private var backdrop: some View {
+        PanelBackdrop(cfg: model.cfg, elbow: LCARSMetrics.elbow, legacyRadius: 40, railOnRight: true)
     }
 
-    private func topBar(_ railHex: String) -> some View {
-        let t = model.theme
-        return HStack(spacing: 4) {
-            Color.clear.frame(width: 30).surface(t, t.hexValue("cap"), endCap)
-            Text("TERMINAL")
-                .font(lfont(14, 600)).tracking(1).lineLimit(1)
-                .padding(.leading, 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .surface(t, railHex)
-            Button(action: { onClose?() }) {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
-                    .frame(width: 30)
-                    .frame(maxHeight: .infinity)
-                    .surface(t, t.hexValue("cap"), endCap)
-                    .contentShape(endCap)
-            }
-            .buttonStyle(PressDim())
-            .help("Close (⌘W)")
-        }
-        .frame(height: bar)
-    }
-
-    private func bottomBar(_ railHex: String) -> some View {
-        let t = model.theme
-        return HStack(spacing: 4) {
-            Text("zsh")
-                .font(lfont(13, 600)).tracking(1).lineLimit(1)
-                .padding(.leading, 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .surface(t, railHex)
-            Color.clear.frame(width: 30).surface(t, t.hexValue("cap"), endCap)
-        }
-        .frame(height: bar)
-    }
-
-    private var endCap: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10, bottomTrailingRadius: 0, topTrailingRadius: 0)
+    /// The frame's outline: end-cap radii on the left, rail elbows on the right.
+    private var outline: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: LCARSMetrics.capRadius, bottomLeadingRadius: LCARSMetrics.capRadius,
+                               bottomTrailingRadius: LCARSMetrics.elbow, topTrailingRadius: LCARSMetrics.elbow)
     }
 }
