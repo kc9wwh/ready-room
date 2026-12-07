@@ -18,27 +18,28 @@ final class TerminalParser {
     }
 
     private func process() {
-        while !buffer.isEmpty {
-            if let consumed = processOne() {
-                buffer.removeFirst(consumed)
-            } else {
-                break
-            }
+        var base = 0
+        while base < buffer.count {
+            guard let consumed = processOne(at: base) else { break }
+            base += consumed
+        }
+        if base > 0 {
+            buffer.removeFirst(base)
         }
     }
 
     /// Returns the number of bytes consumed, or nil if more input is needed.
-    private func processOne() -> Int? {
-        let first = buffer[0]
+    private func processOne(at base: Int) -> Int? {
+        let first = buffer[base]
 
         // UTF-8 multi-byte lead.
         if first & 0x80 != 0 {
-            return processUTF8()
+            return processUTF8(at: base)
         }
 
         switch first {
         case 0x1B:
-            return processEscape()
+            return processEscape(at: base)
         case 0x0D:
             screen.carriageReturn()
             return 1
@@ -62,25 +63,25 @@ final class TerminalParser {
         }
     }
 
-    private func processUTF8() -> Int? {
-        let first = buffer[0]
+    private func processUTF8(at base: Int) -> Int? {
+        let first = buffer[base]
         let expected: Int
         if first & 0b11100000 == 0b11000000 { expected = 2 }
         else if first & 0b11110000 == 0b11100000 { expected = 3 }
         else if first & 0b11111000 == 0b11110000 { expected = 4 }
         else { return 1 }
 
-        if buffer.count < expected { return nil }
-        let bytes = Data(buffer[0..<expected])
+        if buffer.count - base < expected { return nil }
+        let bytes = Data(buffer[base..<(base + expected)])
         if let scalar = String(bytes: bytes, encoding: .utf8)?.unicodeScalars.first {
             screen.writeScalar(scalar)
         }
         return expected
     }
 
-    private func processEscape() -> Int? {
-        guard buffer.count >= 2 else { return nil }
-        let second = buffer[1]
+    private func processEscape(at base: Int) -> Int? {
+        guard buffer.count - base >= 2 else { return nil }
+        let second = buffer[base + 1]
 
         switch second {
         case 0x37: // ESC 7 save cursor
@@ -93,11 +94,11 @@ final class TerminalParser {
             screen.clearDisplay()
             return 2
         case 0x5B: // CSI
-            return processCSI()
+            return processCSI(at: base)
         case 0x5D: // OSC
-            return processOSC()
+            return processOSC(at: base)
         case 0x50, 0x5E, 0x5F: // DCS, PM, APC
-            return processUntilST(prefix: 2)
+            return processUntilST(prefix: 2, at: base)
         case 0x1B: // ESC ESC -> ESC byte
             screen.writeScalar(Unicode.Scalar(0x1B)!)
             return 2
@@ -107,8 +108,8 @@ final class TerminalParser {
         }
     }
 
-    private func processCSI() -> Int? {
-        let start = 2
+    private func processCSI(at base: Int) -> Int? {
+        let start = base + 2
         guard start < buffer.count else { return nil }
         guard let end = buffer[start...].firstIndex(where: { (0x40...0x7E).contains($0) }) else { return nil }
         let command = buffer[end]
@@ -169,27 +170,29 @@ final class TerminalParser {
         if isPrivate && (command == 0x68 || command == 0x6C) {
             feedPrivateCSI(ints, mode: command, enabled: command == 0x68)
         }
-        return end + 1
+        // `end` is an absolute buffer index; the consumed count is relative to `base`.
+        return end + 1 - base
     }
 
-    private func processOSC() -> Int? {
-        var i = 2
+    private func processOSC(at base: Int) -> Int? {
+        var i = base + 2
         while i < buffer.count {
             let b = buffer[i]
-            if b == 0x07 { return i + 1 }
+            // Returned counts are relative to `base`.
+            if b == 0x07 { return i + 1 - base }
             if b == 0x1B && i + 1 < buffer.count && buffer[i + 1] == 0x5C {
-                return i + 2
+                return i + 2 - base
             }
             i += 1
         }
         return nil
     }
 
-    private func processUntilST(prefix: Int) -> Int? {
-        var i = prefix
+    private func processUntilST(prefix: Int, at base: Int) -> Int? {
+        var i = base + prefix
         while i < buffer.count {
             if buffer[i] == 0x1B && i + 1 < buffer.count && buffer[i + 1] == 0x5C {
-                return i + 2
+                return i + 2 - base
             }
             i += 1
         }

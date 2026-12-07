@@ -17,6 +17,7 @@ let terminalParserTests: [(String, () throws -> Void)] = [
     ("testDeviceAttributesResponseDoesNotLoop", testParserDeviceAttributesResponseDoesNotLoop),
     ("testCursorPositionReport", testParserCursorPositionReport),
     ("testUnknownSequenceDoesNotLeak", testParserUnknownSequenceDoesNotLeak),
+    ("testLargePromptOutputIsNotQuadratic", testParserLargePromptOutputIsNotQuadratic),
 ]
 
 private func parse(_ string: String) -> TerminalScreen {
@@ -138,4 +139,17 @@ func testParserCursorPositionReport() {
 func testParserUnknownSequenceDoesNotLeak() {
     let screen = parse("\u{001B}[99z\u{001B}[?9999h\u{001B}]99;xx\u{0007}visible")
     check(screen.cellAt(row: 0, col: 0)?.char == "v", "unknown sequences consumed")
+}
+
+/// oh-my-posh and nvm write hundreds of KB of SGR/OSC/glyph output in one burst at startup.
+/// The parser must not shift its whole buffer per token, which made startup take 20-30 seconds.
+func testParserLargePromptOutputIsNotQuadratic() {
+    let line = "\u{001B}]0;~/repos/ready-room — zsh\u{0007}\u{001B}[38;5;39m~/repos/ready-room \u{001B}[38;5;213m on \u{001B}[38;5;119m✗2 \u{001B}[38;5;75m❯ \u{001B}[0m\r\n"
+    let payload = String(repeating: line, count: 8_000)
+    let screen = TerminalScreen(cols: 80, rows: 24)
+    let parser = TerminalParser(screen: screen)
+    let start = Date()
+    parser.feed(Data(payload.utf8))
+    let elapsed = Date().timeIntervalSince(start)
+    check(elapsed < 1.0, "\(payload.utf8.count) bytes of prompt output parsed in \(String(format: "%.2f", elapsed))s, expected under 1s")
 }
