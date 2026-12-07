@@ -20,13 +20,27 @@ struct CommsMissionsSection: View {
     @ObservedObject var missions: MissionControl
     @ObservedObject var debrief: DebriefModel
     let rail: CGFloat
+    var onMissionLogs: () -> Void = {}
+    @Environment(\.glassLayer) private var glassLayer
 
     var body: some View {
         let t = theme
         RSection(theme: t, railWidth: rail, railHex: t.hexValue("railCore"), code: "MISSIONS") {
             VStack(alignment: .leading, spacing: 6) {
-                Text(missions.headerLabel)
-                    .font(lfont(12, 600)).tracking(1).foregroundColor(t("labelHi")).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(missions.headerLabel)
+                        .font(lfont(12, 600)).tracking(1).foregroundColor(t("labelHi")).lineLimit(1)
+                    Spacer(minLength: 4)
+                    TodoPill(theme: t, label: "MISSION LOGS", hex: t.hexValue("pillNext"), on: true) { onMissionLogs() }
+                        .fixedSize()
+                        .help("Browse past mission debriefs")
+                        .background(GeometryReader { geo in
+                            Color.clear.preference(
+                                key: MissionLogsAnchorKey.self,
+                                value: glassLayer == .underlay
+                                    ? nil : geo.frame(in: .named(CommsSidePanelRoot.space)).midY)
+                        })
+                }
                 MissionRowsLayout(spacing: 8) {
                     ForEach(missions.missions) { m in
                         MissionCard(theme: t, mission: m, activity: missions.activity[m.id], question: missions.questions[m.id]?.first,

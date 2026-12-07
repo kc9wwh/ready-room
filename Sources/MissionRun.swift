@@ -8,17 +8,28 @@ enum MissionRunMode: Equatable {
 /// The system prompt appended to every mission run: nobody can answer it, so it decides, notes its
 /// assumptions, never sends anything, and ends with a result block Ready Room reads (`MissionResult.parse`).
 enum MissionRules {
-    static func text(folder: String, briefFile: String, leader: String? = nil) -> String {
+    static func text(folder: String, briefFile: String, leader: String? = nil,
+                     missionNumber: String? = nil, stardate: String? = nil) -> String {
         let intro: String
         if let leader = leader?.trimmingCharacters(in: .whitespacesAndNewlines), !leader.isEmpty {
             intro = "You are \(leader), leading an away team for Dax, Josh's assistant. This run shares Dax's folder for skills and tools, not her persona: you are \(leader), not Dax. Nobody can answer questions while you work: never ask, and never wait for an answer. When something is unclear, make the sensible call and note it as an assumption."
         } else {
             intro = "You are an away mission for Dax, Josh's assistant. Nobody can answer questions while you work: never ask, and never wait for an answer. When something is unclear, make the sensible call and note it as an assumption."
         }
+        let metadata = """
+        ---
+        stardate: \(stardate ?? "unknown")
+        mission_number: \(missionNumber ?? "M?")
+        commander: \(leader ?? "Dax")
+        summary: <one or two sentences: what you did and found>
+        ---
+        """
         return """
         \(intro)
         - Work only toward the brief. Scratch files stay in your folder: \(folder)
         - Write what you make for Josh to your md brief: \(briefFile) — even if the brief names another path — and edit it there when the work changes, rather than making new files.
+        - Begin your md brief with this metadata block, then the full debrief under it:
+        \(metadata)
         - Find the customer's label with the tools you have. For call evidence, use the gong-snippet skill.
         - Read with your MCP tools when you can. Your read-only MCP connectors (Slack, Gong, Pylon accounts and tickets/issues, Salesforce, Gmail, Calendar, Drive, GitHub, Fleet) are pre-approved without asking. When researching customers, accounts, wins, risks, or history, check all relevant sources you have — including Slack, Gong calls, Pylon accounts and tickets, and Salesforce — instead of stopping after one or two and listing the rest as unchecked gaps.
         - For a shell read, run one plain command per call, with no loops or pipes, so it doesn't wait for approval.
@@ -40,10 +51,14 @@ enum MissionRules {
         """
     }
 
-    static func forRun(folder: String, briefFile: String, leader: String? = nil, mode: MissionRunMode) -> String {
+    static func forRun(folder: String, briefFile: String, leader: String? = nil, missionNumber: String? = nil,
+                       stardate: String? = nil, mode: MissionRunMode) -> String {
         switch mode {
-        case .work: return text(folder: folder, briefFile: briefFile, leader: leader)
-        case .talk(let talkLeader): return text(folder: folder, briefFile: briefFile, leader: talkLeader) + "\n\n" + talk(leader: talkLeader)
+        case .work: return text(folder: folder, briefFile: briefFile, leader: leader,
+                               missionNumber: missionNumber, stardate: stardate)
+        case .talk(let talkLeader):
+            return text(folder: folder, briefFile: briefFile, leader: talkLeader,
+                        missionNumber: missionNumber, stardate: stardate) + "\n\n" + talk(leader: talkLeader)
         }
     }
 }
@@ -102,7 +117,8 @@ final class MissionRunner: MissionAgent {
         self.missionConfig = missionConfig
     }
 
-    func run(id: String, prompt: String, resume: String?, folder: String, briefFile: String, leader: String? = nil, mode: MissionRunMode,
+    func run(id: String, prompt: String, resume: String?, folder: String, briefFile: String, stardate: String,
+             leader: String? = nil, mode: MissionRunMode,
              permissions: @escaping @MainActor (PermissionEvent) -> Void,
              progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn {
         let cfg = config
@@ -119,7 +135,8 @@ final class MissionRunner: MissionAgent {
         }
         guard !Task.isCancelled else { throw ClaudeRunError.cancelled }
         let args = MissionArguments.make(resume: resume, model: cfg.missionModel,
-                                         rules: MissionRules.forRun(folder: folder, briefFile: briefFile, leader: leader, mode: mode),
+                                         rules: MissionRules.forRun(folder: folder, briefFile: briefFile, leader: leader,
+                                                                    missionNumber: id, stardate: stardate, mode: mode),
                                          allow: cfg.allow, mcpConfig: mcp)
         let run = ClaudeProcess(executable: path, arguments: args, workdir: cfg.workdir, prompt: prompt,
                                 timeout: cfg.missionTimeoutMinutes * 60,

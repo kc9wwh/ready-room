@@ -7,6 +7,7 @@ let missionRunTests: [(String, () throws -> Void)] = [
     ("testResultBadJSONFallsBack", testResultBadJSONFallsBack),
     ("testRulesNameTheFolder", testRulesNameTheFolder),
     ("testRulesNameTheBriefFile", testRulesNameTheBriefFile),
+    ("testRulesWriteMetadataBlock", testRulesWriteMetadataBlock),
     ("testRulesAskForPlainReads", testRulesAskForPlainReads),
     ("testRulesAskForAShortResult", testRulesAskForAShortResult),
     ("testArgumentsShape", testArgumentsShape),
@@ -77,6 +78,17 @@ func testRulesNameTheBriefFile() {
     check(text.contains("even if the brief names another path"), "a named path isn't overridden")
 }
 
+/// The log browser reads a metadata block off the top of each brief, so the rules ask for one.
+func testRulesWriteMetadataBlock() {
+    let text = MissionRules.text(folder: rules, briefFile: rulesBrief, leader: "Priya Okafor",
+                                 missionNumber: "M14", stardate: "80931.5")
+    check(text.contains("stardate: 80931.5"), "no stardate: \(text)")
+    check(text.contains("mission_number: M14"), "no mission number: \(text)")
+    check(text.contains("commander: Priya Okafor"), "no commander: \(text)")
+    check(text.contains("summary:"), "no summary: \(text)")
+    check(text.contains("Begin your md brief with this metadata block"), "not asked at the top: \(text)")
+}
+
 /// A live mission read issues in a shell loop, which no allow rule matches, so a read waited on its card.
 func testRulesAskForPlainReads() {
     let text = MissionRules.text(folder: rules, briefFile: rulesBrief)
@@ -138,7 +150,7 @@ func testRunnerWaitsForTheLastSave() throws {
         func go(_ resume: String?) {
             Task { @MainActor in
                 _ = try? await runner.run(id: "M1", prompt: "go", resume: resume, folder: dir.path,
-                                          briefFile: dir.path + "/80926.0-m1-acme.md", leader: nil, mode: .work,
+                                          briefFile: dir.path + "/80926.0-m1-acme.md", stardate: "80926.0", leader: nil, mode: .work,
                                           permissions: { _ in }, progress: { _ in })
                 done.value += 1
             }

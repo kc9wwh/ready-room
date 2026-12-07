@@ -185,21 +185,24 @@ enum Stardate {
     }
 }
 
-/// `<root>/<yyyy-MM-dd>-<slug>`, with `-2`, `-3`, … when that's taken.
+/// Missions live in day folders, `<root>/YYYY/MM/dd/`: one shared day folder, a scratch folder per mission inside
+/// it, and each team's md brief beside them. Collisions get `-2`, `-3`, ….
 enum MissionFolder {
     static let slugLimit = 40
+    /// The md brief's short description stays brief: about one card row's worth.
+    static let briefSlugLimit = 24
+    static let commanderSlugLimit = 20
 
-    /// The md brief a team writes what it makes for Josh to: `<root>/<stardate>-m<N>-<slug>.md`, at the missions
-    /// root beside the team folders. The mission number keeps same-day same-title teams from sharing a file.
-    static func briefFile(root: String, id: String, title: String, on date: Date, calendar: Calendar = .current) -> String {
-        "\(root)/\(Stardate.string(on: date, calendar: calendar))-\(id.lowercased())-\(slug(title)).md"
+    /// `<root>/YYYY/MM/dd`, the folder every mission of that day shares.
+    static func day(root: String, on date: Date, calendar: Calendar = .current) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%@/%04d/%02d/%02d", root, c.year ?? 1970, c.month ?? 1, c.day ?? 1)
     }
 
-    static func path(root: String, title: String, on date: Date, exists: (String) -> Bool) -> String {
-        let day = DateFormatter()
-        day.locale = Locale(identifier: "en_US_POSIX")
-        day.dateFormat = "yyyy-MM-dd"
-        let base = "\(root)/\(day.string(from: date))-\(slug(title))"
+    /// `<root>/YYYY/MM/dd/<slug>`, with `-2`, `-3`, … when that's taken.
+    static func path(root: String, title: String, on date: Date, calendar: Calendar = .current,
+                     exists: (String) -> Bool) -> String {
+        let base = "\(day(root: root, on: date, calendar: calendar))/\(slug(title))"
         var candidate = base
         var n = 2
         while exists(candidate) {
@@ -207,6 +210,46 @@ enum MissionFolder {
             n += 1
         }
         return candidate
+    }
+
+    /// The md brief a team writes what it makes for Josh to: `<day>/<stardate>-<commander>-<short>.md`.
+    /// `taken` says a path belongs to another mission (it exists and isn't this one's), so same-day runs get
+    /// `-2`, `-3`, … while a mission's reruns keep finding the file it already wrote.
+    static func briefFile(root: String, title: String, commander: String?, on date: Date,
+                          calendar: Calendar = .current, taken: (String) -> Bool = { _ in false }) -> String {
+        let folder = day(root: root, on: date, calendar: calendar)
+        let base = "\(folder)/\(Stardate.string(on: date, calendar: calendar))-\(briefCommander(commander))-\(briefSlug(title))"
+        var candidate = base + ".md"
+        var n = 2
+        while taken(candidate) {
+            candidate = "\(base)-\(n).md"
+            n += 1
+        }
+        return candidate
+    }
+
+    /// The commander's slug for the brief's name: their full name, or DAX when there's no leader.
+    static func briefCommander(_ name: String?) -> String {
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !trimmed.isEmpty else { return "dax" }
+        return cut(slug(trimmed), at: commanderSlugLimit)
+    }
+
+    /// A short slug for the brief's name, cut at a word boundary when it can be.
+    static func briefSlug(_ title: String) -> String {
+        let full = slug(title)
+        guard full.count > briefSlugLimit else { return full }
+        let head = String(full.prefix(briefSlugLimit))
+        if let dash = head.lastIndex(of: "-"), head.distance(from: head.startIndex, to: dash) >= 12 {
+            return String(head[..<dash])
+        }
+        return head.hasSuffix("-") ? String(head.dropLast()) : head
+    }
+
+    private static func cut(_ text: String, at limit: Int) -> String {
+        guard text.count > limit else { return text }
+        let head = String(text.prefix(limit))
+        return head.hasSuffix("-") ? String(head.dropLast()) : head
     }
 
     /// Lowercase ASCII letters and digits; any other run of characters becomes one dash.

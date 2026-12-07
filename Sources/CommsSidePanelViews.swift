@@ -20,6 +20,14 @@ struct TUIAnchorKey: PreferenceKey {
     }
 }
 
+/// Vertical midpoint of the MISSION LOGS button, for its pop-out's connector bar.
+struct MissionLogsAnchorKey: PreferenceKey {
+    static let defaultValue: CGFloat? = nil
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        value = nextValue() ?? value
+    }
+}
+
 struct CommsSidePanelRoot: View {
     static let space = "commsSidePanel"
 
@@ -33,6 +41,7 @@ struct CommsSidePanelRoot: View {
     let debrief: DebriefModel
     var layer = GlassLayer.inline
     var onTUI: () -> Void = {}
+    var onMissionLogs: () -> Void = {}
 
     var body: some View {
         let t = model.theme
@@ -56,7 +65,8 @@ struct CommsSidePanelRoot: View {
                         CommsVoiceSection(theme: t, comms: comms, viz: viz, onScreen: state.onScreen,
                                           rail: rail, panelWidth: panelWidth)
                             .modifier(SidePanelReveal(section: 1, revealed: state.revealed))
-                        CommsMissionsSection(theme: t, missions: missions, debrief: debrief, rail: rail)
+                        CommsMissionsSection(theme: t, missions: missions, debrief: debrief, rail: rail,
+                                             onMissionLogs: onMissionLogs)
                             .modifier(SidePanelReveal(section: 2, revealed: state.revealed))
                         RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "LOG") {
                             CommsLog(theme: t, exchanges: comms.exchanges, name: comms.config.name, hint: comms.hotkeyHint)
@@ -77,6 +87,7 @@ struct CommsSidePanelRoot: View {
                     .coordinateSpace(name: Self.space)
                     .onPreferenceChange(MissionCardCenters.self) { state.missionCardCenters = $0 }
                     .onPreferenceChange(TUIAnchorKey.self) { state.tuiAnchorY = $0 }
+                    .onPreferenceChange(MissionLogsAnchorKey.self) { state.missionLogsAnchorY = $0 }
                 }
             }
             .frame(width: geo.size.width / s, height: geo.size.height / s)

@@ -24,7 +24,8 @@ import SwiftUI
 @MainActor final class StagedMissionAgent: MissionAgent {
     private var emits: [String: @MainActor (PermissionEvent) -> Void] = [:]
     private var progresses: [String: @MainActor (TurnProgress) -> Void] = [:]
-    func run(id: String, prompt: String, resume: String?, folder: String, briefFile: String, leader: String?, mode: MissionRunMode,
+    func run(id: String, prompt: String, resume: String?, folder: String, briefFile: String, stardate: String, leader: String?,
+             mode: MissionRunMode,
              permissions: @escaping @MainActor (PermissionEvent) -> Void,
              progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn {
         emits[id] = permissions
@@ -474,6 +475,7 @@ MainActor.assumeIsolated {
                height: SidePanelScene.height, crop: SidePanelScene.height, scale: 2, to: "\(out)/comms-panel-\(scene.name).png")
     }
     renderMissionScenes(model: model, spectrum: spectrum, opened: opened, out: out)
+    renderMissionLogScenes(model: model, out: out)
     // Offline terminal render: representative screen inside the right-rail frame with a connector.
     render(TerminalOfflineScene(model: model), width: TerminalMetrics.defaultSize.width + TerminalMetrics.connector,
            height: TerminalMetrics.defaultSize.height, crop: TerminalMetrics.defaultSize.height, scale: 2,
@@ -586,4 +588,97 @@ func renderMissionScenes(model: Model, spectrum: SpectrumMonitor, opened: Date, 
     let flyout = CommsFlyoutState()
     render(CommsScene(model: model, comms: comms, flyout: flyout, spectrum: spectrum, missions: liveControl),
            width: CommsScene.width, height: CommsScene.height, crop: 400, scale: 2, to: "\(out)/comms-mission-light.png")
+}
+
+/// The MISSION LOGS pop-out: its list and one debrief open, as it opens left of COMMS.
+struct MissionLogsScene: View {
+    let model: Model
+    @ObservedObject var state: MissionLogsFlyoutState
+
+    static let width: CGFloat = 1200, height: CGFloat = 800
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            LinearGradient(colors: [Color(hex: "#101828"), Color(hex: "#1E3A4C")], startPoint: .topLeading, endPoint: .bottomTrailing)
+            MissionLogsFlyoutRoot(model: model, state: state)
+                .frame(width: Self.width, height: Self.height)
+        }
+        .frame(width: Self.width, height: Self.height)
+    }
+}
+
+@MainActor
+func renderMissionLogScenes(model: Model, out: String) {
+    let root = scratch.appendingPathComponent("missions").path
+    let day = root + "/2026/12/07"
+    try? FileManager.default.createDirectory(atPath: day, withIntermediateDirectories: true)
+    let briefs: [(String, String)] = [
+        ("80931.5-priya-okafor-acme-sso.md", """
+        ---
+        stardate: 80931.5
+        mission_number: M14
+        commander: Priya Okafor
+        summary: Drafted the Acme SSO feature request from Tuesday's call.
+        ---
+
+        # Acme SSO feature request
+
+        ## What I found
+
+        - SCIM **group** sync is the ask, not SCIM users.
+        - The Gong call has the exact quote at 14:20.
+        - Salesforce lists the account as `customer-acme`.
+
+        ## Draft
+
+        The pre-filled issue is ready for review.
+        """),
+        ("80931.5-hannah-lindholm-globex-fv.md", """
+        ---
+        stardate: 80931.5
+        mission_number: M12
+        commander: Hannah Lindholm
+        summary: Checked Globex's FileVault rotation script against the Fleet policy.
+        ---
+
+        # Globex FileVault rotation
+
+        The script and policy agree on the escrow key path.
+        """),
+        ("80930.4-claire-morales-initech.md", """
+        ---
+        stardate: 80930.4
+        mission_number: M11
+        commander: Claire Morales
+        summary: Research on macOS 26 support from Monday's call.
+        ---
+
+        # Initech TODO: macOS 26 support
+
+        Two open issues, one fixed in 4.92.
+        """),
+    ]
+    for (name, text) in briefs {
+        try? text.write(toFile: day + "/" + name, atomically: true, encoding: .utf8)
+    }
+    // An older brief from before the day folders, left at the root.
+    try? "# Legacy debrief\n\nWritten before day folders existed.\n"
+        .write(toFile: root + "/80926.0-m3-legacy.md", atomically: true, encoding: .utf8)
+
+    let state = MissionLogsFlyoutState(root: root)
+    state.reload()
+    state.drawn = true
+    state.phase = .open
+    state.scale = 1
+    state.panelRect = CGRect(x: MissionLogsScene.width - FlyoutWindow.connector - MissionLogsFlyoutWindow.panelWidth,
+                             y: (MissionLogsScene.height - MissionLogsFlyoutWindow.panelHeight) / 2,
+                             width: MissionLogsFlyoutWindow.panelWidth, height: MissionLogsFlyoutWindow.panelHeight)
+    state.anchorY = MissionLogsScene.height / 2
+    render(MissionLogsScene(model: model, state: state), width: MissionLogsScene.width, height: MissionLogsScene.height,
+           crop: MissionLogsScene.height, scale: 2, to: "\(out)/comms-mission-logs.png")
+    if let first = state.logs.first {
+        state.select(first.id)
+        render(MissionLogsScene(model: model, state: state), width: MissionLogsScene.width, height: MissionLogsScene.height,
+               crop: MissionLogsScene.height, scale: 2, to: "\(out)/comms-mission-logs-reader.png")
+    }
 }

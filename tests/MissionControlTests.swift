@@ -42,14 +42,17 @@ let missionControlTests: [(String, () throws -> Void)] = [
         let resume: String?
         let folder: String
         let briefFile: String
+        let stardate: String
         let mode: MissionRunMode
 
-        init(id: String, prompt: String, resume: String?, folder: String, briefFile: String, mode: MissionRunMode = .work) {
+        init(id: String, prompt: String, resume: String?, folder: String, briefFile: String, stardate: String,
+             mode: MissionRunMode = .work) {
             self.id = id
             self.prompt = prompt
             self.resume = resume
             self.folder = folder
             self.briefFile = briefFile
+            self.stardate = stardate
             self.mode = mode
         }
     }
@@ -66,10 +69,11 @@ let missionControlTests: [(String, () throws -> Void)] = [
     private var emits: [String: @MainActor (PermissionEvent) -> Void] = [:]
     private var progresses: [String: @MainActor (TurnProgress) -> Void] = [:]
 
-    func run(id: String, prompt: String, resume: String?, folder: String, briefFile: String, leader: String?, mode: MissionRunMode,
+    func run(id: String, prompt: String, resume: String?, folder: String, briefFile: String, stardate: String, leader: String?,
+             mode: MissionRunMode,
              permissions: @escaping @MainActor (PermissionEvent) -> Void,
              progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn {
-        calls.append(Call(id: id, prompt: prompt, resume: resume, folder: folder, briefFile: briefFile, mode: mode))
+        calls.append(Call(id: id, prompt: prompt, resume: resume, folder: folder, briefFile: briefFile, stardate: stardate, mode: mode))
         emits[id] = permissions
         progresses[id] = progress
         return try await withCheckedThrowingContinuation { open[id] = $0 }
@@ -148,11 +152,13 @@ func testStartRunsAndCreatesFolder() {
         check(rig.launch() == .running("M1"), "outcome")
         guard let m = rig.mission("M1") else { return check(false, "no M1") }
         check(m.status == .running && m.title == "Acme FR" && m.brief == "Draft the FR", "mission \(m)")
-        check(m.folder == "\(rig.root)/2026-12-05-acme-fr", "folder \(m.folder)")
+        check(m.folder == "\(rig.root)/2026/12/05/acme-fr", "folder \(m.folder)")
         var dir: ObjCBool = false
         check(FileManager.default.fileExists(atPath: m.folder, isDirectory: &dir) && dir.boolValue, "folder not made")
         check(rig.agent.calls == [.init(id: "M1", prompt: MissionPrompt.first(brief: "Draft the FR", folder: m.folder),
-                                        resume: nil, folder: m.folder, briefFile: "\(rig.root)/80926.0-m1-acme-fr.md")],
+                                        resume: nil, folder: m.folder,
+                                        briefFile: "\(rig.root)/2026/12/05/80926.0-priya-okafor-acme-fr.md",
+                                        stardate: "80926.0")],
               "calls \(rig.agent.calls)")
     }
 }
@@ -421,7 +427,8 @@ func testResumeInterrupted() {
         rig.control.resume(id: "M1")
         check(spin { rig.agent.calls.count == 1 }, "no run")
         check(rig.agent.calls[0] == .init(id: "M1", prompt: MissionPrompt.restarted, resume: "s-M1", folder: "/r/2026-12-05-acme",
-                                          briefFile: "\(rig.root)/80926.0-m1-acme-sso-feature-request.md"),
+                                          briefFile: "\(rig.root)/2026/12/05/80926.0-priya-okafor-acme-sso-feature-request.md",
+                                          stardate: "80926.0"),
               "call \(rig.agent.calls[0])")
         check(rig.status("M1") == .running, "status")
         // No conversation to resume: it starts over from the brief.
