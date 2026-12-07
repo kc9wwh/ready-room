@@ -25,6 +25,8 @@ final class CommsSidePanelState: ObservableObject {
     @Published var tuiAnchorY: CGFloat? = nil
     /// Vertical midpoint of the MISSION LOGS button, for its pop-out.
     @Published var missionLogsAnchorY: CGFloat? = nil
+    /// Vertical midpoint of the VOICE section, where the Dax ops sub-panel's connector meets the side panel.
+    @Published var opsAnchorY: CGFloat? = nil
 }
 
 @MainActor

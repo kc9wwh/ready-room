@@ -28,6 +28,14 @@ struct MissionLogsAnchorKey: PreferenceKey {
     }
 }
 
+/// Vertical midpoint of the VOICE section in the side panel's top-down coordinate space.
+struct OpsAnchorKey: PreferenceKey {
+    static let defaultValue: CGFloat? = nil
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        value = nextValue() ?? value
+    }
+}
+
 struct CommsSidePanelRoot: View {
     static let space = "commsSidePanel"
 
@@ -39,9 +47,12 @@ struct CommsSidePanelRoot: View {
     /// Observed by MISSIONS, which is all that draws it.
     let missions: MissionControl
     let debrief: DebriefModel
+    /// The ops sub-panel's model, for its OPS pill. Nil where there's no sub-panel to open.
+    var daxPanel: DaxPanelModel? = nil
     var layer = GlassLayer.inline
     var onTUI: () -> Void = {}
     var onMissionLogs: () -> Void = {}
+    var onOPS: () -> Void = {}
 
     var body: some View {
         let t = model.theme
@@ -73,7 +84,7 @@ struct CommsSidePanelRoot: View {
                         }
                         .modifier(SidePanelReveal(section: CommsSidePanelMetrics.quickIndex - 1, revealed: state.revealed))
                         RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "QUICK") {
-                            QuickAccessButtons(theme: t, onTUI: onTUI)
+                            QuickAccessButtons(theme: t, onTUI: onTUI, daxPanel: daxPanel, onOPS: onOPS)
                         }
                         .modifier(SidePanelReveal(section: CommsSidePanelMetrics.quickIndex, revealed: state.revealed))
                         CommsSysSection(theme: t, comms: comms, stardate: "STARDATE \(stardate(model.now))", rail: rail)
@@ -88,6 +99,7 @@ struct CommsSidePanelRoot: View {
                     .onPreferenceChange(MissionCardCenters.self) { state.missionCardCenters = $0 }
                     .onPreferenceChange(TUIAnchorKey.self) { state.tuiAnchorY = $0 }
                     .onPreferenceChange(MissionLogsAnchorKey.self) { state.missionLogsAnchorY = $0 }
+                    .onPreferenceChange(OpsAnchorKey.self) { state.opsAnchorY = $0 }
                 }
             }
             .frame(width: geo.size.width / s, height: geo.size.height / s)
@@ -233,6 +245,10 @@ struct CommsVoiceSection: View {
                 buttons(t)
             }
         }
+        .background(GeometryReader { g in
+            Color.clear.preference(key: OpsAnchorKey.self,
+                                   value: g.frame(in: .named(CommsSidePanelRoot.space)).midY)
+        })
     }
 
     private func buttons(_ t: Theme) -> some View {
@@ -266,10 +282,12 @@ private struct PanelVisualizer: View {
     }
 }
 
-/// One LCARS button that opens the Quick Access TUI terminal.
+/// One LCARS button that opens the Quick Access TUI terminal, and the OPS pill for a dismissed ops panel.
 struct QuickAccessButtons: View {
     let theme: Theme
     var onTUI: () -> Void = {}
+    var daxPanel: DaxPanelModel? = nil
+    var onOPS: () -> Void = {}
     @Environment(\.glassLayer) private var glassLayer
 
     var body: some View {
@@ -280,7 +298,25 @@ struct QuickAccessButtons: View {
                     .preference(key: TUIAnchorKey.self, value: glassLayer == .underlay ? nil : geo.frame(in: .named(CommsSidePanelRoot.space)).midY)
             }
             .frame(width: 42, height: 19)
+            if let daxPanel {
+                OpsPill(daxPanel: daxPanel, theme: theme, onOPS: onOPS)
+            }
             Spacer(minLength: 0)
+        }
+    }
+}
+
+/// Reopens a dismissed ops sub-panel; amber while an approval waits.
+private struct OpsPill: View {
+    @ObservedObject var daxPanel: DaxPanelModel
+    let theme: Theme
+    let onOPS: () -> Void
+
+    var body: some View {
+        if daxPanel.hasContent {
+            TodoPill(theme: theme, label: "OPS", hex: theme.hexValue(daxPanel.hasPendingApprovals ? "warn" : "info"),
+                     on: true) { onOPS() }
+                .help(daxPanel.hasPendingApprovals ? "Approvals waiting on the ops panel" : "Dax's ops panel")
         }
     }
 }
