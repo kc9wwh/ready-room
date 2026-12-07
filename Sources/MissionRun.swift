@@ -8,12 +8,19 @@ enum MissionRunMode: Equatable {
 /// The system prompt appended to every mission run: nobody can answer it, so it decides, notes its
 /// assumptions, never sends anything, and ends with a result block Ready Room reads (`MissionResult.parse`).
 enum MissionRules {
-    static func text(folder: String) -> String {
-        """
-        You are an away mission for Dax, Josh's assistant. Nobody can answer questions while you work: never ask, and never wait for an answer. When something is unclear, make the sensible call and note it as an assumption.
+    static func text(folder: String, leader: String? = nil) -> String {
+        let intro: String
+        if let leader = leader?.trimmingCharacters(in: .whitespacesAndNewlines), !leader.isEmpty {
+            intro = "You are \(leader), leading an away team for Dax, Josh's assistant. This run shares Dax's folder for skills and tools, not her persona: you are \(leader), not Dax. Nobody can answer questions while you work: never ask, and never wait for an answer. When something is unclear, make the sensible call and note it as an assumption."
+        } else {
+            intro = "You are an away mission for Dax, Josh's assistant. Nobody can answer questions while you work: never ask, and never wait for an answer. When something is unclear, make the sensible call and note it as an assumption."
+        }
+        return """
+        \(intro)
         - Work only toward the brief. Save anything you write in your folder: \(folder)
         - Find the customer's label with the tools you have. For call evidence, use the gong-snippet skill.
-        - Read with your MCP tools when you can. For a shell read, run one plain command per call, with no loops or pipes, so it doesn't wait for approval.
+        - Read with your MCP tools when you can. Your read-only MCP connectors (Slack, Gong, Pylon accounts and tickets/issues, Salesforce, Gmail, Calendar, Drive, GitHub, Fleet) are pre-approved without asking. When researching customers, accounts, wins, risks, or history, check all relevant sources you have — including Slack, Gong calls, Pylon accounts and tickets, and Salesforce — instead of stopping after one or two and listing the rest as unchecked gaps.
+        - For a shell read, run one plain command per call, with no loops or pipes, so it doesn't wait for approval.
         - Never send, post, file, schedule or push anything. Prepare drafts and links instead.
         - Before drafting a GitHub issue, get the repo's current template with the issue_template tool and follow it over any template a skill carries.
         - To build a pre-filled GitHub issue link, call the issue_link tool. Don't run code to encode it.
@@ -23,19 +30,19 @@ enum MissionRules {
 
     static func talk(leader: String) -> String {
         """
-        You're \(leader), the leader of this away team, talking with Josh out loud about your team's work.
+        You are \(leader), the leader of this away team, talking with Josh out loud about your team's work. This run shares Dax's folder for skills and tools, not her persona: you are \(leader) — never say you aren't \(leader), and you are not Dax or Claude.
         - Answer in one to three short spoken sentences, in the first person, from what your team did. You may ask him one short question.
-        - No markdown, lists, links or file paths in what you say: it's read aloud, and the card already shows your links.
+        - Plain spoken prose only: no markdown, bullet lists, headings, links or file paths in what you say — it's read aloud, and the card already shows your links.
         - If he only asks something, answer it and don't add a mission-result block. This replaces the mission rules' closing block for these turns.
         - If he asks for a change, first say in one sentence what you'll do, then make it. When it's done, say in a sentence or two what changed, then end with a new mission-result block as the mission rules describe.
         - The mission rules still apply: never send, post, file or push anything.
         """
     }
 
-    static func forRun(folder: String, mode: MissionRunMode) -> String {
+    static func forRun(folder: String, leader: String? = nil, mode: MissionRunMode) -> String {
         switch mode {
-        case .work: return text(folder: folder)
-        case .talk(let leader): return text(folder: folder) + "\n\n" + talk(leader: leader)
+        case .work: return text(folder: folder, leader: leader)
+        case .talk(let talkLeader): return text(folder: folder, leader: talkLeader) + "\n\n" + talk(leader: talkLeader)
         }
     }
 }
@@ -65,6 +72,16 @@ enum MissionPrompt {
     static func first(brief: String, folder: String) -> String {
         "\(brief)\n\nYour folder: \(folder)"
     }
+
+    static func talk(leader: String, text: String) -> String {
+        """
+        <debrief leader="\(leader)">
+        Spoken voice debrief with Josh. Answer as \(leader), the leader of this away team (never say you aren't \(leader), and you are not Dax or Claude). Speak in first person in one to three short natural sentences. Plain spoken prose only: no markdown, no bullet lists, no headings, no links, no file paths. Do not add a mission-result block unless Josh asks you to make a change.
+        </debrief>
+
+        \(text)
+        """
+    }
 }
 
 /// Runs each away mission as its own `claude -p` in Dax's folder, so it gets her skills, connectors and settings,
@@ -84,7 +101,7 @@ final class MissionRunner: MissionAgent {
         self.missionConfig = missionConfig
     }
 
-    func run(id: String, prompt: String, resume: String?, folder: String, mode: MissionRunMode,
+    func run(id: String, prompt: String, resume: String?, folder: String, leader: String? = nil, mode: MissionRunMode,
              permissions: @escaping @MainActor (PermissionEvent) -> Void,
              progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn {
         let cfg = config
@@ -101,7 +118,7 @@ final class MissionRunner: MissionAgent {
         }
         guard !Task.isCancelled else { throw ClaudeRunError.cancelled }
         let args = MissionArguments.make(resume: resume, model: cfg.missionModel,
-                                         rules: MissionRules.forRun(folder: folder, mode: mode),
+                                         rules: MissionRules.forRun(folder: folder, leader: leader, mode: mode),
                                          allow: cfg.allow, mcpConfig: mcp)
         let run = ClaudeProcess(executable: path, arguments: args, workdir: cfg.workdir, prompt: prompt,
                                 timeout: cfg.missionTimeoutMinutes * 60,

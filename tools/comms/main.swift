@@ -24,7 +24,7 @@ import SwiftUI
 @MainActor final class StagedMissionAgent: MissionAgent {
     private var emits: [String: @MainActor (PermissionEvent) -> Void] = [:]
     private var progresses: [String: @MainActor (TurnProgress) -> Void] = [:]
-    func run(id: String, prompt: String, resume: String?, folder: String, mode: MissionRunMode,
+    func run(id: String, prompt: String, resume: String?, folder: String, leader: String?, mode: MissionRunMode,
              permissions: @escaping @MainActor (PermissionEvent) -> Void,
              progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn {
         emits[id] = permissions
@@ -474,6 +474,13 @@ MainActor.assumeIsolated {
                height: SidePanelScene.height, crop: SidePanelScene.height, scale: 2, to: "\(out)/comms-panel-\(scene.name).png")
     }
     renderMissionScenes(model: model, spectrum: spectrum, opened: opened, out: out)
+    // Offline terminal render: representative screen inside the right-rail frame with a connector.
+    render(TerminalOfflineScene(model: model), width: TerminalMetrics.defaultSize.width + TerminalMetrics.connector,
+           height: TerminalMetrics.defaultSize.height, crop: TerminalMetrics.defaultSize.height, scale: 2,
+           to: "\(out)/comms-terminal.png")
+    render(TerminalFlyoutOfflineScene(model: model), width: TerminalFlyoutOfflineScene.size.width,
+           height: TerminalFlyoutOfflineScene.size.height, crop: TerminalFlyoutOfflineScene.size.height, scale: 2,
+           to: "\(out)/comms-terminal-flyout.png")
     try? FileManager.default.removeItem(at: scratch)
 }
 

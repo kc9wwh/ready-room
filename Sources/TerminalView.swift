@@ -1,0 +1,329 @@
+import AppKit
+import CoreText
+import SwiftUI
+
+/// Shared ANSI 16-color + default foreground palette matching crisp modern dark terminals.
+enum TerminalPalette {
+    static let defaultForegroundRGBA: (CGFloat, CGFloat, CGFloat) = (0.90, 0.90, 0.90)
+
+    static let ansi16RGB: [(CGFloat, CGFloat, CGFloat)] = [
+        (0.114, 0.122, 0.129), // 0 black   #1D1F21
+        (0.878, 0.424, 0.459), // 1 red     #E06C75
+        (0.596, 0.765, 0.475), // 2 green   #98C379
+        (0.898, 0.753, 0.482), // 3 yellow  #E5C07B
+        (0.380, 0.686, 0.937), // 4 blue    #61AFEF
+        (0.776, 0.471, 0.867), // 5 magenta #C678DD
+        (0.337, 0.714, 0.761), // 6 cyan    #56B6C2
+        (0.816, 0.816, 0.816), // 7 white   #D0D0D0
+        (0.388, 0.427, 0.514), // 8 brightBlack   #636D83
+        (1.000, 0.431, 0.431), // 9 brightRed     #FF6E6E
+        (0.412, 1.000, 0.580), // 10 brightGreen  #69FF94
+        (1.000, 1.000, 0.647), // 11 brightYellow #FFFFA5
+        (0.478, 0.635, 0.969), // 12 brightBlue   #7AA2F7
+        (1.000, 0.573, 0.875), // 13 brightMagenta #FF92DF
+        (0.545, 0.914, 0.992), // 14 brightCyan   #8BE9FD
+        (1.000, 1.000, 1.000), // 15 brightWhite  #FFFFFF
+    ]
+
+    static func rgb256(_ idx: Int) -> (CGFloat, CGFloat, CGFloat) {
+        if idx < 16 { return ansi16RGB[idx] }
+        if idx < 232 {
+            let i = idx - 16
+            let r = CGFloat((i / 36) * 40 + (i / 36 == 0 ? 0 : 55)) / 255
+            let g = CGFloat(((i % 36) / 6) * 40 + ((i % 36) / 6 == 0 ? 0 : 55)) / 255
+            let b = CGFloat((i % 6) * 40 + (i % 6 == 0 ? 0 : 55)) / 255
+            return (r, g, b)
+        }
+        let gray = CGFloat(8 + (idx - 232) * 10) / 255
+        return (gray, gray, gray)
+    }
+
+    static func nsColor(_ color: TerminalColor) -> NSColor? {
+        switch color {
+        case .default: return nil
+        case .indexed16(let idx):
+            let (r, g, b) = ansi16RGB[Int(idx) % ansi16RGB.count]
+            return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+        case .indexed256(let idx):
+            let (r, g, b) = rgb256(Int(idx))
+            return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+        case .trueColor(let r, let g, let b):
+            return NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
+        }
+    }
+
+    static var defaultForeground: NSColor {
+        let (r, g, b) = defaultForegroundRGBA
+        return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+    }
+}
+
+/// AppKit first-responder view that draws the terminal grid and forwards typed bytes to the session.
+final class TerminalKeyView: NSView {
+    var screen: TerminalScreen?
+    var send: ((Data) -> Void)?
+    var close: (() -> Void)?
+    var bracketedPaste = false
+
+    override var acceptsFirstResponder: Bool { true }
+    override var isOpaque: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+        window.initialFirstResponder = self
+        if window.isKeyWindow && window.firstResponder !== self {
+            window.makeFirstResponder(self)
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard let keyEvent = TerminalKeyEvent(event) else {
+            interpretKeyEvents([event])
+            return
+        }
+        if let data = TerminalKeys.bytes(for: keyEvent) {
+            send?(data)
+        }
+    }
+
+    override func insertText(_ insertString: Any) {
+        if let s = insertString as? String {
+            send?(Data(s.utf8))
+        }
+    }
+
+    override func flagsChanged(with event: NSEvent) { /* ignore */ }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.type == .keyDown else { return false }
+        if event.modifierFlags.contains(.command) {
+            switch event.keyCode {
+            case 0x0D: // ⌘W
+                close?()
+                return true
+            case 0x08: // ⌘C - not supported yet
+                return true
+            case 0x09: // ⌘V
+                sendPaste()
+                return true
+            default:
+                break
+            }
+        }
+        return false
+    }
+
+    private func sendPaste() {
+        guard let string = NSPasteboard.general.string(forType: .string) else { return }
+        send?(TerminalKeys.pasteBytes(string, bracketedPaste: bracketedPaste))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let screen, let context = NSGraphicsContext.current?.cgContext else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        // Halo or shadow margins can expand dirtyRect beyond bounds; stay inside the viewport.
+        context.clip(to: bounds)
+
+        context.setAllowsAntialiasing(true)
+        context.setShouldAntialias(true)
+        // Disable subpixel/dilation font smoothing so thin strokes on black match iTerm2.
+        context.setAllowsFontSmoothing(false)
+        context.setShouldSmoothFonts(false)
+        context.setAllowsFontSubpixelPositioning(true)
+        context.setShouldSubpixelPositionFonts(true)
+        context.textMatrix = .identity
+
+        let scale = window?.backingScaleFactor ?? 2
+        let cell = TerminalSession.cellSize(for: scale)
+        let ctBase = TerminalSession.font as CTFont
+        let ascent = CTFontGetAscent(ctBase)
+        let descent = CTFontGetDescent(ctBase)
+        let baselineOffset = floor((descent + max(0, cell.height - (ascent + descent)) / 2) * scale) / scale
+
+        context.setFillColor(NSColor.black.cgColor)
+        context.fill(bounds)
+
+        // Pass 1: coalesce contiguous horizontal background runs per row so pills have zero subpixel seams
+        // and glyphs in pass 2 can overhang cleanly without being clipped by adjacent cells.
+        for row in 0..<screen.rows {
+            var runStart: Int?
+            var runColor: NSColor?
+            func flushRun(endCol: Int) {
+                guard let start = runStart, let color = runColor else { return }
+                let first = TerminalGeometry.contentCellRect(row: row, col: start, cellSize: cell,
+                                                             contentHeight: bounds.height, topDown: false)
+                let rect = CGRect(x: first.minX, y: first.minY,
+                                  width: CGFloat(endCol - start) * cell.width, height: cell.height)
+                context.setFillColor(color.cgColor)
+                context.fill(rect)
+                runStart = nil
+                runColor = nil
+            }
+            for col in 0..<screen.cols {
+                let bg = screen.cellAt(row: row, col: col).flatMap { resolvedColors(for: $0).bg }
+                if bg == runColor { continue }
+                flushRun(endCol: col)
+                if let bg {
+                    runStart = col
+                    runColor = bg
+                }
+            }
+            flushRun(endCol: screen.cols)
+        }
+
+        // Pass 2: glyphs, built-in pixel-exact Powerline separators, and underlines.
+        for row in 0..<screen.rows {
+            for col in 0..<screen.cols {
+                guard let cellData = screen.cellAt(row: row, col: col) else { continue }
+                let hasChar = !cellData.char.isEmpty && cellData.char != " "
+                guard hasChar || cellData.underline else { continue }
+                let rect = TerminalGeometry.contentCellRect(row: row, col: col, cellSize: cell,
+                                                            contentHeight: bounds.height, topDown: false)
+                let fg = resolvedColors(for: cellData).fg
+                if hasChar {
+                    if !drawPowerline(cellData.char, in: rect, fg: fg, scale: scale, context: context) {
+                        let font = TerminalSession.font(bold: cellData.bold, italic: cellData.italic)
+                        let attrs = [
+                            kCTFontAttributeName as NSAttributedString.Key: font,
+                            kCTForegroundColorAttributeName as NSAttributedString.Key: fg.cgColor,
+                        ] as CFDictionary
+                        let attrStr = CFAttributedStringCreate(kCFAllocatorDefault, cellData.char as CFString, attrs)!
+                        let line = CTLineCreateWithAttributedString(attrStr)
+                        context.textPosition = CGPoint(x: rect.minX, y: rect.minY + baselineOffset)
+                        CTLineDraw(line, context)
+                    }
+                }
+                if cellData.underline {
+                    let lineH = max(1 / scale, 1)
+                    let y = rect.minY + max(1, descent * 0.45)
+                    context.setFillColor(fg.cgColor)
+                    context.fill(CGRect(x: rect.minX, y: y, width: rect.width, height: lineH))
+                }
+            }
+        }
+
+        // Pass 3: cursor block.
+        if screen.cursorVisible {
+            let c = screen.cursor
+            let rect = TerminalGeometry.contentCellRect(row: c.row, col: c.col, cellSize: cell,
+                                                        contentHeight: bounds.height, topDown: false)
+            context.setFillColor(TerminalPalette.defaultForeground.withAlphaComponent(0.55).cgColor)
+            context.fill(rect)
+        }
+    }
+
+    private func resolvedColors(for cellData: TerminalCell) -> (fg: NSColor, bg: NSColor?) {
+        let baseFg = TerminalPalette.nsColor(cellData.foreground) ?? TerminalPalette.defaultForeground
+        let baseBg = TerminalPalette.nsColor(cellData.background)
+        var fg: NSColor
+        let bg: NSColor?
+        if cellData.inverse {
+            fg = baseBg ?? NSColor.black
+            bg = baseFg
+        } else {
+            fg = baseFg
+            bg = baseBg
+        }
+        if cellData.dim {
+            fg = fg.withAlphaComponent(0.6)
+        }
+        return (fg, bg)
+    }
+
+    /// Draws Powerline separators (`U+E0B0`..`U+E0B3`) with exact cell-filling geometry so pills join seamlessly.
+    private func drawPowerline(_ char: String, in rect: CGRect, fg: NSColor, scale: CGFloat, context: CGContext) -> Bool {
+        guard let scalar = char.unicodeScalars.first, char.unicodeScalars.count == 1 else { return false }
+        switch scalar.value {
+        case 0xE0B0: // Right-pointing solid triangle
+            context.saveGState()
+            context.setFillColor(fg.cgColor)
+            context.beginPath()
+            context.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            context.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+            context.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+            context.closePath()
+            context.fillPath()
+            context.restoreGState()
+            return true
+        case 0xE0B2: // Left-pointing solid triangle
+            context.saveGState()
+            context.setFillColor(fg.cgColor)
+            context.beginPath()
+            context.move(to: CGPoint(x: rect.maxX, y: rect.minY))
+            context.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
+            context.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            context.closePath()
+            context.fillPath()
+            context.restoreGState()
+            return true
+        case 0xE0B1: // Right-pointing thin chevron
+            context.saveGState()
+            context.setStrokeColor(fg.cgColor)
+            context.setLineWidth(max(1, 2 / scale))
+            context.beginPath()
+            context.move(to: CGPoint(x: rect.minX + 0.5, y: rect.minY))
+            context.addLine(to: CGPoint(x: rect.maxX - 0.5, y: rect.midY))
+            context.addLine(to: CGPoint(x: rect.minX + 0.5, y: rect.maxY))
+            context.strokePath()
+            context.restoreGState()
+            return true
+        case 0xE0B3: // Left-pointing thin chevron
+            context.saveGState()
+            context.setStrokeColor(fg.cgColor)
+            context.setLineWidth(max(1, 2 / scale))
+            context.beginPath()
+            context.move(to: CGPoint(x: rect.maxX - 0.5, y: rect.minY))
+            context.addLine(to: CGPoint(x: rect.minX + 0.5, y: rect.midY))
+            context.addLine(to: CGPoint(x: rect.maxX - 0.5, y: rect.maxY))
+            context.strokePath()
+            context.restoreGState()
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+/// Converts an `NSEvent` into the platform-agnostic `TerminalKeyEvent` used by `TerminalKeys`.
+private extension TerminalKeyEvent {
+    init?(_ event: NSEvent) {
+        guard let chars = event.characters else { return nil }
+        self.keyCode = event.keyCode
+        self.characters = chars
+        var flags: TerminalModifierFlags = []
+        if event.modifierFlags.contains(.control) { flags.insert(.control) }
+        if event.modifierFlags.contains(.option) { flags.insert(.option) }
+        if event.modifierFlags.contains(.command) { flags.insert(.command) }
+        if event.modifierFlags.contains(.shift) { flags.insert(.shift) }
+        self.modifierFlags = flags
+    }
+}
+
+/// SwiftUI bridge to the AppKit terminal view.
+struct TerminalView: NSViewRepresentable {
+    @ObservedObject var session: TerminalSession
+    var bracketedPaste = false
+    var onClose: (() -> Void)?
+
+    func makeNSView(context: Context) -> TerminalKeyView {
+        let view = TerminalKeyView()
+        view.screen = session.screen
+        view.bracketedPaste = bracketedPaste
+        view.send = { [weak session] in session?.send($0) }
+        view.close = onClose
+        session.flyout?.setViewRef(view)
+        return view
+    }
+
+    func updateNSView(_ nsView: TerminalKeyView, context: Context) {
+        nsView.screen = session.screen
+        nsView.bracketedPaste = bracketedPaste
+        nsView.setNeedsDisplay(nsView.bounds)
+    }
+}

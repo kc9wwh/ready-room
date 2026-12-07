@@ -13,3 +13,5 @@ Writes `comms-<state>.png` (1580×800): the top of the panel with the flyout out
 Also writes the side panel (3456×2234) in each state as `comms-panel-<state>.png`, including away mission cards: every card state, five at once with DEBRIEF red and cleared (`missions`), six started so the newest five show, one waiting for approval and one queued (`missions-live`), and the debrief display open beside the side panel (`debrief-standby`, `debrief-speaking`, `debrief-working`, `debrief-fault`). `comms-mission-light.png` is the COMMS row with a card waiting.
 
 Also writes `viz-ring.png` (3480×776): the sensor ring at 260 pt and 58 pt in each mode (speaking, listening, working, standby, approval, fault). Frames are stepped through `VizEngine` by hand, so no timer runs.
+
+Also writes `comms-terminal.png` (1732×1120): the Quick Access TUI flyout with a right-rail LCARS frame, right-facing connector, and representative terminal screen content including colored text and a cursor. `comms-terminal-flyout.png` (1788×1176) renders the real open `TerminalFlyoutRoot` and left-growing reveal with shadow room around the crop. No shell is started and no user files are read.

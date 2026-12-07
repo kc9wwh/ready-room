@@ -56,7 +56,9 @@ final class ClaudeRunner: CommsAgent {
         Away missions: for anything that will take more than about a minute, like a feature request or bug report \
         from a call, research, or building a script or workflow, send an away mission with start_mission instead of \
         doing it yourself. Write the brief so the away team needs nothing else: the customer, which call or thread, \
-        and what to produce. Then tell Josh in one sentence what you sent. If he says "make that an away mission" or \
+        and what to produce. For customer or account research, remind the away team to check all relevant \
+        pre-approved read-only sources (Slack, Gong, Pylon accounts and tickets, and Salesforce) unless Josh asked \
+        for a specific one. Then tell Josh in one sentence what you sent. If he says "make that an away mission" or \
         "do it now, I'll wait", do that. When he asks about a mission, check list_missions. Missions in the briefing \
         marked "(new)" just finished: mention them briefly.
         """

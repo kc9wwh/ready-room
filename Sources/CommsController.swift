@@ -36,6 +36,8 @@ final class CommsController {
     private var sidePanelShown = false
     private let debriefPanelState = CommsSidePanelState()
     private var debriefWindow: CommsSidePanelWindow?
+    private var terminalFlyout: TerminalFlyoutWindow?
+    private var terminalFocusWatch: AnyCancellable?
     private var watch: AnyCancellable?
     private var layoutWatch: AnyCancellable?
     private var openWatch: AnyCancellable?
@@ -169,6 +171,7 @@ final class CommsController {
 
     /// Quitting: open mission questions get a no, runs stop, and the server closes.
     func shutdown() {
+        closeTerminal()
         missions.shutdown()
         missionServer.stop()
     }
@@ -199,9 +202,11 @@ final class CommsController {
         let sidePanel = CommsSidePanelWindow(
             state: sidePanelState,
             content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
-                                        missions: missions, debrief: debrief, layer: .content),
+                                        missions: missions, debrief: debrief, layer: .content,
+                                        onTUI: { [weak self] in self?.openTerminal() }),
             glass: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
-                                      missions: missions, debrief: debrief, layer: .underlay),
+                                      missions: missions, debrief: debrief, layer: .underlay,
+                                      onTUI: { [weak self] in self?.openTerminal() }),
             width: CGFloat(app.cfg.width),
             frame: { [weak self] screen, visible, scale in
                 self?.sidePanelFrame(screen: screen, visible: visible, scale: scale)
@@ -235,6 +240,7 @@ final class CommsController {
             guard let self else { return }
             self.flyoutWindow?.relayout()
             self.syncSurfaces(open: self.comms.isOpen)
+            self.relayoutTerminal()
         }
         floatState = comms.state
         apply(app.cfg.dax)
@@ -246,6 +252,7 @@ final class CommsController {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.syncSurfaces(open: self.comms.isOpen)
+                self.relayoutTerminal()
             }
         }
         openWatch = comms.$isOpen.removeDuplicates().sink { [weak self] open in
@@ -323,6 +330,49 @@ final class CommsController {
         if !wasEnabled || speechChanged { lookAtSpeechServer() }
     }
 
+    private func openTerminal() {
+        debrief.close()
+        // Showing already: this tap shrinks the panel back into the sidebar; the session keeps running.
+        if let flyout = terminalFlyout, flyout.isOpen {
+            flyout.minimize()
+            return
+        }
+        relayoutTerminal()
+        guard let screen = columnScreen,
+              let tuiCenter = sidePanelState.tuiAnchorY else { return }
+        let scale = CGFloat(app.cfg.scale)
+        let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
+        let screenY = panel.maxY - tuiCenter * scale
+        if terminalFlyout == nil { terminalFlyout = makeTerminalFlyout() }
+        terminalFlyout?.open(commsPanel: panel, tuiAnchorY: screenY, on: screen)
+    }
+
+    /// A session and its flyout are single-use; closing one clears it here so the next TUI click starts fresh.
+    private func makeTerminalFlyout() -> TerminalFlyoutWindow {
+        let flyout = TerminalFlyoutWindow(model: app, session: TerminalSession())
+        flyout.onFocusChange = { [weak self] _ in self?.applyFloat() }
+        flyout.onClose = { [weak self, weak flyout] in
+            guard let self, let flyout, self.terminalFlyout === flyout else { return }
+            self.terminalFlyout = nil
+            self.applyFloat()
+        }
+        return flyout
+    }
+
+    private func closeTerminal() {
+        terminalFlyout?.close()
+    }
+
+    private func relayoutTerminal() {
+        guard let flyout = terminalFlyout, flyout.isOpen,
+              let screen = columnScreen,
+              let tuiCenter = sidePanelState.tuiAnchorY else { return }
+        let scale = CGFloat(app.cfg.scale)
+        let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
+        let screenY = panel.maxY - tuiCenter * scale
+        flyout.relayout(commsPanel: panel, tuiAnchorY: screenY, on: screen)
+    }
+
     private func sidePanelFrame(screen: CGRect, visible: CGRect, scale: CGFloat) -> CGRect {
         let cfg = app.cfg
         return CommsSidePanelMetrics.frame(screen: screen, visible: visible, width: CGFloat(cfg.width),
@@ -346,6 +396,7 @@ final class CommsController {
             refloat(state: floatState)
             sidePanel.hide()
             debrief.close()
+            closeTerminal()
         }
         syncDebrief(openID: debrief.openID)
         updateViz()
@@ -353,6 +404,7 @@ final class CommsController {
 
     private func syncDebrief(openID: String?) {
         guard let debriefWindow else { return }
+        if openID != nil { closeTerminal() }
         let shown = sidePanelShown && openID != nil
         refloatDebrief(open: shown, state: debriefFloatState)
         if shown, let screen = columnScreen {
@@ -398,7 +450,8 @@ final class CommsController {
                                                     lingerUntil: lingerUntil, now: now)
         let debriefFloats = CommsSidePanelFloat.debriefFloats(isOpen: debriefFloatOpen, state: debriefFloatState,
                                                                 lingerUntil: debriefLingerUntil, now: now)
-        let pairFloats = sideFloats || debriefFloats || sidePanelState.focused || debriefPanelState.focused
+        let terminalFocused = terminalFlyout?.isFocused == true
+        let pairFloats = sideFloats || debriefFloats || sidePanelState.focused || debriefPanelState.focused || terminalFocused
         sidePanel?.floatsUnfocused = pairFloats
         debriefWindow?.floatsUnfocused = pairFloats
     }

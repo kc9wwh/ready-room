@@ -21,6 +21,8 @@ final class CommsSidePanelState: ObservableObject {
     @Published var onScreen = false
     /// Unscaled vertical midpoints of mission cards inside the side panel, keyed by mission id.
     @Published var missionCardCenters: [String: CGFloat] = [:]
+    /// Vertical midpoint of the TUI button in the side panel's top-down coordinate space.
+    @Published var tuiAnchorY: CGFloat? = nil
 }
 
 @MainActor

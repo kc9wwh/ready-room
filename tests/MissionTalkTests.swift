@@ -41,7 +41,7 @@ func testTalkResumesWithTalkRules() {
         check(rig.control.talk(id: "M1", text: "Is the label right?") == .started, "talk outcome")
         check(spin { rig.agent.calls.count == 1 }, "call not launched")
         check(rig.agent.calls[0].id == "M1"
-              && rig.agent.calls[0].prompt == "Is the label right?"
+              && rig.agent.calls[0].prompt == MissionPrompt.talk(leader: name, text: "Is the label right?")
               && rig.agent.calls[0].resume == "s-M1"
               && rig.agent.calls[0].mode == .talk(leader: name), "call \(rig.agent.calls[0])")
         check(rig.status("M1") == .running

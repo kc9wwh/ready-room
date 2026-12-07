@@ -13,6 +13,9 @@ let missionRunTests: [(String, () throws -> Void)] = [
     ("testFirstPromptHasFolder", testFirstPromptHasFolder),
     ("testRunnerWaitsForTheLastSave", testRunnerWaitsForTheLastSave),
     ("testTalkRulesNameTheLeader", testTalkRulesNameTheLeader),
+    ("testRulesNameLeaderAndOverrideDaxPersona", testRulesNameLeaderAndOverrideDaxPersona),
+    ("testRulesCheckAllPreApprovedSources", testRulesCheckAllPreApprovedSources),
+    ("testTalkPromptWrapsWithDebriefFraming", testTalkPromptWrapsWithDebriefFraming),
 ]
 
 private let tagged = """
@@ -122,7 +125,7 @@ func testRunnerWaitsForTheLastSave() throws {
         let done = Box(0)
         func go(_ resume: String?) {
             Task { @MainActor in
-                _ = try? await runner.run(id: "M1", prompt: "go", resume: resume, folder: dir.path, mode: .work,
+                _ = try? await runner.run(id: "M1", prompt: "go", resume: resume, folder: dir.path, leader: nil, mode: .work,
                                           permissions: { _ in }, progress: { _ in })
                 done.value += 1
             }
@@ -140,8 +143,35 @@ func testRunnerWaitsForTheLastSave() throws {
 
 func testTalkRulesNameTheLeader() {
     let rules = MissionRules.forRun(folder: "/r/x", mode: .talk(leader: "Priya Okafor"))
-    check(rules.hasPrefix(MissionRules.text(folder: "/r/x")), "mission rules first")
-    check(rules.contains("You're Priya Okafor, the leader") && rules.contains("one to three short spoken sentences")
+    check(rules.hasPrefix(MissionRules.text(folder: "/r/x", leader: "Priya Okafor")), "mission rules first")
+    check(rules.contains("You are Priya Okafor, the leader") && rules.contains("one to three short spoken sentences")
           && rules.contains("don't add a mission-result block"), "talk rules")
     check(MissionRules.forRun(folder: "/r/x", mode: .work) == MissionRules.text(folder: "/r/x"), "work runs unchanged")
+}
+
+func testRulesNameLeaderAndOverrideDaxPersona() {
+    let rules = MissionRules.text(folder: "/r/m1", leader: "Liam Brennan")
+    check(rules.contains("You are Liam Brennan"), "work rules name the leader")
+    check(rules.contains("not Dax"), "work rules override Dax's folder persona")
+    let talkRules = MissionRules.talk(leader: "Liam Brennan")
+    check(talkRules.contains("never say you aren't Liam Brennan") && talkRules.contains("not Dax"),
+          "talk rules enforce leader identity")
+}
+
+func testRulesCheckAllPreApprovedSources() {
+    let rules = MissionRules.text(folder: "/r/m1")
+    check(rules.contains("pre-approved"), "rules clarify MCP connectors are pre-approved")
+    for source in ["Slack", "Gong", "Pylon", "Salesforce"] {
+        check(rules.contains(source), "rules mention \(source)")
+    }
+    check(rules.contains("all relevant"), "rules require checking all relevant sources")
+}
+
+func testTalkPromptWrapsWithDebriefFraming() {
+    let wrapped = MissionPrompt.talk(leader: "Liam Brennan", text: "Give me the TL;DR")
+    check(wrapped.contains("<debrief") && wrapped.contains("Liam Brennan") && wrapped.contains("not Dax"),
+          "wrapped debrief prompt reinforces leader identity")
+    check(wrapped.contains("no markdown") && wrapped.contains("no file paths"),
+          "wrapped debrief prompt reinforces plain spoken prose")
+    check(wrapped.hasSuffix("Give me the TL;DR"), "wrapped debrief prompt preserves user text")
 }

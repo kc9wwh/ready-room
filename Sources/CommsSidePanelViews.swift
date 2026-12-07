@@ -1,7 +1,7 @@
 import SwiftUI
 
-// What the COMMS side panel draws: five RSections down the right edge of the screen (header, VOICE, MISSIONS,
-// LOG and SYS), each painting in from its right edge when the panel is revealed. Drawn the way the column is:
+// What the COMMS side panel draws: six RSections down the right edge of the screen (header, VOICE, MISSIONS,
+// LOG, QUICK and SYS), each painting in from its right edge when the panel is revealed. Drawn the way the column is:
 // on the desktop, with no backdrop, text with Halo. CommsSidePanelWindow hosts it.
 
 /// Unscaled vertical midpoints of mission cards in the side panel, keyed by mission id.
@@ -9,6 +9,14 @@ struct MissionCardCenters: PreferenceKey {
     static let defaultValue: [String: CGFloat] = [:]
     static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
         value.merge(nextValue()) { _, new in new }
+    }
+}
+
+/// Vertical midpoint of the TUI button in the side panel's top-down coordinate space.
+struct TUIAnchorKey: PreferenceKey {
+    static let defaultValue: CGFloat? = nil
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        value = nextValue() ?? value
     }
 }
 
@@ -24,6 +32,7 @@ struct CommsSidePanelRoot: View {
     let missions: MissionControl
     let debrief: DebriefModel
     var layer = GlassLayer.inline
+    var onTUI: () -> Void = {}
 
     var body: some View {
         let t = model.theme
@@ -52,9 +61,13 @@ struct CommsSidePanelRoot: View {
                         RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "LOG") {
                             CommsLog(theme: t, exchanges: comms.exchanges, name: comms.config.name, hint: comms.hotkeyHint)
                         }
-                        .modifier(SidePanelReveal(section: 3, revealed: state.revealed))
+                        .modifier(SidePanelReveal(section: CommsSidePanelMetrics.quickIndex - 1, revealed: state.revealed))
+                        RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "QUICK") {
+                            QuickAccessButtons(theme: t, onTUI: onTUI)
+                        }
+                        .modifier(SidePanelReveal(section: CommsSidePanelMetrics.quickIndex, revealed: state.revealed))
                         CommsSysSection(theme: t, comms: comms, stardate: "STARDATE \(stardate(model.now))", rail: rail)
-                            .modifier(SidePanelReveal(section: 4, revealed: state.revealed))
+                            .modifier(SidePanelReveal(section: CommsSidePanelMetrics.sysIndex, revealed: state.revealed))
                     }
                     .foregroundColor(t("text"))
                     .padding(PanelBackdrop.inset(cfg))
@@ -63,6 +76,7 @@ struct CommsSidePanelRoot: View {
                     }
                     .coordinateSpace(name: Self.space)
                     .onPreferenceChange(MissionCardCenters.self) { state.missionCardCenters = $0 }
+                    .onPreferenceChange(TUIAnchorKey.self) { state.tuiAnchorY = $0 }
                 }
             }
             .frame(width: geo.size.width / s, height: geo.size.height / s)
@@ -73,8 +87,8 @@ struct CommsSidePanelRoot: View {
     }
 }
 
-/// The five sections top to bottom, 4 pt apart: the header, VOICE and SYS at their own heights, MISSIONS at its
-/// own height so long as LOG keeps its minimum, and LOG whatever is left.
+/// The six sections top to bottom, 4 pt apart: the header, VOICE, QUICK and SYS at their own heights,
+/// MISSIONS at its own height so long as LOG keeps its minimum, and LOG whatever is left.
 struct CommsSidePanelStack: Layout {
     static let spacing: CGFloat = 4
     static let logMinimum: CGFloat = 120
@@ -87,11 +101,13 @@ struct CommsSidePanelStack: Layout {
         guard subviews.count == CommsSidePanelMetrics.sections else { return }
         let width = bounds.width
         func natural(_ i: Int) -> CGFloat { subviews[i].sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
-        let header = natural(0), voice = natural(1), sys = natural(4)
-        let rest = max(0, bounds.height - header - voice - sys - Self.spacing * 4)
-        let missions = min(natural(2), max(0, rest - Self.logMinimum))
+        let naturals = (0..<subviews.count).map(natural)
+        let heights = CommsSidePanelLayout.heights(boundsHeight: bounds.height,
+                                                   natural: naturals,
+                                                   spacing: Self.spacing,
+                                                   logMinimum: Self.logMinimum)
         var y = bounds.minY
-        for (i, height) in [header, voice, missions, rest - missions, sys].enumerated() {
+        for (i, height) in heights.enumerated() {
             subviews[i].place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: width, height: height))
             y += height + Self.spacing
         }
@@ -236,5 +252,24 @@ private struct PanelVisualizer: View {
 
     var body: some View {
         DaxVisualizer(kind: kind, frame: driver.frame, theme: theme, height: height)
+    }
+}
+
+/// One LCARS button that opens the Quick Access TUI terminal.
+struct QuickAccessButtons: View {
+    let theme: Theme
+    var onTUI: () -> Void = {}
+    @Environment(\.glassLayer) private var glassLayer
+
+    var body: some View {
+        HStack(spacing: 6) {
+            GeometryReader { geo in
+                TodoPill(theme: theme, label: "TUI", hex: theme.hexValue("pillNext"), on: true) { onTUI() }
+                    .help("Open a terminal")
+                    .preference(key: TUIAnchorKey.self, value: glassLayer == .underlay ? nil : geo.frame(in: .named(CommsSidePanelRoot.space)).midY)
+            }
+            .frame(width: 42, height: 19)
+            Spacer(minLength: 0)
+        }
     }
 }
