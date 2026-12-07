@@ -140,6 +140,8 @@ struct CommsStrip: View {
     /// Her voice's spectrum, drawn by `.bars` while she speaks.
     var spectrum: SpectrumMonitor? = nil
     var meters: StripMeters = .bars
+    /// The side panel's way back to the ops sub-panel, where an approval is shown in full.
+    var onOPS: (() -> Void)? = nil
 
     var body: some View {
         let t = theme
@@ -198,14 +200,24 @@ struct CommsStrip: View {
                 }
                 Text(r.label).font(lfont(14)).foregroundColor(t("text")).lineLimit(2).truncationMode(.middle)
                     .textSelection(.enabled)
-                HStack(spacing: 6) {
-                    TodoPill(theme: t, label: "APPROVE", hex: t.hexValue("warn"), on: true, width: 84) { comms.approve() }
-                    TodoPill(theme: t, label: "DENY", hex: t.hexValue("pill"), on: true, width: 64) { comms.deny() }
-                    Spacer()
-                    // In the side panel, Esc hides the panel instead.
-                    if !wordsOnly { fix("ESC DENIES AND ENDS") }
+                if wordsOnly, let onOPS {
+                    // The ops sub-panel shows the whole call and answers it; the side panel points there.
+                    HStack(spacing: 6) {
+                        TodoPill(theme: t, label: "EXPAND ▸", hex: t.hexValue("warn"), on: true) { onOPS() }
+                            .help("Open the ops panel: the whole call, and APPROVE or DENY")
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.top, 2)
+                } else {
+                    HStack(spacing: 6) {
+                        TodoPill(theme: t, label: "APPROVE", hex: t.hexValue("warn"), on: true, width: 84) { comms.approve() }
+                        TodoPill(theme: t, label: "DENY", hex: t.hexValue("pill"), on: true, width: 64) { comms.deny() }
+                        Spacer()
+                        // In the side panel, Esc hides the panel instead.
+                        if !wordsOnly { fix("ESC DENIES AND ENDS") }
+                    }
+                    .padding(.top, 2)
                 }
-                .padding(.top, 2)
             case .needsApproval(let denials):
                 label("NEEDS APPROVAL", t("warn"))
                 ForEach(Array(denials.prefix(3).enumerated()), id: \.offset) { _, d in

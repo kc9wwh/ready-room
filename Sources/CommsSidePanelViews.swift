@@ -74,7 +74,7 @@ struct CommsSidePanelRoot: View {
                         CommsPanelHeader(theme: t, comms: comms, hour24: cfg.hour24, rail: rail)
                             .modifier(SidePanelReveal(section: 0, revealed: state.revealed))
                         CommsVoiceSection(theme: t, comms: comms, viz: viz, onScreen: state.onScreen,
-                                          rail: rail, panelWidth: panelWidth)
+                                          rail: rail, panelWidth: panelWidth, daxPanel: daxPanel)
                             .modifier(SidePanelReveal(section: 1, revealed: state.revealed))
                         CommsMissionsSection(theme: t, missions: missions, debrief: debrief, rail: rail,
                                              onMissionLogs: onMissionLogs)
@@ -217,6 +217,8 @@ struct CommsVoiceSection: View {
     let onScreen: Bool
     let rail: CGFloat
     var panelWidth: CGFloat = CommsSidePanelMetrics.width
+    /// The ops sub-panel, whose EXPAND pill stands in for APPROVE / DENY here.
+    var daxPanel: DaxPanelModel? = nil
 
     private var vizHeight: CGFloat {
         let kind = comms.config.visualizer
@@ -240,7 +242,7 @@ struct CommsVoiceSection: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                CommsStrip(theme: t, comms: comms, meters: .none)
+                CommsStrip(theme: t, comms: comms, meters: .none, onOPS: opsAction)
                     .fixedSize(horizontal: false, vertical: true)
                 buttons(t)
             }
@@ -249,6 +251,12 @@ struct CommsVoiceSection: View {
             Color.clear.preference(key: OpsAnchorKey.self,
                                    value: g.frame(in: .named(CommsSidePanelRoot.space)).midY)
         })
+    }
+
+    /// Reopens the ops sub-panel from the approval row.
+    private var opsAction: (() -> Void)? {
+        guard let daxPanel else { return nil }
+        return { daxPanel.reopen() }
     }
 
     private func buttons(_ t: Theme) -> some View {
