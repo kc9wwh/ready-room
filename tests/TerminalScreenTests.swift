@@ -10,6 +10,8 @@ let terminalScreenTests: [(String, () throws -> Void)] = [
     ("testResizePreservesContent", testResizePreservesContent),
     ("testAlternateScreenRestore", testAlternateScreenRestore),
     ("testCursorVisibility", testCursorVisibility),
+    ("testResizePreservesAlternateScreenContent", testResizePreservesAlternateScreenContent),
+    ("testBackgroundColorErase", testBackgroundColorErase),
 ]
 
 private func makeScreen(cols: Int = 80, rows: Int = 24) -> TerminalScreen {
@@ -108,4 +110,32 @@ func testCursorVisibility() {
     check(screen.cursorVisible == true, "cursor visible by default")
     screen.setCursorVisible(false)
     check(screen.cursorVisible == false, "cursor hidden")
+}
+
+func testResizePreservesAlternateScreenContent() {
+    let screen = makeScreen(cols: 20, rows: 6)
+    screen.write("shell")
+    screen.useAlternateScreen(true)
+    screen.write("nvim")
+    screen.resize(cols: 12, rows: 6)
+    check(screen.cellAt(row: 0, col: 0)?.char == "n" && screen.cellAt(row: 0, col: 3)?.char == "m",
+          "alternate screen content preserved on resize")
+    screen.useAlternateScreen(false)
+    check(screen.cellAt(row: 0, col: 0)?.char == "s", "main screen preserved after resize")
+}
+
+func testBackgroundColorErase() {
+    let screen = makeScreen(cols: 6, rows: 3)
+    screen.setForeground(.indexed16(1))
+    screen.setBold(true)
+    screen.setBackground(.indexed16(4))
+    screen.setCursor(row: 0, col: 2)
+    screen.clearToEndOfLine()
+    let cell = screen.cellAt(row: 0, col: 4)!
+    check(cell.char.isEmpty && cell.background == .indexed16(4) && cell.foreground == .default && !cell.bold,
+          "clearToEndOfLine applies BCE: \(cell)")
+    screen.clearDisplay()
+    check(screen.cellAt(row: 2, col: 5)?.background == .indexed16(4), "clearDisplay applies BCE")
+    screen.scrollUp()
+    check(screen.cellAt(row: 2, col: 0)?.background == .indexed16(4), "scrollUp applies BCE")
 }

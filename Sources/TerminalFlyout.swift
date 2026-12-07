@@ -37,6 +37,10 @@ final class TerminalFlyoutWindow {
         window.floatsUnfocused = false
         window.onCancel = { }
         window.onDisplaced = { [weak self] in self?.close() }
+        window.onBecomeKey = { [weak self] in
+            self?.onFocusChange?(true)
+            self?.focusTerminalView()
+        }
         window.onResignKey = { [weak self] in self?.onFocusChange?(false) }
         session.onClose = { [weak self] in self?.close() }
         session.onFocusRequest = { [weak self] in self?.focus() }
@@ -59,11 +63,41 @@ final class TerminalFlyoutWindow {
             self?.onFocusChange?(true)
             self?.focus()
         }
+        // Take key-window and first-responder focus immediately after the sidebar click completes.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.shown else { return }
+            self.focus()
+        }
     }
 
     func focus() {
-        guard let view = viewRef else { return }
-        window.panel?.makeFirstResponder(view)
+        window.takeFocus()
+        if isFocused { onFocusChange?(true) }
+        focusTerminalView()
+    }
+
+    private func focusTerminalView() {
+        guard let panel = window.panel, let view = resolvedTerminalView(in: panel) else { return }
+        panel.initialFirstResponder = view
+        if panel.firstResponder !== view {
+            panel.makeFirstResponder(view)
+        }
+        view.setNeedsDisplay(view.bounds)
+    }
+
+    private func resolvedTerminalView(in panel: NSWindow) -> TerminalKeyView? {
+        if let view = viewRef, view.window === panel { return view }
+        guard let root = panel.contentView, let found = firstTerminalView(in: root) else { return nil }
+        viewRef = found
+        return found
+    }
+
+    private func firstTerminalView(in view: NSView) -> TerminalKeyView? {
+        if let terminal = view as? TerminalKeyView { return terminal }
+        for sub in view.subviews {
+            if let found = firstTerminalView(in: sub) { return found }
+        }
+        return nil
     }
 
     /// Shrinks the panel back into the sidebar without ending the session: the shell keeps running,
@@ -111,5 +145,11 @@ final class TerminalFlyoutWindow {
 
     func setViewRef(_ view: TerminalKeyView?) {
         viewRef = view
+        if view != nil && shown {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.shown else { return }
+                self.focus()
+            }
+        }
     }
 }

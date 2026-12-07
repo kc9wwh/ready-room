@@ -68,6 +68,15 @@ final class TerminalKeyView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override var isOpaque: Bool { true }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+        window.initialFirstResponder = self
+        if window.isKeyWindow && window.firstResponder !== self {
+            window.makeFirstResponder(self)
+        }
+    }
+
     override func keyDown(with event: NSEvent) {
         guard let keyEvent = TerminalKeyEvent(event) else {
             interpretKeyEvents([event])

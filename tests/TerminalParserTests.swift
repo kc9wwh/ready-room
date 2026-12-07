@@ -20,6 +20,9 @@ let terminalParserTests: [(String, () throws -> Void)] = [
     ("testLargePromptOutputIsNotQuadratic", testParserLargePromptOutputIsNotQuadratic),
     ("testParserReplaysRealTUIStream", testParserReplaysRealTUIStream),
     ("testParserSGRReverseAndStyles", testParserSGRReverseAndStyles),
+    ("testParserConsumesCharsetDesignations", testParserConsumesCharsetDesignations),
+    ("testParserPrivateCSIDoesNotTriggerSGR", testParserPrivateCSIDoesNotTriggerSGR),
+    ("testParserHandlesREPAndVPAAndBCE", testParserHandlesREPAndVPAAndBCE),
 ]
 
 private func parse(_ string: String) -> TerminalScreen {
@@ -180,6 +183,7 @@ func testParserReplaysRealTUIStream() throws {
     check(rowText(15).contains("Ask anything"), "the composer row lands where the app painted it")
     check(rowText(19).contains("ctrl+p commands"), "the footer row lands where the app painted it")
     check(screen.cursor.row == 15 && screen.cursor.col == 10, "the cursor rests in the composer: \(screen.cursor)")
+    check(screen.cellAt(row: 0, col: 0)?.underline == false, "OpenCode >4;1m must not underline top rows")
 }
 
 func testParserSGRReverseAndStyles() {
@@ -196,4 +200,34 @@ func testParserSGRReverseAndStyles() {
     check(!e.inverse, "SGR 27 clears inverse: \(e.style)")
     let f = screen.cellAt(row: 0, col: 5)!
     check(f.style == TerminalStyle(), "SGR 0 resets all styles: \(f.style)")
+}
+
+func testParserConsumesCharsetDesignations() {
+    let screen = TerminalScreen(cols: 40, rows: 5)
+    let parser = TerminalParser(screen: screen)
+    parser.feed(Data("\u{001B}(".utf8))
+    parser.feed(Data("BHello\u{001B})0World".utf8))
+    let text = (0..<10).compactMap { screen.cellAt(row: 0, col: $0)?.char }.joined()
+    check(text == "HelloWorld", "charset designation leaked bytes: \(text)")
+}
+
+func testParserPrivateCSIDoesNotTriggerSGR() {
+    let screen = parse("\u{001B}[>4;1m   \u{001B}[?2026$pX")
+    for col in 0..<3 {
+        let cell = screen.cellAt(row: 0, col: col)!
+        check(!cell.underline && !cell.bold, "private CSI >4;1m leaked SGR at col \(col): \(cell.style)")
+    }
+    check(screen.cellAt(row: 0, col: 3)?.char == "X", "DECRQM with $ intermediate consumed cleanly")
+}
+
+func testParserHandlesREPAndVPAAndBCE() {
+    let screen = parse("a\u{001B}[3b\u{001B}[4dX\u{001B}[44m\u{001B}[K\u{001B}[4:3mU\u{001B}[4:0mN")
+    let rep = (0..<4).compactMap { screen.cellAt(row: 0, col: $0)?.char }.joined()
+    check(rep == "aaaa", "CSI b repeats last scalar: \(rep)")
+    check(screen.cellAt(row: 3, col: 4)?.char == "X", "CSI d moves row keeping column: \(screen.cursor)")
+    check(screen.cellAt(row: 3, col: 5)?.background == .indexed16(4), "BCE fills erased cells with active background")
+    let u = screen.cellAt(row: 3, col: 5)!
+    let n = screen.cellAt(row: 3, col: 6)!
+    check(u.underline && !n.underline && n.background == .indexed16(4),
+          "colon SGR 4:3/4:0 toggles underline without resetting background: u=\(u.style) n=\(n.style)")
 }

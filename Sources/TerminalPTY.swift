@@ -12,6 +12,8 @@ enum TerminalEnvironment {
     static func make(home: String) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
         env["TERM"] = "xterm-256color"
+        env["COLORTERM"] = "truecolor"
+        env["READY_ROOM_TUI"] = "1"
         env["LANG"] = "en_US.UTF-8"
         env["HOME"] = home
         return env

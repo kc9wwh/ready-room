@@ -10,6 +10,8 @@ let terminalViewContractTests: [(String, () throws -> Void)] = [
     ("testTerminalGridSizingMatchesSnappedCells", testTerminalGridSizingMatchesSnappedCells),
     ("testTerminalViewIsUnscaledAndCrisp", testTerminalViewIsUnscaledAndCrisp),
     ("testTerminalSessionUsesTypographicLineHeight", testTerminalSessionUsesTypographicLineHeight),
+    ("testTerminalFocusTakesKeyWindowAndFirstResponder", testTerminalFocusTakesKeyWindowAndFirstResponder),
+    ("testInstallScriptHandsOffInsideTUI", testInstallScriptHandsOffInsideTUI),
     ("testTuiButtonMinimizesWhileOpen", testTuiButtonMinimizesWhileOpen),
     ("testMinimizeKeepsTheSession", testMinimizeKeepsTheSession),
 ]
@@ -108,6 +110,39 @@ func testTerminalSessionUsesTypographicLineHeight() throws {
     check(!session.contains("boundingRectForFont"), "cell height does not inflate to boundingRectForFont")
     check(session.contains("0xProtoNFM-Bold") && session.contains("0xProtoNFM-Italic"),
           "session provides bold and italic Nerd Font variants")
+}
+
+func testTerminalFocusTakesKeyWindowAndFirstResponder() throws {
+    let flyout = try String(contentsOfFile: "Sources/TerminalFlyout.swift", encoding: .utf8)
+    let sharedFlyout = try String(contentsOfFile: "Sources/Flyout.swift", encoding: .utf8)
+    let terminalView = try String(contentsOfFile: "Sources/TerminalView.swift", encoding: .utf8)
+    check(sharedFlyout.contains("makeKeyAndOrderFront"), "FlyoutWindow.takeFocus makes the panel key and orders it front")
+    check(sharedFlyout.contains("var onBecomeKey: (() -> Void)?") && sharedFlyout.contains("onBecomeKey?()"),
+          "FlyoutWindow notifies its owner when the panel becomes key")
+    let focusBody = flyout.slice(from: "func focus()", to: "func minimize()")
+    check(focusBody?.contains("window.takeFocus()") == true && focusBody?.contains("makeFirstResponder") == true,
+          "TerminalFlyoutWindow.focus takes key-window focus and sets first responder")
+    check(focusBody?.contains("firstTerminalView(in:") == true && focusBody?.contains("initialFirstResponder") == true,
+          "TerminalFlyoutWindow walks contentView to resolve TerminalKeyView and sets initialFirstResponder")
+    check(flyout.contains("window.onBecomeKey"),
+          "TerminalFlyoutWindow wires window.onBecomeKey to restore terminal focus")
+    let openBody = flyout.slice(from: "func open(", to: "func focus()")
+    check(openBody?.contains("DispatchQueue.main.async") == true && openBody?.contains("self.focus()") == true,
+          "open schedules immediate focus after sidebar mouse tracking finishes")
+    let setViewRef = flyout.range(of: "func setViewRef(").map { String(flyout[$0.lowerBound...]) }
+    check(setViewRef?.contains("shown") == true && setViewRef?.contains("focus()") == true,
+          "mounting TerminalKeyView focuses it immediately when the flyout is open")
+    check(terminalView.contains("func viewDidMoveToWindow()") && terminalView.contains("initialFirstResponder = self"),
+          "TerminalKeyView sets initialFirstResponder and takes focus when attached to a key window")
+}
+
+func testInstallScriptHandsOffInsideTUI() throws {
+    let script = try String(contentsOfFile: "install.sh", encoding: .utf8)
+    check(script.contains("--finish-install"), "install.sh supports --finish-install handoff")
+    check(script.contains("READY_ROOM_TUI") && script.contains("ReadyRoom"),
+          "install.sh detects when it runs inside Ready Room's TUI")
+    check(script.contains("$LABEL.installer"),
+          "install.sh launches a detached one-shot launchd job before booting out Ready Room")
 }
 
 private extension String {

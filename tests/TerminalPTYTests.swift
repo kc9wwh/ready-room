@@ -28,6 +28,8 @@ private func waitFor(timeout: TimeInterval, predicate: () -> Bool) -> Bool {
 func testEnvironmentContainsTERM_LANG_HOME() {
     let env = TerminalEnvironment.make(home: "/tmp/pty-home")
     check(env["TERM"] == "xterm-256color", "TERM \(env["TERM"] ?? "nil")")
+    check(env["COLORTERM"] == "truecolor", "COLORTERM \(env["COLORTERM"] ?? "nil")")
+    check(env["READY_ROOM_TUI"] == "1", "READY_ROOM_TUI \(env["READY_ROOM_TUI"] ?? "nil")")
     check(env["LANG"] == "en_US.UTF-8", "LANG \(env["LANG"] ?? "nil")")
     check(env["HOME"] == "/tmp/pty-home", "HOME \(env["HOME"] ?? "nil")")
     check(env.keys.contains { $0 != "TERM" && $0 != "LANG" && $0 != "HOME" }, "inherits other env")

@@ -50,6 +50,7 @@ final class TerminalScreen {
 
     private var scrollTop: Int = 0
     private var scrollBottom: Int = 0
+    private var lastWrittenScalar: Unicode.Scalar?
 
     var cursorVisible = true
     var applicationCursor = false
@@ -91,6 +92,7 @@ final class TerminalScreen {
             break // BEL
         default:
             guard scalar.value >= 0x20 || scalar.value == 0x09 else { return }
+            lastWrittenScalar = scalar
             if autoWrap && cursor.col >= cols {
                 cursor.col = 0
                 lineFeed()
@@ -99,6 +101,14 @@ final class TerminalScreen {
                 cells[cursor.row][cursor.col] = TerminalCell(char: s, style: style)
                 cursor.col += 1
             }
+        }
+    }
+
+    func repeatLastScalar(_ n: Int) {
+        guard let scalar = lastWrittenScalar else { return }
+        let count = max(1, min(n, cols * rows))
+        for _ in 0..<count {
+            writeScalar(scalar)
         }
     }
 
@@ -148,6 +158,18 @@ final class TerminalScreen {
         setCursor(row: row - 1, col: col - 1)
     }
 
+    func setRowFromOneBased(_ row: Int) {
+        cursor.row = max(0, min(rows - 1, row - 1))
+    }
+
+    func reverseIndex() {
+        if cursor.row == scrollTop {
+            scrollDown()
+        } else if cursor.row > 0 {
+            cursor.row -= 1
+        }
+    }
+
     func saveCursor() {
         savedCursor = cursor
     }
@@ -159,43 +181,49 @@ final class TerminalScreen {
     // MARK: - Erase and scrolling
 
     func clearDisplay() {
-        cells = TerminalScreen.blankCells(cols: cols, rows: rows)
+        cells = Array(repeating: Array(repeating: eraseCell(), count: cols), count: rows)
         cursor = TerminalCursor()
         savedCursor = TerminalCursor()
     }
 
     func clearToEndOfScreen() {
-        for c in cursor.col..<cols { cells[cursor.row][c] = TerminalCell() }
+        let blank = eraseCell()
+        for c in cursor.col..<cols { cells[cursor.row][c] = blank }
         for r in (cursor.row + 1)..<rows {
-            for c in 0..<cols { cells[r][c] = TerminalCell() }
+            for c in 0..<cols { cells[r][c] = blank }
         }
     }
 
     func clearToStartOfScreen() {
-        for c in 0...cursor.col { cells[cursor.row][c] = TerminalCell() }
+        let blank = eraseCell()
+        for c in 0...cursor.col { cells[cursor.row][c] = blank }
         for r in 0..<cursor.row {
-            for c in 0..<cols { cells[r][c] = TerminalCell() }
+            for c in 0..<cols { cells[r][c] = blank }
         }
     }
 
     func clearLine() {
-        for c in 0..<cols { cells[cursor.row][c] = TerminalCell() }
+        let blank = eraseCell()
+        for c in 0..<cols { cells[cursor.row][c] = blank }
     }
 
     func clearToEndOfLine() {
-        for c in cursor.col..<cols { cells[cursor.row][c] = TerminalCell() }
+        let blank = eraseCell()
+        for c in cursor.col..<cols { cells[cursor.row][c] = blank }
     }
 
     func clearToStartOfLine() {
-        for c in 0...cursor.col { cells[cursor.row][c] = TerminalCell() }
+        let blank = eraseCell()
+        for c in 0...cursor.col { cells[cursor.row][c] = blank }
     }
 
     func eraseCharacters(_ n: Int) {
+        let blank = eraseCell()
         let count = max(1, n)
         for i in 0..<count {
             let col = cursor.col + i
             guard col < cols else { break }
-            cells[cursor.row][col] = TerminalCell()
+            cells[cursor.row][col] = blank
         }
     }
 
@@ -209,7 +237,7 @@ final class TerminalScreen {
 
     func scrollUp() {
         let removed = cells.remove(at: scrollTop)
-        let blankRow = Array(repeating: TerminalCell(), count: cols)
+        let blankRow = Array(repeating: eraseCell(), count: cols)
         cells.insert(blankRow, at: scrollBottom)
         // Discard removed to keep memory bounded.
         _ = removed
@@ -217,34 +245,37 @@ final class TerminalScreen {
 
     func scrollDown() {
         let removed = cells.remove(at: scrollBottom)
-        let blankRow = Array(repeating: TerminalCell(), count: cols)
+        let blankRow = Array(repeating: eraseCell(), count: cols)
         cells.insert(blankRow, at: scrollTop)
         _ = removed
     }
 
     func insertLines(_ n: Int) {
         let count = max(1, n)
+        let blankRow = Array(repeating: eraseCell(), count: cols)
         for _ in 0..<count {
             guard cursor.row <= scrollBottom else { break }
-            cells.insert(Array(repeating: TerminalCell(), count: cols), at: cursor.row)
+            cells.insert(blankRow, at: cursor.row)
             cells.remove(at: scrollBottom + 1)
         }
     }
 
     func deleteLines(_ n: Int) {
         let count = max(1, n)
+        let blankRow = Array(repeating: eraseCell(), count: cols)
         for _ in 0..<count {
             guard cursor.row <= scrollBottom else { break }
             cells.remove(at: cursor.row)
-            cells.insert(Array(repeating: TerminalCell(), count: cols), at: scrollBottom)
+            cells.insert(blankRow, at: scrollBottom)
         }
     }
 
     func insertCharacters(_ n: Int) {
         let count = max(1, n)
+        let blank = eraseCell()
         var row = cells[cursor.row]
         for _ in 0..<count {
-            row.insert(TerminalCell(), at: cursor.col)
+            row.insert(blank, at: cursor.col)
             row.removeLast()
         }
         cells[cursor.row] = row
@@ -252,11 +283,12 @@ final class TerminalScreen {
 
     func deleteCharacters(_ n: Int) {
         let count = max(1, n)
+        let blank = eraseCell()
         var row = cells[cursor.row]
         for _ in 0..<count {
             guard cursor.col < row.count else { break }
             row.remove(at: cursor.col)
-            row.append(TerminalCell())
+            row.append(blank)
         }
         cells[cursor.row] = row
     }
@@ -371,12 +403,13 @@ final class TerminalScreen {
             }
             return result
         }
-        mainCells = resized(mainCells)
         if usingAlternateScreen {
-            altCells = resized(altCells!)
-            cells = altCells!
+            mainCells = resized(mainCells)
+            cells = resized(cells)
+            altCells = cells
         } else {
             cells = resized(cells)
+            mainCells = cells
         }
         self.cols = nc
         self.rows = nr
@@ -408,6 +441,10 @@ final class TerminalScreen {
     }
 
     // MARK: - Helpers
+
+    private func eraseCell() -> TerminalCell {
+        TerminalCell(char: "", style: TerminalStyle(background: style.background))
+    }
 
     private static func blankCells(cols: Int, rows: Int) -> [[TerminalCell]] {
         Array(repeating: Array(repeating: TerminalCell(), count: cols), count: rows)

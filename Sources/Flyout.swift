@@ -119,6 +119,7 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
         didSet { if floatsUnfocused != oldValue { updateLevel() } }
     }
     var onResignKey: (() -> Void)?
+    var onBecomeKey: (() -> Void)?
 
     /// `glass` is the same view tree as `content`, drawn as `GlassLayer.underlay`.
     init<Content: View, Glass: View>(state: FlyoutAnimating, content: Content, glass: Glass) {
@@ -182,8 +183,8 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
     }
 
     func takeFocus() {
-        NSApp.activate()
-        panel.makeKey()
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
     }
 
     /// Sizes the window from `columnMaxX` to the right edge of the screen's usable area, top to bottom, and
@@ -208,7 +209,10 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
 
     // MARK: Float while focused
 
-    func windowDidBecomeKey(_ notification: Notification) { updateLevel() }
+    func windowDidBecomeKey(_ notification: Notification) {
+        updateLevel()
+        onBecomeKey?()
+    }
 
     func windowDidResignKey(_ notification: Notification) {
         updateLevel()

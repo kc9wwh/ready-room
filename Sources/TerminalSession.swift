@@ -91,6 +91,7 @@ final class TerminalSession: ObservableObject {
 
     func resize(viewportSize: CGSize, screenScale: CGFloat = 2) {
         let grid = TerminalSession.gridSize(forViewport: viewportSize, screenScale: screenScale)
+        if state.isRunning && grid.cols == pendingCols && grid.rows == pendingRows { return }
         pendingCols = grid.cols
         pendingRows = grid.rows
         if state.isRunning {
@@ -100,6 +101,7 @@ final class TerminalSession: ObservableObject {
 
     func resize(to size: CGSize, rail: CGFloat, screenScale: CGFloat = 2) {
         let grid = TerminalSession.gridSize(for: size, rail: rail, screenScale: screenScale)
+        if state.isRunning && grid.cols == pendingCols && grid.rows == pendingRows { return }
         pendingCols = grid.cols
         pendingRows = grid.rows
         if state.isRunning {
