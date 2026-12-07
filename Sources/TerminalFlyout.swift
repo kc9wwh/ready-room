@@ -52,7 +52,8 @@ final class TerminalFlyoutWindow {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         session.start(home: home)
         guard shown else { return } // Startup failure closes the flyout so the next click retries.
-        session.resize(to: CGSize(width: state.panelRect.width / state.scale, height: state.panelRect.height / state.scale))
+        session.resize(to: CGSize(width: state.panelRect.width / state.scale, height: state.panelRect.height / state.scale),
+                       rail: CGFloat(model.cfg.railWidth), screenScale: screen.backingScaleFactor)
         window.open(focus: true) { [weak self] in
             self?.onFocusChange?(true)
             self?.focus()
@@ -64,7 +65,22 @@ final class TerminalFlyoutWindow {
         window.panel?.makeFirstResponder(view)
     }
 
+    /// Shrinks the panel back into the sidebar without ending the session: the shell keeps running,
+    /// so the next TUI tap continues it.
+    func minimize() {
+        guard shown, window.isOpen else { return }
+        shown = false
+        retainedUntilClosed = self
+        window.close { [weak self] in self?.retainedUntilClosed = nil }
+    }
+
     func close() {
+        guard shown || window.isOpen else {
+            // The shell exited while the panel was minimized; the owner must still learn,
+            // so the next tap starts a fresh session instead of reopening a dead one.
+            onClose?()
+            return
+        }
         guard shown else { return }
         shown = false
         session.close()
@@ -85,7 +101,8 @@ final class TerminalFlyoutWindow {
         state.scale = s
         state.anchorY = placement.barY
         state.panelRect = placement.panel
-        session.resize(to: CGSize(width: state.panelRect.width / s, height: state.panelRect.height / s))
+        session.resize(to: CGSize(width: state.panelRect.width / s, height: state.panelRect.height / s),
+                       rail: CGFloat(model.cfg.railWidth), screenScale: screen.backingScaleFactor)
     }
 
     func setViewRef(_ view: TerminalKeyView?) {

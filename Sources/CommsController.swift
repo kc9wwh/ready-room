@@ -332,6 +332,11 @@ final class CommsController {
 
     private func openTerminal() {
         debrief.close()
+        // Showing already: this tap shrinks the panel back into the sidebar; the session keeps running.
+        if let flyout = terminalFlyout, flyout.isOpen {
+            flyout.minimize()
+            return
+        }
         relayoutTerminal()
         guard let screen = columnScreen,
               let tuiCenter = sidePanelState.tuiAnchorY else { return }
