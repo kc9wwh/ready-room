@@ -6,7 +6,7 @@ struct TerminalOfflineView: View {
 
     var body: some View {
         Canvas { ctx, size in
-            let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+            let font = TerminalSession.font
             let cell = TerminalOfflineRenderer.cellSize(for: font)
             ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
             for row in 0..<screen.rows {

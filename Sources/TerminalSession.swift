@@ -27,7 +27,8 @@ final class TerminalSession: ObservableObject {
 
     var screen: TerminalScreen { emulator.screen }
 
-    static let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+    static let font = NSFont(name: "0xProto Nerd Font Mono", size: 13)
+        ?? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
     static let contentInsets = TerminalMetrics.contentInsets
 
     static func cellSize() -> CGSize {

@@ -15,7 +15,8 @@ enum TerminalMetrics {
     static let gap: CGFloat = 0
     static let rightMargin: CGFloat = 14
     static let railWidth: CGFloat = 26
-    static let contentInsets = TerminalInsets(top: 30, left: 6, bottom: 30, right: 40)
+    static let frameBarHeight: CGFloat = 20
+    static let contentInsets = TerminalInsets(top: frameBarHeight, left: 0, bottom: frameBarHeight, right: railWidth)
 }
 
 enum TerminalRevealPhase {

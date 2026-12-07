@@ -65,7 +65,7 @@ final class TerminalKeyView: NSView {
         // Halo expands dirtyRect beyond this view; never let the terminal's black fill cover the LCARS frame.
         context?.clip(to: bounds)
 
-        let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        let font = TerminalSession.font
         let cell = TerminalKeyView.cellSize(for: font)
         let bg = NSColor.black
         bg.setFill()
@@ -160,7 +160,7 @@ private extension TerminalKeyEvent {
 
 /// SwiftUI bridge to the AppKit terminal view.
 struct TerminalView: NSViewRepresentable {
-    let session: TerminalSession
+    @ObservedObject var session: TerminalSession
     var bracketedPaste = false
     var onClose: (() -> Void)?
 

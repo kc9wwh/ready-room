@@ -70,7 +70,7 @@ struct TerminalPanelFrame<Content: View>: View {
     @Environment(\.glassLayer) private var layer
     private let rail = TerminalMetrics.railWidth
     private let elbow: CGFloat = 28
-    private let bar: CGFloat = 20
+    private let bar = TerminalMetrics.frameBarHeight
 
     var body: some View {
         let t = model.theme
@@ -90,7 +90,7 @@ struct TerminalPanelFrame<Content: View>: View {
                     .animation(.easeIn(duration: 0.1).delay(contentShown ? 0.2 : 0), value: contentShown)
             }
             .background { PanelBackdrop(cfg: model.cfg, elbow: elbow, railOnRight: true) }
-            .background(RoundedRectangle(cornerRadius: elbow).fill(clickCatcher))
+            .background(Rectangle().fill(clickCatcher))
             .foregroundColor(t("text"))
         }
     }
