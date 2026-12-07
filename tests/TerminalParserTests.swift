@@ -23,6 +23,10 @@ let terminalParserTests: [(String, () throws -> Void)] = [
     ("testParserConsumesCharsetDesignations", testParserConsumesCharsetDesignations),
     ("testParserPrivateCSIDoesNotTriggerSGR", testParserPrivateCSIDoesNotTriggerSGR),
     ("testParserHandlesREPAndVPAAndBCE", testParserHandlesREPAndVPAAndBCE),
+    ("testParserTwoJKeepsScrollback", testParserTwoJKeepsScrollback),
+    ("testParserThreeJClearsScrollback", testParserThreeJClearsScrollback),
+    ("testParserScrollRepeat", testParserScrollRepeat),
+    ("testParserMouseModes", testParserMouseModes),
 ]
 
 private func parse(_ string: String) -> TerminalScreen {
@@ -230,4 +234,41 @@ func testParserHandlesREPAndVPAAndBCE() {
     let n = screen.cellAt(row: 3, col: 6)!
     check(u.underline && !n.underline && n.background == .indexed16(4),
           "colon SGR 4:3/4:0 toggles underline without resetting background: u=\(u.style) n=\(n.style)")
+}
+
+func testParserTwoJKeepsScrollback() {
+    let screen = TerminalScreen(cols: 10, rows: 3)
+    let parser = TerminalParser(screen: screen)
+    parser.feed(Data("one\r\ntwo\r\nthree\r\nfour".utf8))
+    check(screen.scrollbackCount == 1, "history exists")
+    parser.feed(Data("\u{001B}[2J".utf8))
+    check(screen.scrollbackCount == 1, "CSI 2J clears only the display")
+}
+
+func testParserThreeJClearsScrollback() {
+    let screen = TerminalScreen(cols: 10, rows: 3)
+    let parser = TerminalParser(screen: screen)
+    parser.feed(Data("one\r\ntwo\r\nthree\r\nfour".utf8))
+    parser.feed(Data("\u{001B}[3J".utf8))
+    check(screen.scrollbackCount == 0, "CSI 3J clears the display and scrollback")
+}
+
+func testParserScrollRepeat() {
+    let screen = TerminalScreen(cols: 10, rows: 3)
+    let parser = TerminalParser(screen: screen)
+    parser.feed(Data("a\r\nb\r\nc".utf8))
+    parser.feed(Data("\u{001B}[2S".utf8))
+    check(screen.cellAt(row: 0, col: 0)?.char == "c", "CSI 2S scrolls two lines")
+    check(screen.cellAt(row: 1, col: 0)?.char.isEmpty != false, "row 1 is blank")
+}
+
+func testParserMouseModes() {
+    let screen = TerminalScreen(cols: 10, rows: 3)
+    let parser = TerminalParser(screen: screen)
+    parser.feed(Data("\u{001B}[?1000h\u{001B}[?1006h".utf8))
+    check(screen.mouseReporting && screen.sgrMouseEncoding, "mouse press + SGR on")
+    parser.feed(Data("\u{001B}[?1000l".utf8))
+    check(!screen.mouseReporting, "mouse reporting off")
+    parser.feed(Data("\u{001B}[?1006l".utf8))
+    check(!screen.sgrMouseEncoding, "SGR off")
 }

@@ -34,6 +34,9 @@ struct TerminalCell: Equatable {
 
 /// A two-dimensional terminal screen with main/alternate buffers, scroll region, and cursor.
 final class TerminalScreen {
+    /// Rows of history kept beyond the live grid.
+    static let scrollbackLimit = 5_000
+
     private(set) var cols: Int
     private(set) var rows: Int
     private var mainCells: [[TerminalCell]]
@@ -52,12 +55,24 @@ final class TerminalScreen {
     private var scrollBottom: Int = 0
     private var lastWrittenScalar: Unicode.Scalar?
 
+    /// Rows evicted off the top of the full-screen main buffer, oldest first.
+    private var scrollback: [[TerminalCell]] = []
+    /// How many history rows the view is scrolled back from the live bottom.
+    private(set) var viewportOffset = 0
+    /// Active text selection over combined-buffer lines, owned here so buffer events can adjust it.
+    var selection: TerminalSelection?
+
+    private var mouseModes: Set<Int> = []
+
     var cursorVisible = true
     var applicationCursor = false
     var bracketedPaste = false
     var autoWrap = true
+    var sgrMouseEncoding = false
 
     var usingAlternateScreen: Bool { altCells != nil }
+    var mouseReporting: Bool { !mouseModes.isEmpty }
+    var scrollbackCount: Int { scrollback.count }
 
     init(cols: Int, rows: Int) {
         self.cols = max(1, cols)
@@ -239,15 +254,79 @@ final class TerminalScreen {
         let removed = cells.remove(at: scrollTop)
         let blankRow = Array(repeating: eraseCell(), count: cols)
         cells.insert(blankRow, at: scrollBottom)
-        // Discard removed to keep memory bounded.
-        _ = removed
+        if !usingAlternateScreen && scrollTop == 0 && scrollBottom == rows - 1 {
+            pushScrollback(removed)
+        }
     }
 
     func scrollDown() {
         let removed = cells.remove(at: scrollBottom)
         let blankRow = Array(repeating: eraseCell(), count: cols)
         cells.insert(blankRow, at: scrollTop)
+        // Reverse scrolling has no history semantics; the removed line is discarded.
         _ = removed
+    }
+
+    private func pushScrollback(_ line: [TerminalCell]) {
+        scrollback.append(line)
+        if scrollback.count > TerminalScreen.scrollbackLimit {
+            let dropped = scrollback.count - TerminalScreen.scrollbackLimit
+            scrollback.removeFirst(dropped)
+            selection = selection?.scrollbackTrimmed(dropped)
+        }
+        // Keep a scrolled-back viewport anchored on the same lines as history grows above it.
+        if viewportOffset > 0 {
+            viewportOffset = min(viewportOffset + 1, scrollback.count)
+        }
+    }
+
+    // MARK: - Scrollback viewport
+
+    /// `0` is the live bottom; each step shows one more history row above it.
+    func setViewportOffset(_ offset: Int) {
+        viewportOffset = max(0, min(offset, scrollback.count))
+    }
+
+    func scrollViewport(by lines: Int) {
+        setViewportOffset(viewportOffset + lines)
+    }
+
+    func snapToBottom() {
+        viewportOffset = 0
+    }
+
+    func snapToTop() {
+        viewportOffset = scrollback.count
+    }
+
+    func clearScrollback() {
+        scrollback.removeAll()
+        viewportOffset = 0
+        selection = nil
+    }
+
+    /// The combined-buffer line shown at a viewport row: history index in the main screen,
+    /// or the visible row itself in the alternate screen.
+    func bufferLine(forVisibleRow row: Int) -> Int {
+        usingAlternateScreen ? row : scrollback.count - viewportOffset + row
+    }
+
+    /// A cell in the combined buffer (scrollback + live grid).
+    func bufferCellAt(line: Int, col: Int) -> TerminalCell? {
+        guard col >= 0, col < cols else { return nil }
+        if usingAlternateScreen { return cellAt(row: line, col: col) }
+        guard line >= 0 else { return nil }
+        if line < scrollback.count {
+            let row = scrollback[line]
+            return col < row.count ? row[col] : TerminalCell()
+        }
+        return cellAt(row: line - scrollback.count, col: col)
+    }
+
+    /// The cell shown at a viewport row, combining history above the live grid.
+    func visibleCellAt(row: Int, col: Int) -> TerminalCell? {
+        guard row >= 0, row < rows else { return nil }
+        return bufferCellAt(line: bufferLine(forVisibleRow: row), col: col)
     }
 
     func insertLines(_ n: Int) {
@@ -341,6 +420,19 @@ final class TerminalScreen {
         bracketedPaste = enabled
     }
 
+    /// Mouse reporting is a union of modes (1000 press, 1002 drag, 1003 motion).
+    func setMouseMode(_ mode: Int, enabled: Bool) {
+        if enabled {
+            mouseModes.insert(mode)
+        } else {
+            mouseModes.remove(mode)
+        }
+    }
+
+    func setSGRMouse(_ enabled: Bool) {
+        sgrMouseEncoding = enabled
+    }
+
     func setAutoWrap(_ wrap: Bool) {
         autoWrap = wrap
     }
@@ -348,7 +440,9 @@ final class TerminalScreen {
     // MARK: - Alternate screen
 
     func useAlternateScreen(_ use: Bool) {
+        selection = nil
         if use && !usingAlternateScreen {
+            viewportOffset = 0
             altCells = TerminalScreen.blankCells(cols: cols, rows: rows)
             altCursor = TerminalCursor()
             altStyle = TerminalStyle()
@@ -386,6 +480,7 @@ final class TerminalScreen {
     // MARK: - Resize
 
     func resize(cols newCols: Int, rows newRows: Int) {
+        selection = nil
         let nc = max(1, newCols)
         let nr = max(1, newRows)
         func resized(_ original: [[TerminalCell]]) -> [[TerminalCell]] {
@@ -411,6 +506,16 @@ final class TerminalScreen {
             cells = resized(cells)
             mainCells = cells
         }
+        // History rows follow the grid width so they stay safe to render.
+        scrollback = scrollback.map { row in
+            var result = [TerminalCell]()
+            result.reserveCapacity(nc)
+            for c in 0..<nc {
+                result.append(c < row.count ? row[c] : TerminalCell())
+            }
+            return result
+        }
+        viewportOffset = min(viewportOffset, scrollback.count)
         self.cols = nc
         self.rows = nr
         cursor.row = min(cursor.row, nr - 1)

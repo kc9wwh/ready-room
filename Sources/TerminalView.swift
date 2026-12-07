@@ -82,13 +82,75 @@ final class TerminalKeyView: NSView {
             interpretKeyEvents([event])
             return
         }
-        if let data = TerminalKeys.bytes(for: keyEvent) {
+        if handleViewportKey(event) { return }
+        screen?.snapToBottom()
+        if let data = TerminalKeys.bytes(for: keyEvent, applicationCursor: screen?.applicationCursor ?? false) {
             send?(data)
+        }
+    }
+
+    /// PageUp/PageDown/Home/End browse local scrollback; a full-screen app gets the real keys instead.
+    private func handleViewportKey(_ event: NSEvent) -> Bool {
+        guard let screen, !screen.usingAlternateScreen else { return false }
+        switch event.keyCode {
+        case 0x74: screen.scrollViewport(by: screen.rows) // Page Up
+        case 0x79: screen.scrollViewport(by: -screen.rows) // Page Down
+        case 0x73: screen.snapToTop() // Home
+        case 0x77: screen.snapToBottom() // End
+        default: return false
+        }
+        setNeedsDisplay(bounds)
+        return true
+    }
+
+    private var wheelAccumulator = WheelAccumulator()
+
+    override func scrollWheel(with event: NSEvent) {
+        guard let screen else { return }
+        let cell = TerminalSession.cellSize(for: window?.backingScaleFactor ?? 2)
+        let step = max(1, cell.height)
+        // Precise trackpad deltas are points; a classic wheel reports line units.
+        let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * step
+        let lines = wheelAccumulator.lines(delta: delta, step: step)
+        if event.phase == .ended || event.phase == .cancelled
+            || event.momentumPhase == .ended || event.momentumPhase == .cancelled {
+            wheelAccumulator.reset()
+        }
+        guard lines != 0 else { return }
+        if screen.usingAlternateScreen {
+            sendWheelToAlternateScreen(lines: lines, screen: screen, event: event)
+        } else {
+            screen.scrollViewport(by: lines)
+            setNeedsDisplay(bounds)
+        }
+    }
+
+    /// A full-screen TUI gets SGR wheel events when it asked for mouse input, else arrow keys.
+    private func sendWheelToAlternateScreen(lines: Int, screen: TerminalScreen, event: NSEvent) {
+        let up = lines > 0
+        if screen.mouseReporting && screen.sgrMouseEncoding {
+            let cell = TerminalSession.cellSize(for: window?.backingScaleFactor ?? 2)
+            let point = convert(event.locationInWindow, from: nil)
+            let col = max(1, min(screen.cols, Int(point.x / cell.width) + 1))
+            // This view is not flipped, so y grows upward from the bottom row.
+            let fromBottom = max(0, min(screen.rows - 1, Int(point.y / cell.height)))
+            let row = screen.rows - fromBottom
+            let button = up ? 64 : 65
+            for _ in 0..<abs(lines) {
+                send?(TerminalKeys.sgrMouse(button: button, col: col, row: row))
+            }
+        } else if let arrow = TerminalKeys.bytes(for: TerminalKeyEvent(keyCode: up ? 0x7E : 0x7D,
+                                                                    characters: "", modifierFlags: []),
+                                              applicationCursor: screen.applicationCursor) {
+            for _ in 0..<abs(lines) {
+                send?(arrow)
+            }
         }
     }
 
     override func insertText(_ insertString: Any) {
         if let s = insertString as? String {
+            screen?.snapToBottom()
             send?(Data(s.utf8))
         }
     }
@@ -102,11 +164,6 @@ final class TerminalKeyView: NSView {
             case 0x0D: // ⌘W
                 close?()
                 return true
-            case 0x08: // ⌘C - not supported yet
-                return true
-            case 0x09: // ⌘V
-                sendPaste()
-                return true
             default:
                 break
             }
@@ -114,13 +171,69 @@ final class TerminalKeyView: NSView {
         return false
     }
 
+    /// Routed here by the Edit menu's ⌘V item.
+    @objc func paste(_ sender: Any?) {
+        sendPaste()
+    }
+
+    /// Routed here by the Edit menu's ⌘C item; an empty selection leaves the clipboard alone.
+    @objc func copy(_ sender: Any?) {
+        guard let screen, let selection = screen.selection else { return }
+        let text = selection.selectedText(from: screen)
+        guard !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    /// Routed here by the Edit menu's ⌘A item: everything visible at the current viewport.
+    @objc override func selectAll(_ sender: Any?) {
+        guard let screen else { return }
+        let start = screen.bufferLine(forVisibleRow: 0)
+        screen.selection = TerminalSelection(anchor: TerminalSelection.Point(line: start, col: 0),
+                                            head: TerminalSelection.Point(line: start + screen.rows - 1,
+                                                                          col: screen.cols - 1))
+        setNeedsDisplay(bounds)
+    }
+
     private func sendPaste() {
         guard let string = NSPasteboard.general.string(forType: .string) else { return }
         send?(TerminalKeys.pasteBytes(string, bracketedPaste: bracketedPaste))
     }
 
+    private var dragAnchor: TerminalSelection.Point?
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        guard let screen else { return }
+        let point = selectionPoint(for: event, screen: screen)
+        switch event.clickCount {
+        case 2:
+            screen.selection = TerminalSelection.word(at: point, in: screen)
+        case 3...:
+            screen.selection = TerminalSelection.fullLine(point.line, cols: screen.cols)
+        default:
+            // A plain click clears; the selection appears only once the drag moves.
+            dragAnchor = point
+            screen.selection = nil
+        }
+        setNeedsDisplay(bounds)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let screen, let anchor = dragAnchor else { return }
+        screen.selection = TerminalSelection(anchor: anchor, head: selectionPoint(for: event, screen: screen))
+        setNeedsDisplay(bounds)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        // Keep the selection visible so ⌘C can copy it.
+        dragAnchor = nil
+    }
+
+    private func selectionPoint(for event: NSEvent, screen: TerminalScreen) -> TerminalSelection.Point {
+        let cell = TerminalSession.cellSize(for: window?.backingScaleFactor ?? 2)
+        return TerminalSelection.point(at: convert(event.locationInWindow, from: nil),
+                                       boundsHeight: bounds.height, cellSize: cell, in: screen)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -166,7 +279,7 @@ final class TerminalKeyView: NSView {
                 runColor = nil
             }
             for col in 0..<screen.cols {
-                let bg = screen.cellAt(row: row, col: col).flatMap { resolvedColors(for: $0).bg }
+                let bg = screen.visibleCellAt(row: row, col: col).flatMap { resolvedColors(for: $0).bg }
                 if bg == runColor { continue }
                 flushRun(endCol: col)
                 if let bg {
@@ -177,10 +290,36 @@ final class TerminalKeyView: NSView {
             flushRun(endCol: screen.cols)
         }
 
+        // Pass 1.5: translucent selection highlight, coalesced into horizontal runs per row.
+        if let selection = screen.selection {
+            let highlight = NSColor.selectedTextBackgroundColor.withAlphaComponent(0.45)
+            for row in 0..<screen.rows {
+                let line = screen.bufferLine(forVisibleRow: row)
+                var runStart: Int?
+                func flushSelection(endCol: Int) {
+                    guard let start = runStart else { return }
+                    let first = TerminalGeometry.contentCellRect(row: row, col: start, cellSize: cell,
+                                                                 contentHeight: bounds.height, topDown: false)
+                    context.setFillColor(highlight.cgColor)
+                    context.fill(CGRect(x: first.minX, y: first.minY,
+                                        width: CGFloat(endCol - start) * cell.width, height: cell.height))
+                    runStart = nil
+                }
+                for col in 0..<screen.cols {
+                    if selection.contains(line: line, col: col) {
+                        if runStart == nil { runStart = col }
+                    } else {
+                        flushSelection(endCol: col)
+                    }
+                }
+                flushSelection(endCol: screen.cols)
+            }
+        }
+
         // Pass 2: glyphs, built-in pixel-exact Powerline separators, and underlines.
         for row in 0..<screen.rows {
             for col in 0..<screen.cols {
-                guard let cellData = screen.cellAt(row: row, col: col) else { continue }
+                guard let cellData = screen.visibleCellAt(row: row, col: col) else { continue }
                 let hasChar = !cellData.char.isEmpty && cellData.char != " "
                 guard hasChar || cellData.underline else { continue }
                 let rect = TerminalGeometry.contentCellRect(row: row, col: col, cellSize: cell,
@@ -208,8 +347,8 @@ final class TerminalKeyView: NSView {
             }
         }
 
-        // Pass 3: cursor block.
-        if screen.cursorVisible {
+        // Pass 3: cursor block, hidden while the viewport is scrolled back into history.
+        if screen.cursorVisible && screen.viewportOffset == 0 {
             let c = screen.cursor
             let rect = TerminalGeometry.contentCellRect(row: c.row, col: c.col, cellSize: cell,
                                                         contentHeight: bounds.height, topDown: false)

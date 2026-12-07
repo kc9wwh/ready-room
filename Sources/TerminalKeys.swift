@@ -15,18 +15,45 @@ struct TerminalModifierFlags: OptionSet {
     static let shift = TerminalModifierFlags(rawValue: 1 << 3)
 }
 
+/// Converts fractional trackpad deltas into whole terminal line steps.
+struct WheelAccumulator {
+    private var remainder: CGFloat = 0
+
+    /// Adds a scroll delta in points and returns the whole lines crossed. Positive means up.
+    mutating func lines(delta: CGFloat, step: CGFloat) -> Int {
+        guard step > 0 else { return 0 }
+        remainder += delta
+        let whole = Int(remainder / step)
+        remainder -= CGFloat(whole) * step
+        return whole
+    }
+
+    mutating func reset() {
+        remainder = 0
+    }
+}
+
 /// Pure key-mapping helpers for a terminal view.
 enum TerminalKeys {
-    /// Application cursor mode toggle; used by arrow-key mapping.
-    static var applicationCursor = false
+    /// Bytes to send for a key-down event. `applicationCursor` follows DECCKM.
+    static func bytes(for event: TerminalKeyEvent, applicationCursor: Bool = false) -> Data? {
+        // Shift+Tab reaches AppKit as backtab (U+0019); TUIs expect CSI Z.
+        if event.characters == "\u{19}" { return Data(ESC("[Z")) }
 
-    /// Bytes to send for a key-down event.
-    static func bytes(for event: TerminalKeyEvent) -> Data? {
         switch event.keyCode {
+        case 0x30 where event.modifierFlags.contains(.shift):
+            return Data(ESC("[Z"))
+        // macOS key codes: 0x7E is Up and 0x7D is Down.
         case 0x7B: return Data(applicationCursor ? ESC("OD") : ESC("[D"))
         case 0x7C: return Data(applicationCursor ? ESC("OC") : ESC("[C"))
-        case 0x7D: return Data(applicationCursor ? ESC("OA") : ESC("[A"))
-        case 0x7E: return Data(applicationCursor ? ESC("OB") : ESC("[B"))
+        case 0x7D: return Data(applicationCursor ? ESC("OB") : ESC("[B"))
+        case 0x7E: return Data(applicationCursor ? ESC("OA") : ESC("[A"))
+        case 0x73: return Data(applicationCursor ? ESC("OH") : ESC("[H")) // Home
+        case 0x77: return Data(applicationCursor ? ESC("OF") : ESC("[F")) // End
+        case 0x74: return Data(ESC("[5~")) // Page Up
+        case 0x79: return Data(ESC("[6~")) // Page Down
+        case 0x75: return Data(ESC("[3~")) // Forward Delete
+        case 0x72: return Data(ESC("[2~")) // Insert / Help
         default: break
         }
 
@@ -39,6 +66,11 @@ enum TerminalKeys {
         }
 
         return Data(event.characters.utf8)
+    }
+
+    /// SGR mouse event: `ESC [ < button ; col ; row M`, with 1-based cell coordinates.
+    static func sgrMouse(button: Int, col: Int, row: Int) -> Data {
+        Data("\u{1B}[<\(button);\(max(1, col));\(max(1, row))M".utf8)
     }
 
     static let returnBytes = Data([0x0D])

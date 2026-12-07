@@ -14,6 +14,8 @@ let terminalViewContractTests: [(String, () throws -> Void)] = [
     ("testInstallScriptHandsOffInsideTUI", testInstallScriptHandsOffInsideTUI),
     ("testTuiButtonMinimizesWhileOpen", testTuiButtonMinimizesWhileOpen),
     ("testMinimizeKeepsTheSession", testMinimizeKeepsTheSession),
+    ("testTerminalKeysAndPasteAreWired", testTerminalKeysAndPasteAreWired),
+    ("testTerminalSelectionIsWired", testTerminalSelectionIsWired),
 ]
 func testTerminalViewObservesSession() throws {
     let source = try String(contentsOfFile: "Sources/TerminalView.swift", encoding: .utf8)
@@ -176,4 +178,31 @@ func testMinimizeKeepsTheSession() throws {
     let close = flyout.slice(from: "func close()", to: "func relayout(")
     check(close?.contains("onClose?()") == true, "close still notifies the owner when the window is already hidden")
     check(close?.contains("isOpen else") == true, "the hidden case is handled distinctly from the showing one")
+}
+
+/// The view is outside tests/run.sh, so assert the wiring that makes keys, wheel and paste work.
+func testTerminalKeysAndPasteAreWired() throws {
+    let live = try String(contentsOfFile: "Sources/TerminalView.swift", encoding: .utf8)
+    check(live.contains("override func scrollWheel(with event: NSEvent)"),
+          "the terminal view handles the scroll wheel")
+    check(live.contains("WheelAccumulator"), "fractional deltas accumulate into whole lines")
+    check(live.contains("TerminalKeys.bytes(for: keyEvent, applicationCursor: screen?.applicationCursor ?? false)"),
+          "key mapping follows the screen's DECCKM state")
+    check(live.contains("@objc func paste(_ sender: Any?)"), "⌘V reaches the view through the Edit menu")
+    let keyEquivalent = live.slice(from: "override func performKeyEquivalent", to: "/// Routed here")
+    check(keyEquivalent?.contains("sendPaste()") == false, "⌘V is left to the menu's paste: action")
+}
+
+/// Selection and copy live in the view, outside tests/run.sh, so assert the wiring.
+func testTerminalSelectionIsWired() throws {
+    let live = try String(contentsOfFile: "Sources/TerminalView.swift", encoding: .utf8)
+    check(live.contains("override func mouseDown(with event: NSEvent)")
+          && live.contains("override func mouseDragged(with event: NSEvent)"), "mouse selection handlers exist")
+    check(live.contains("TerminalSelection.word(at:") && live.contains("TerminalSelection.fullLine("),
+          "double and triple click select word and line")
+    check(live.contains("@objc func copy(_ sender: Any?)") && live.contains("func selectAll(_ sender: Any?)"),
+          "copy and select all reach the view through the Edit menu")
+    check(live.contains("NSPasteboard.general.clearContents()"), "copy writes the pasteboard")
+    let keyEquivalent = live.slice(from: "override func performKeyEquivalent", to: "/// Routed here")
+    check(keyEquivalent?.contains("0x08") == false, "⌘C is no longer swallowed")
 }
