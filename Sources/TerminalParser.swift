@@ -162,7 +162,10 @@ final class TerminalParser {
                 switch ints.first ?? 0 {
                 case 0: screen.clearToEndOfScreen()
                 case 1: screen.clearToStartOfScreen()
-                case 2, 3: screen.clearDisplay()
+                case 2: screen.clearDisplay()
+                case 3:
+                    screen.clearDisplay()
+                    screen.clearScrollback()
                 default: break
                 }
             case 0x4B: // EL
@@ -177,8 +180,10 @@ final class TerminalParser {
             case 0x40: screen.insertCharacters(ints.first ?? 1)
             case 0x50: screen.deleteCharacters(ints.first ?? 1)
             case 0x58: screen.eraseCharacters(ints.first ?? 1)
-            case 0x53: screen.scrollUp()
-            case 0x54: screen.scrollDown()
+            case 0x53: // SU
+                for _ in 0..<max(1, ints.first ?? 1) { screen.scrollUp() }
+            case 0x54: // SD
+                for _ in 0..<max(1, ints.first ?? 1) { screen.scrollDown() }
             case 0x62: screen.repeatLastScalar(ints.first ?? 1)
             case 0x64: screen.setRowFromOneBased(ints.first ?? 1)
             case 0x72: // DECSTBM
@@ -349,6 +354,8 @@ final class TerminalParser {
             case 1: screen.setApplicationCursor(enabled)
             case 7: screen.setAutoWrap(enabled)
             case 25: screen.setCursorVisible(enabled)
+            case 1000, 1002, 1003: screen.setMouseMode(p, enabled: enabled)
+            case 1006: screen.setSGRMouse(enabled)
             case 1049: screen.useAlternateScreen(enabled)
             case 2004: screen.setBracketedPaste(enabled)
             default:

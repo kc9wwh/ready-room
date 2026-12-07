@@ -12,6 +12,13 @@ let terminalScreenTests: [(String, () throws -> Void)] = [
     ("testCursorVisibility", testCursorVisibility),
     ("testResizePreservesAlternateScreenContent", testResizePreservesAlternateScreenContent),
     ("testBackgroundColorErase", testBackgroundColorErase),
+    ("testScrollbackKeepsEvictedLines", testScrollbackKeepsEvictedLines),
+    ("testViewportOffsetClampsAndSnaps", testViewportOffsetClampsAndSnaps),
+    ("testViewportStaysAnchoredWhenNewLinesArrive", testViewportStaysAnchoredWhenNewLinesArrive),
+    ("testAlternateScreenNeverFillsScrollback", testAlternateScreenNeverFillsScrollback),
+    ("testScrollRegionDoesNotFillScrollback", testScrollRegionDoesNotFillScrollback),
+    ("testClearScrollback", testClearScrollback),
+    ("testMouseModes", testMouseModes),
 ]
 
 private func makeScreen(cols: Int = 80, rows: Int = 24) -> TerminalScreen {
@@ -138,4 +145,85 @@ func testBackgroundColorErase() {
     check(screen.cellAt(row: 2, col: 5)?.background == .indexed16(4), "clearDisplay applies BCE")
     screen.scrollUp()
     check(screen.cellAt(row: 2, col: 0)?.background == .indexed16(4), "scrollUp applies BCE")
+}
+
+func testScrollbackKeepsEvictedLines() {
+    let screen = makeScreen(cols: 10, rows: 3)
+    screen.write("one\r\ntwo\r\nthree\r\nfour")
+    check(screen.scrollbackCount == 1, "one line evicted, got \(screen.scrollbackCount)")
+    check(screen.visibleCellAt(row: 0, col: 0)?.char == "t", "live view starts at two")
+    screen.setViewportOffset(1)
+    check(screen.visibleCellAt(row: 0, col: 0)?.char == "o", "scrolled back to one")
+    check(screen.visibleCellAt(row: 1, col: 0)?.char == "t", "two follows")
+    check(screen.visibleCellAt(row: 2, col: 0)?.char == "t", "three follows")
+    screen.snapToBottom()
+    check(screen.visibleCellAt(row: 0, col: 0)?.char == "t", "snapped back to live")
+}
+
+func testViewportOffsetClampsAndSnaps() {
+    let screen = makeScreen(cols: 10, rows: 3)
+    screen.write("one\r\ntwo\r\nthree\r\nfour")
+    screen.setViewportOffset(99)
+    check(screen.viewportOffset == 1, "clamped to scrollback, got \(screen.viewportOffset)")
+    screen.scrollViewport(by: 5)
+    check(screen.viewportOffset == 1, "still clamped")
+    screen.setViewportOffset(-3)
+    check(screen.viewportOffset == 0, "never negative")
+    screen.snapToTop()
+    check(screen.viewportOffset == 1, "top is the oldest line")
+}
+
+func testViewportStaysAnchoredWhenNewLinesArrive() {
+    let screen = makeScreen(cols: 10, rows: 3)
+    screen.write("one\r\ntwo\r\nthree\r\nfour")
+    screen.setViewportOffset(1)
+    screen.write("\r\nfive")
+    check(screen.scrollbackCount == 2, "another line evicted")
+    check(screen.viewportOffset == 2, "viewport follows the same lines")
+    check(screen.visibleCellAt(row: 0, col: 0)?.char == "o", "still showing one")
+}
+
+func testAlternateScreenNeverFillsScrollback() {
+    let screen = makeScreen(cols: 10, rows: 3)
+    screen.write("one\r\ntwo\r\nthree\r\nfour")
+    screen.setViewportOffset(1)
+    screen.useAlternateScreen(true)
+    check(screen.viewportOffset == 0, "entering alt-screen snaps to live")
+    screen.setCursor(row: 2, col: 0)
+    for _ in 0..<4 { screen.lineFeed() }
+    check(screen.scrollbackCount == 1, "alt-screen scrolling adds nothing")
+    screen.useAlternateScreen(false)
+    check(screen.scrollbackCount == 1, "main scrollback survives")
+}
+
+func testScrollRegionDoesNotFillScrollback() {
+    let screen = makeScreen(cols: 10, rows: 4)
+    screen.setScrollRegion(top: 2, bottom: 3)
+    screen.setCursor(row: 2, col: 0)
+    for _ in 0..<3 { screen.lineFeed() }
+    check(screen.scrollbackCount == 0, "DECSTBM sub-region scrolls are not history")
+}
+
+func testClearScrollback() {
+    let screen = makeScreen(cols: 10, rows: 3)
+    screen.write("one\r\ntwo\r\nthree\r\nfour")
+    screen.setViewportOffset(1)
+    screen.clearScrollback()
+    check(screen.scrollbackCount == 0 && screen.viewportOffset == 0, "scrollback cleared and snapped")
+}
+
+func testMouseModes() {
+    let screen = makeScreen()
+    check(!screen.mouseReporting && !screen.sgrMouseEncoding, "off by default")
+    screen.setMouseMode(1000, enabled: true)
+    check(screen.mouseReporting, "press reporting")
+    screen.setMouseMode(1002, enabled: true)
+    screen.setMouseMode(1000, enabled: false)
+    check(screen.mouseReporting, "drag reporting still active")
+    screen.setMouseMode(1002, enabled: false)
+    check(!screen.mouseReporting, "all modes off")
+    screen.setSGRMouse(true)
+    check(screen.sgrMouseEncoding, "SGR encoding on")
+    screen.setSGRMouse(false)
+    check(!screen.sgrMouseEncoding, "SGR encoding off")
 }
