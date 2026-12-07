@@ -8,7 +8,7 @@ struct TerminalFlyoutRoot: View {
     var layer = GlassLayer.content
 
     var body: some View {
-        GeometryReader { _ in
+        GeometryReader { g in
             let s = state.scale
             let r = state.panelRect
             let arm = TodoArm(y: (state.anchorY - r.minY) / s, length: TerminalMetrics.connector / s)
@@ -19,12 +19,43 @@ struct TerminalFlyoutRoot: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .flyoutScaled(size: r.size, scale: s)
-                .modifier(FlyoutGrow(phase: state.phase, rect: r, anchorY: state.anchorY, scale: s))
+                .modifier(TerminalGrow(phase: state.phase, rect: r, windowSize: g.size,
+                                       anchorY: state.anchorY, scale: s))
             }
             .animation(.easeInOut(duration: 0.25), value: state.panelRect)
         }
         .environment(\.colorScheme, .dark)
         .environment(\.glassLayer, layer)
+    }
+}
+
+/// Left-growing counterpart to FlyoutGrow: the terminal's connector starts at rect.maxX, not rect.minX.
+struct TerminalGrow: ViewModifier {
+    let phase: FlyoutPhase
+    let rect: CGRect
+    let windowSize: CGSize
+    let anchorY: CGFloat
+    let scale: CGFloat
+
+    private var revealPhase: TerminalRevealPhase {
+        switch phase {
+        case .closed: return .closed
+        case .bar: return .bar
+        case .open: return .open
+        }
+    }
+
+    func body(content: Content) -> some View {
+        let geometry = TerminalGeometry.leftGrow(panelRect: rect, windowSize: windowSize, anchorY: anchorY,
+                                                 scale: scale, margin: Reveal.margin * scale, phase: revealPhase)
+        content
+            .mask(alignment: .topLeading) {
+                Rectangle()
+                    .frame(width: geometry.mask.width, height: geometry.mask.height)
+                    .offset(x: geometry.mask.minX - geometry.contentOrigin.x,
+                            y: geometry.mask.minY - geometry.contentOrigin.y)
+            }
+            .offset(x: geometry.contentOrigin.x, y: geometry.contentOrigin.y)
     }
 }
 
@@ -37,7 +68,7 @@ struct TerminalPanelFrame<Content: View>: View {
     @ViewBuilder let content: Content
 
     @Environment(\.glassLayer) private var layer
-    private let rail: CGFloat = 26
+    private let rail = TerminalMetrics.railWidth
     private let elbow: CGFloat = 28
     private let bar: CGFloat = 20
 
@@ -49,8 +80,10 @@ struct TerminalPanelFrame<Content: View>: View {
             ZStack(alignment: .topLeading) {
                 shell(t.hexValue("railCore")).compositingGroup().modifier(Raised())
                 content
-                    .padding(.leading, 6).padding(.trailing, rail + 14)
-                    .padding(.top, bar + 10).padding(.bottom, bar + 10)
+                    .padding(.leading, TerminalMetrics.contentInsets.left)
+                    .padding(.trailing, TerminalMetrics.contentInsets.right)
+                    .padding(.top, TerminalMetrics.contentInsets.top)
+                    .padding(.bottom, TerminalMetrics.contentInsets.bottom)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .modifier(Halo())
                     .opacity(contentShown ? 1 : 0)
@@ -82,7 +115,7 @@ struct TerminalPanelFrame<Content: View>: View {
                 Color.clear
                     .frame(width: arm.length + rail / 2, height: FlyoutWindow.barHeight)
                     .surface(t, railHex)
-                    .offset(x: rail / 2, y: arm.y - FlyoutWindow.barHeight / 2)
+                    .offset(x: arm.length, y: arm.y - FlyoutWindow.barHeight / 2)
             }
         }
     }

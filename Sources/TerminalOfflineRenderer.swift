@@ -93,3 +93,33 @@ struct TerminalOfflineScene: View {
         .environment(\.colorScheme, .dark)
     }
 }
+
+/// The real open flyout and left-growing mask, with shadow room around the crop. No shell is started.
+@MainActor
+struct TerminalFlyoutOfflineScene: View {
+    static var size: CGSize {
+        CGSize(width: TerminalMetrics.defaultSize.width + TerminalMetrics.connector + 2 * Reveal.margin,
+               height: TerminalMetrics.defaultSize.height + 2 * Reveal.margin)
+    }
+
+    let model: Model
+    private let state: TerminalFlyoutState
+    private let session: TerminalSession
+
+    init(model: Model) {
+        self.model = model
+        session = TerminalSession()
+        TerminalDemo.load(session.screen)
+        state = TerminalFlyoutState()
+        state.phase = .open
+        state.scale = 1
+        state.panelRect = CGRect(x: Reveal.margin, y: Reveal.margin,
+                                 width: TerminalMetrics.defaultSize.width, height: TerminalMetrics.defaultSize.height)
+        state.anchorY = state.panelRect.midY
+    }
+
+    var body: some View {
+        TerminalFlyoutRoot(model: model, state: state, session: session)
+            .frame(width: Self.size.width, height: Self.size.height)
+    }
+}

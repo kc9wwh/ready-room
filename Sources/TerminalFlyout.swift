@@ -78,10 +78,13 @@ final class TerminalFlyoutWindow {
     func relayout(commsPanel: CGRect, tuiAnchorY: CGFloat, on screen: NSScreen) {
         let s = CGFloat(model.cfg.scale)
         let win = window.coverLeft(of: commsPanel, on: screen)
-        let panel = TerminalGeometry.terminalPanel(commsPanel: commsPanel, visible: screen.visibleFrame, scale: s, anchorY: tuiAnchorY)
+        let columnMaxX = screen.frame.minX + CGFloat(model.cfg.left) + CGFloat(model.cfg.width) * s
+        let panel = TerminalGeometry.terminalPanel(commsPanel: commsPanel, visible: screen.visibleFrame, scale: s,
+                                                   anchorY: tuiAnchorY, columnMaxX: columnMaxX)
+        let placement = TerminalGeometry.connectorPlacement(panelScreenRect: panel, windowFrame: win, anchorY: tuiAnchorY)
         state.scale = s
-        state.anchorY = win.maxY - tuiAnchorY
-        state.panelRect = CGRect(x: panel.minX - win.minX, y: win.maxY - panel.maxY, width: panel.width, height: panel.height)
+        state.anchorY = placement.barY
+        state.panelRect = placement.panel
         session.resize(to: CGSize(width: state.panelRect.width / s, height: state.panelRect.height / s))
     }
 

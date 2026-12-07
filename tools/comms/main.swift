@@ -478,6 +478,9 @@ MainActor.assumeIsolated {
     render(TerminalOfflineScene(model: model), width: TerminalMetrics.defaultSize.width + TerminalMetrics.connector,
            height: TerminalMetrics.defaultSize.height, crop: TerminalMetrics.defaultSize.height, scale: 2,
            to: "\(out)/comms-terminal.png")
+    render(TerminalFlyoutOfflineScene(model: model), width: TerminalFlyoutOfflineScene.size.width,
+           height: TerminalFlyoutOfflineScene.size.height, crop: TerminalFlyoutOfflineScene.size.height, scale: 2,
+           to: "\(out)/comms-terminal-flyout.png")
     try? FileManager.default.removeItem(at: scratch)
 }
 

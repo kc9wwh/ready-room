@@ -62,12 +62,14 @@ final class TerminalKeyView: NSView {
         let context = NSGraphicsContext.current?.cgContext
         context?.saveGState()
         defer { context?.restoreGState() }
+        // Halo expands dirtyRect beyond this view; never let the terminal's black fill cover the LCARS frame.
+        context?.clip(to: bounds)
 
         let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
         let cell = TerminalKeyView.cellSize(for: font)
         let bg = NSColor.black
         bg.setFill()
-        dirtyRect.fill()
+        bounds.fill()
 
         for row in 0..<screen.rows {
             for col in 0..<screen.cols {

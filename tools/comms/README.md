@@ -14,4 +14,4 @@ Also writes the side panel (3456×2234) in each state as `comms-panel-<state>.pn
 
 Also writes `viz-ring.png` (3480×776): the sensor ring at 260 pt and 58 pt in each mode (speaking, listening, working, standby, approval, fault). Frames are stepped through `VizEngine` by hand, so no timer runs.
 
-Also writes `comms-terminal.png` (1732×1120): the Quick Access TUI flyout with a right-rail LCARS frame, right-facing connector, and representative terminal screen content including colored text and a cursor. No shell is started and no user files are read.
+Also writes `comms-terminal.png` (1732×1120): the Quick Access TUI flyout with a right-rail LCARS frame, right-facing connector, and representative terminal screen content including colored text and a cursor. `comms-terminal-flyout.png` (1788×1176) renders the real open `TerminalFlyoutRoot` and left-growing reveal with shadow room around the crop. No shell is started and no user files are read.
