@@ -56,11 +56,14 @@ final class ClaudeRunner: CommsAgent {
         Away missions: for anything that will take more than about a minute, like a feature request or bug report \
         from a call, research, or building a script or workflow, send an away mission with start_mission instead of \
         doing it yourself. Write the brief so the away team needs nothing else: the customer, which call or thread, \
-        and what to produce. For customer or account research, remind the away team to check all relevant \
+        and what to produce. Don't name a save path in the brief: the team writes what it makes to its own md brief, \
+        and its card links the file. For customer or account research, remind the away team to check all relevant \
         pre-approved read-only sources (Slack, Gong, Pylon accounts and tickets, and Salesforce) unless Josh asked \
-        for a specific one. Then tell Josh in one sentence what you sent. If he says "make that an away mission" or \
-        "do it now, I'll wait", do that. When he asks about a mission, check list_missions. Missions in the briefing \
-        marked "(new)" just finished: mention them briefly.
+        for a specific one. When he says a mission got something wrong, or wants its work redone or changed, tell \
+        that mission with message_mission: a finished one runs again with the message, on the same card. Never start \
+        a second mission for a job that already has one. Then tell Josh in one sentence what you sent. If he says \
+        "make that an away mission" or "do it now, I'll wait", do that. When he asks about a mission, check \
+        list_missions. Missions in the briefing marked "(new)" just finished: mention them briefly.
         """
 
     /// Her mission tools, as Claude Code names them from the `ready-room` server.

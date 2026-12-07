@@ -6,6 +6,7 @@ let missionRunTests: [(String, () throws -> Void)] = [
     ("testResultFallsBack", testResultFallsBack),
     ("testResultBadJSONFallsBack", testResultBadJSONFallsBack),
     ("testRulesNameTheFolder", testRulesNameTheFolder),
+    ("testRulesNameTheBriefFile", testRulesNameTheBriefFile),
     ("testRulesAskForPlainReads", testRulesAskForPlainReads),
     ("testRulesAskForAShortResult", testRulesAskForAShortResult),
     ("testArgumentsShape", testArgumentsShape),
@@ -58,22 +59,33 @@ func testResultBadJSONFallsBack() {
     check(r == MissionResult(summary: "All done.", links: [], assumptions: []), "bad JSON \(r)")
 }
 
+private let rules = "/r/m1"
+private let rulesBrief = "/missions/80926.0-m1-acme-fr.md"
+
 func testRulesNameTheFolder() {
-    let text = MissionRules.text(folder: "/r/m1")
-    check(text.contains("/r/m1") && text.contains("issue_link") && text.contains("mission-result"), "rules \(text)")
+    let text = MissionRules.text(folder: rules, briefFile: rulesBrief)
+    check(text.contains(rules) && text.contains("issue_link") && text.contains("mission-result"), "rules \(text)")
     // A skill's own copy of an issue template goes stale; the repo's is the one to follow.
     check(text.contains("issue_template") && text.contains("over any template a skill carries"), "rules don't ask for the live template")
 }
 
+/// Dax's briefs used to name a save path in her own folder, and the write then waited for an approval Josh
+/// didn't want to give. The rules name the team's md brief instead, and say it wins over any path the brief names.
+func testRulesNameTheBriefFile() {
+    let text = MissionRules.text(folder: rules, briefFile: rulesBrief)
+    check(text.contains(rulesBrief) && text.contains("your md brief"), "rules \(text)")
+    check(text.contains("even if the brief names another path"), "a named path isn't overridden")
+}
+
 /// A live mission read issues in a shell loop, which no allow rule matches, so a read waited on its card.
 func testRulesAskForPlainReads() {
-    let text = MissionRules.text(folder: "/r/m1")
+    let text = MissionRules.text(folder: rules, briefFile: rulesBrief)
     check(text.contains("one plain command per call"), "rules \(text)")
 }
 
 /// A live result had long link labels and seven assumptions, mostly notes on how it worked.
 func testRulesAskForAShortResult() {
-    let text = MissionRules.text(folder: "/r/m1")
+    let text = MissionRules.text(folder: rules, briefFile: rulesBrief)
     check(text.contains("one word") && text.contains("at most three") && text.contains("before using"), "rules \(text)")
 }
 
@@ -125,7 +137,8 @@ func testRunnerWaitsForTheLastSave() throws {
         let done = Box(0)
         func go(_ resume: String?) {
             Task { @MainActor in
-                _ = try? await runner.run(id: "M1", prompt: "go", resume: resume, folder: dir.path, leader: nil, mode: .work,
+                _ = try? await runner.run(id: "M1", prompt: "go", resume: resume, folder: dir.path,
+                                          briefFile: dir.path + "/80926.0-m1-acme.md", leader: nil, mode: .work,
                                           permissions: { _ in }, progress: { _ in })
                 done.value += 1
             }
@@ -142,15 +155,17 @@ func testRunnerWaitsForTheLastSave() throws {
 }
 
 func testTalkRulesNameTheLeader() {
-    let rules = MissionRules.forRun(folder: "/r/x", mode: .talk(leader: "Priya Okafor"))
-    check(rules.hasPrefix(MissionRules.text(folder: "/r/x", leader: "Priya Okafor")), "mission rules first")
+    let rules = MissionRules.forRun(folder: "/r/x", briefFile: "/missions/80926.0-m1-acme-fr.md", mode: .talk(leader: "Priya Okafor"))
+    check(rules.hasPrefix(MissionRules.text(folder: "/r/x", briefFile: "/missions/80926.0-m1-acme-fr.md", leader: "Priya Okafor")),
+          "mission rules first")
     check(rules.contains("You are Priya Okafor, the leader") && rules.contains("one to three short spoken sentences")
           && rules.contains("don't add a mission-result block"), "talk rules")
-    check(MissionRules.forRun(folder: "/r/x", mode: .work) == MissionRules.text(folder: "/r/x"), "work runs unchanged")
+    check(MissionRules.forRun(folder: "/r/x", briefFile: "/missions/80926.0-m1-acme-fr.md", mode: .work)
+          == MissionRules.text(folder: "/r/x", briefFile: "/missions/80926.0-m1-acme-fr.md"), "work runs unchanged")
 }
 
 func testRulesNameLeaderAndOverrideDaxPersona() {
-    let rules = MissionRules.text(folder: "/r/m1", leader: "Liam Brennan")
+    let rules = MissionRules.text(folder: "/r/m1", briefFile: "/missions/80926.0-m1-acme-fr.md", leader: "Liam Brennan")
     check(rules.contains("You are Liam Brennan"), "work rules name the leader")
     check(rules.contains("not Dax"), "work rules override Dax's folder persona")
     let talkRules = MissionRules.talk(leader: "Liam Brennan")
@@ -159,7 +174,7 @@ func testRulesNameLeaderAndOverrideDaxPersona() {
 }
 
 func testRulesCheckAllPreApprovedSources() {
-    let rules = MissionRules.text(folder: "/r/m1")
+    let rules = MissionRules.text(folder: "/r/m1", briefFile: "/missions/80926.0-m1-acme-fr.md")
     check(rules.contains("pre-approved"), "rules clarify MCP connectors are pre-approved")
     for source in ["Slack", "Gong", "Pylon", "Salesforce"] {
         check(rules.contains(source), "rules mention \(source)")

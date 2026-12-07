@@ -18,6 +18,8 @@ let awayMissionTests: [(String, () throws -> Void)] = [
     ("testFolderSlug", testFolderSlug),
     ("testFolderCollision", testFolderCollision),
     ("testFolderEmptySlug", testFolderEmptySlug),
+    ("testStardate", testStardate),
+    ("testBriefFile", testBriefFile),
     ("testStatusCodes", testStatusCodes),
 ]
 
@@ -87,6 +89,26 @@ func testFolderCollision() {
 func testFolderEmptySlug() {
     let path = MissionFolder.path(root: "/r", title: "!!!", on: at(2026, 12, 5), exists: { _ in false })
     check(path == "/r/2026-12-05-mission", "empty slug \(path)")
+}
+
+/// TNG-era stardates carried on past the show: 41000 opened 1987, 1000 to a year, the day a fraction of that.
+/// April 2026 read 80290 on the fan calculators, so December 7, 2026 is 80931.5.
+func testStardate() {
+    check(Stardate.string(on: at(1987, 1, 1), calendar: chicago) == "41000.0",
+          "1987 opened \(Stardate.string(on: at(1987, 1, 1), calendar: chicago))")
+    check(Stardate.string(on: at(2026, 12, 7), calendar: chicago) == "80931.5",
+          "Dec 7 2026 \(Stardate.string(on: at(2026, 12, 7), calendar: chicago))")
+    check(Stardate.string(on: at(2024, 2, 29), calendar: chicago) == "78161.2",
+          "leap day \(Stardate.string(on: at(2024, 2, 29), calendar: chicago))")
+}
+
+/// What a team writes for Josh lands at the missions root, named by stardate and mission.
+func testBriefFile() {
+    let file = MissionFolder.briefFile(root: "/missions", id: "M9",
+                                        title: "Shopify prep (meeting skill), Dec 8", on: at(2026, 12, 7), calendar: chicago)
+    check(file == "/missions/80931.5-m9-shopify-prep-meeting-skill-dec-8.md", "brief \(file)")
+    let blank = MissionFolder.briefFile(root: "/m", id: "M3", title: "!!!", on: at(2026, 12, 7), calendar: chicago)
+    check(blank == "/m/80931.5-m3-mission.md", "empty slug \(blank)")
 }
 
 func testStatusCodes() {

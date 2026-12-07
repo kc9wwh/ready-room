@@ -16,6 +16,7 @@ let missionToolsTests: [(String, () throws -> Void)] = [
     ("testIssueTemplateNotFoundListsOthers", testIssueTemplateNotFoundListsOthers),
     ("testIssueTemplateFailures", testIssueTemplateFailures),
     ("testMissionToolsAreAllowed", testMissionToolsAreAllowed),
+    ("testToolDescriptionsCoverRedos", testToolDescriptionsCoverRedos),
 ]
 
 private let longCommand = "gh issue list -R fleetdm/fleet --label customer-acme --state open --json number,title,labels,assignees --limit 200 | jq '.[] | .number'"
@@ -222,4 +223,13 @@ func testMissionToolsAreAllowed() {
     for tool in MissionTools.mission {
         check(DaxConfig.defaultAllow.contains("mcp__\(MissionTools.missionServer)__\(tool.name)"), "\(tool.name) not allowed")
     }
+}
+
+/// start_mission says it starts a new one; message_mission says it's also how a finished one is told to redo
+/// its work. Those lines steer a redo to the mission that already has the job.
+func testToolDescriptionsCoverRedos() {
+    let start = MissionTools.dax.first { $0.name == "start_mission" }
+    check(start?.description.contains("new away mission") == true, "start \(String(describing: start?.description))")
+    let message = MissionTools.dax.first { $0.name == "message_mission" }
+    check(message?.description.contains("redo") == true, "message \(String(describing: message?.description))")
 }
