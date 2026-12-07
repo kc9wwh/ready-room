@@ -351,7 +351,7 @@ struct DaxPanelHeaderSection: View {
 
 // MARK: - Approvals
 
-/// `APPR`: the first pending tool request, its source, the whole call, and APPROVE / DENY.
+/// `APPR`: the first pending tool request, its source, the whole command, and APPROVE / DENY.
 struct DaxPanelApprovalsSection: View {
     let theme: Theme
     let rail: CGFloat
@@ -367,15 +367,7 @@ struct DaxPanelApprovalsSection: View {
                  barText: count > 1 ? "1 OF \(count)" : "TOOL REQUEST") {
             VStack(alignment: .leading, spacing: 8) {
                 titleRow(t, q)
-                ScrollView(.vertical) {
-                    Text(q.fullDetail)
-                        .font(lfont(13)).foregroundColor(t("text"))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(height: detailHeight)
-                .scrollIndicators(.never)
+                detailBox(t, q)
                 HStack(spacing: 6) {
                     TodoPill(theme: t, label: "APPROVE", hex: t.hexValue("warn"), on: true) { onApprove() }
                     TodoPill(theme: t, label: "DENY", hex: t.hexValue("pill"), on: true) { onDeny() }
@@ -388,10 +380,39 @@ struct DaxPanelApprovalsSection: View {
     private func titleRow(_ t: Theme, _ q: PermissionRequest) -> some View {
         HStack(spacing: 8) {
             DaxChip(theme: t, text: sourceLabel, hex: t.hexValue("cap"))
-            Text(ToolLabel.name(q.toolName))
-                .font(lfont(15, 600)).tracking(0.6).foregroundColor(t("warn"))
-                .lineLimit(1).truncationMode(.middle)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            DaxChip(theme: t, text: ToolLabel.name(q.toolName), hex: t.hexValue("warn"))
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// The command itself, whole and on its own, then what Claude says it does.
+    private func detailBox(_ t: Theme, _ q: PermissionRequest) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(detailLabel(q))
+                .font(lfont(11, 600)).tracking(1).foregroundColor(t("dim"))
+            ScrollView(.vertical) {
+                Text(q.commandText)
+                    .font(lfont(14)).foregroundColor(t("text"))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(height: detailHeight(q))
+            .scrollIndicators(.never)
+            if let why = q.input["description"]?.string, !why.isEmpty {
+                Text(why)
+                    .font(lfont(12)).foregroundColor(t("labelHi"))
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func detailLabel(_ q: PermissionRequest) -> String {
+        switch q.toolName {
+        case "Bash": return "COMMAND"
+        case "Write", "Edit", "MultiEdit", "NotebookEdit": return "FILE"
+        case "WebFetch", "WebSearch": return "URL"
+        default: return "REQUEST"
         }
     }
 
@@ -404,9 +425,9 @@ struct DaxPanelApprovalsSection: View {
 
     /// The whole call gets a real box: a ScrollView asked for its ideal height can collapse to nothing,
     /// and the command is the important part. Two lines at least, six at most, scrolling beyond that.
-    private var detailHeight: CGFloat {
+    private func detailHeight(_ q: PermissionRequest) -> CGFloat {
         let charsPerLine = 54.0
-        let lines = ceil(Double(approval.request.fullDetail.count) / charsPerLine)
+        let lines = ceil(Double(q.commandText.count) / charsPerLine)
         return min(6, max(2, lines)) * 17 + 4
     }
 }

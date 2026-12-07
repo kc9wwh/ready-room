@@ -158,11 +158,15 @@ func testIssueLinkBodiesDontOverwrite() throws {
 
 /// APPROVE shouldn't be blind: the card's one line is cut short, so the whole call is there to read.
 func testFullDetail() {
-    check(asking("r1", "Bash", .object(["command": .string(longCommand)])).fullDetail == "Bash: \(longCommand)", "bash")
-    check(asking("r2", "Write", .object(["file_path": .string("/Users/j/repos/x/teams/globex.yml"), "content": .string("a")])).fullDetail
-          == "Write: /Users/j/repos/x/teams/globex.yml", "write")
-    let other = asking("r3", "mcp__claude_ai_Slack__slack_send_message", .object(["channel": .string("C1"), "text": .string("hi")])).fullDetail
-    check(other == "mcp__claude_ai_Slack__slack_send_message: {\"channel\":\"C1\",\"text\":\"hi\"}", "other \(other)")
+    let bash = asking("r1", "Bash", .object(["command": .string(longCommand), "description": .string("List open pull requests")]))
+    check(bash.fullDetail == "Bash: \(longCommand)", "bash")
+    check(bash.commandText == longCommand, "bash command")
+    let write = asking("r2", "Write", .object(["file_path": .string("/Users/j/repos/x/teams/globex.yml"), "content": .string("a")]))
+    check(write.fullDetail == "Write: /Users/j/repos/x/teams/globex.yml", "write")
+    check(write.commandText == "/Users/j/repos/x/teams/globex.yml", "write target")
+    let other = asking("r3", "mcp__claude_ai_Slack__slack_send_message", .object(["channel": .string("C1"), "text": .string("hi")]))
+    check(other.fullDetail == "mcp__claude_ai_Slack__slack_send_message: {\"channel\":\"C1\",\"text\":\"hi\"}", "other \(other)")
+    check(other.commandText == other.fullDetail, "no command field: the whole call")
 }
 
 func testListShowsWhatItWaitsOn() {

@@ -736,7 +736,9 @@ func renderOpsScenes(model: Model, spectrum: SpectrumMonitor, opened: Date, out:
           | while read n; do gh pr view "$n" --json title,files,reviewDecision; done
         """
     let daxAsk = PermissionRequest(requestID: "r1", toolName: "Bash", toolUseID: "t1",
-                                   detail: "gh pr list -R fleetdm/fleet", input: .object(["command": .string(longCommand)]))
+                                   detail: "gh pr list -R fleetdm/fleet",
+                                   input: .object(["command": .string(longCommand),
+                                                   "description": .string("List the open Netflix pull requests and their review state")]))
     let missionAsk = PermissionRequest(requestID: "r2", toolName: "Write", toolUseID: "t2",
                                        detail: "~/repos/fleet-gitops/teams/netflix.yml",
                                        input: .object(["file_path": .string(NSHomeDirectory() + "/repos/fleet-gitops/teams/netflix.yml"),

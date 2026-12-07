@@ -80,6 +80,14 @@ struct PermissionRequest: Equatable, Sendable {
 
     var label: String { ToolLabel.label(toolName, detail: detail) }
 
+    /// The command, path or URL the tool will touch, whole, without the tool's name in front.
+    var commandText: String {
+        for key in ["command", "file_path", "notebook_path", "url", "path"] {
+            if let v = input[key]?.string, !v.isEmpty { return v }
+        }
+        return fullDetail
+    }
+
     /// The whole call, for a look before APPROVE: the command, path or URL in full, or else its input as JSON.
     var fullDetail: String {
         for key in ["command", "file_path", "notebook_path", "url", "path"] {
