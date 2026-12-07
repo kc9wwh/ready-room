@@ -724,7 +724,7 @@ func renderOpsScenes(model: Model, spectrum: SpectrumMonitor, opened: Date, out:
     dispatch.stage(payload: DaxPanelPayload.sanitized(
         id: "dispatch-m13", kind: .dispatch, title: "Netflix · M13",
         subtitle: "Away team dispatched: verifying the renewal pack",
-        missionIDs: ["M13", "M5", "M6", "M7", "M8"],
+        missionIDs: ["M13", "M5"],
         fields: [DaxPanelField(label: "LEADER", value: "Priya", tone: .accent)],
         checklist: scope))
     renderOps("ops-dispatch", model: model, spectrum: spectrum, opened: opened, missions: missions,

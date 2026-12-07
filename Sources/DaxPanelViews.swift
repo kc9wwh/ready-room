@@ -55,19 +55,28 @@ struct DaxPanelRoot: View {
             let connector = min(DaxPanelMetrics.connector, totalW)
             let panelW = max(0, totalW - connector)
             let inset = PanelBackdrop.inset(cfg)
-            DaxPanelAnchorLayout(anchorY: sidePanelState.opsAnchorY) {
+            let anchorY = dispatchAnchor ?? sidePanelState.opsAnchorY
+            DaxPanelAnchorLayout(anchorY: anchorY) {
                 DaxPanelPopout(model: model, daxPanel: daxPanel, missions: missions, state: state,
                                onApproveDax: onApproveDax, onDenyDax: onDenyDax,
                                onApproveMission: onApproveMission, onDenyMission: onDenyMission,
                                onCancelMission: onCancelMission, onOpenDebrief: onOpenDebrief,
                                panelWidth: panelW, connector: connector,
-                               anchorY: sidePanelState.opsAnchorY, boundsHeight: totalH, inset: inset)
+                               anchorY: anchorY, boundsHeight: totalH, inset: inset)
             }
             .frame(width: totalW, height: totalH, alignment: .topLeading)
             .scaleEffect(s, anchor: .topLeading)
         }
         .environment(\.colorScheme, .dark)
         .environment(\.glassLayer, layer)
+    }
+
+    /// A dispatch receipt grows off its away mission's card, as the debrief display does; anything else
+    /// anchors at the VOICE seam.
+    private var dispatchAnchor: CGFloat? {
+        guard let payload = daxPanel.payload, payload.kind == .dispatch,
+              let id = payload.missionIDs.first else { return nil }
+        return sidePanelState.missionCardCenters[id]
     }
 }
 

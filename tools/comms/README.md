@@ -14,7 +14,7 @@ Also writes the side panel (3456×2234) in each state as `comms-panel-<state>.pn
 
 Also writes the MISSION LOGS pop-out (2400×1600) as `comms-mission-logs.png` (the searchable list, opening leftward from the side panel) and `comms-mission-logs-reader.png` (one debrief open in place). Its sample briefs go to the scratch folder only.
 
-Also writes the Dax ops sub-panel beside the side panel (3456×2234): a dispatch receipt with a live team and finished prep missions (`ops-dispatch`), a queued approval with the full command (`ops-approval`), and a structured status brief with telemetry fields, checkboxes, tagged items and links (`ops-brief`).
+Also writes the Dax ops sub-panel beside the side panel (3456×2234): a dispatch receipt with a live team and a finished prep mission (`ops-dispatch`), a queued approval with the full command (`ops-approval`), and a structured status brief with telemetry fields, checkboxes, tagged items and links (`ops-brief`).
 
 Also writes `viz-ring.png` (3480×776): the sensor ring at 260 pt and 58 pt in each mode (speaking, listening, working, standby, approval, fault). Frames are stepped through `VizEngine` by hand, so no timer runs.
 
