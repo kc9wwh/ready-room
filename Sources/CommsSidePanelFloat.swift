@@ -32,4 +32,19 @@ enum CommsSidePanelFloat {
         guard isOpen, !state.isLive else { return false }
         return !wasOpen || previous != state
     }
+
+    /// The Dax ops sub-panel floats while it's open and either an approval is pending or its linger runs.
+    static func opsPanelFloats(isOpen: Bool, hasPendingApprovals: Bool, lingerUntil: Date?, now: Date) -> Bool {
+        guard isOpen else { return false }
+        if hasPendingApprovals { return true }
+        guard let until = lingerUntil else { return false }
+        return now < until
+    }
+
+    /// A change starts the ops panel's linger when it opens idle, an approval resolves, or its content updates.
+    static func opsPanelStartsLinger(wasOpen: Bool, isOpen: Bool, hadApprovals: Bool, hasApprovals: Bool,
+                                    payloadChanged: Bool) -> Bool {
+        guard isOpen, !hasApprovals else { return false }
+        return !wasOpen || hadApprovals || payloadChanged
+    }
 }

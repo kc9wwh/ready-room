@@ -22,6 +22,7 @@ let commsSupportTests: [(String, () throws -> Void)] = [
     ("testAllowReadsEveryConnector", testAllowReadsEveryConnector),
     ("testAllowHasNoWrites", testAllowHasNoWrites),
     ("testRunnerPassesAllowToDax", testRunnerPassesAllowToDax),
+    ("testOpsPanelFloatAndLingerRules", testOpsPanelFloatAndLingerRules),
     ("testClaudePathOrder", testClaudePathOrder),
 ]
 
@@ -291,6 +292,23 @@ func testRunnerPassesAllowToDax() throws {
         let args = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").components(separatedBy: "\n")
         check(Array(args.drop { $0 != "--allowedTools" }.prefix(2)) == ["--allowedTools", "mcp__claude_ai_Gmail__list_drafts"], "args \(args)")
     }
+}
+
+func testOpsPanelFloatAndLingerRules() {
+    typealias F = CommsSidePanelFloat
+    let now = Date(timeIntervalSince1970: 1_000)
+    check(!F.opsPanelFloats(isOpen: false, hasPendingApprovals: true, lingerUntil: now + 8, now: now), "closed never floats")
+    check(F.opsPanelFloats(isOpen: true, hasPendingApprovals: true, lingerUntil: nil, now: now), "approvals keep it in front")
+    check(F.opsPanelFloats(isOpen: true, hasPendingApprovals: false, lingerUntil: now + 8, now: now + 7), "linger floats")
+    check(!F.opsPanelFloats(isOpen: true, hasPendingApprovals: false, lingerUntil: now + 8, now: now + 8), "drops at the deadline")
+    check(!F.opsPanelFloats(isOpen: true, hasPendingApprovals: false, lingerUntil: nil, now: now), "idle with no linger drops")
+
+    check(F.opsPanelStartsLinger(wasOpen: false, isOpen: true, hadApprovals: false, hasApprovals: false, payloadChanged: false), "opened idle")
+    check(F.opsPanelStartsLinger(wasOpen: true, isOpen: true, hadApprovals: true, hasApprovals: false, payloadChanged: false), "approval resolved")
+    check(F.opsPanelStartsLinger(wasOpen: true, isOpen: true, hadApprovals: false, hasApprovals: false, payloadChanged: true), "payload updated")
+    check(!F.opsPanelStartsLinger(wasOpen: true, isOpen: true, hadApprovals: false, hasApprovals: true, payloadChanged: false), "approval pending")
+    check(!F.opsPanelStartsLinger(wasOpen: true, isOpen: true, hadApprovals: false, hasApprovals: false, payloadChanged: false), "nothing changed")
+    check(!F.opsPanelStartsLinger(wasOpen: true, isOpen: false, hadApprovals: true, hasApprovals: false, payloadChanged: true), "closed")
 }
 
 func testClaudePathOrder() {
