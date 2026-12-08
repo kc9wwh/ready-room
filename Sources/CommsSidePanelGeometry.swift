@@ -106,6 +106,23 @@ enum DebriefMetrics {
     }
 }
 
+/// Sizes and placement of the Dax ops sub-panel, which pops out to the left of the COMMS side panel.
+enum DaxPanelMetrics {
+    static let width: CGFloat = 520, connector: CGFloat = 26, barHeight: CGFloat = 14, gap: CGFloat = 0
+    static var windowWidth: CGFloat { width + connector }
+
+    /// The window frame flush against the side panel's left edge, clamped to the visible screen.
+    static func frame(panel: CGRect, visible: CGRect, scale: CGFloat) -> CGRect {
+        let right = panel.minX - gap * scale
+        let minLeft = visible.minX + CommsSidePanelMetrics.right * scale
+        let room = max(0, right - minLeft)
+        let w = min(windowWidth * scale, room)
+        let minY = max(panel.minY, visible.minY)
+        let h = max(0, panel.maxY - minY)
+        return CGRect(x: right - w, y: minY, width: w, height: h)
+    }
+}
+
 /// Where the side panel's window was put, and at what scale.
 struct CommsSidePanelPlacement: Equatable {
     let frame: CGRect

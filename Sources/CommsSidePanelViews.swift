@@ -28,6 +28,14 @@ struct MissionLogsAnchorKey: PreferenceKey {
     }
 }
 
+/// Vertical midpoint of the VOICE section in the side panel's top-down coordinate space.
+struct OpsAnchorKey: PreferenceKey {
+    static let defaultValue: CGFloat? = nil
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        value = nextValue() ?? value
+    }
+}
+
 struct CommsSidePanelRoot: View {
     static let space = "commsSidePanel"
 
@@ -39,6 +47,8 @@ struct CommsSidePanelRoot: View {
     /// Observed by MISSIONS, which is all that draws it.
     let missions: MissionControl
     let debrief: DebriefModel
+    /// The ops sub-panel's model, for its OPS pill. Nil where there's no sub-panel to open.
+    var daxPanel: DaxPanelModel? = nil
     var layer = GlassLayer.inline
     var onTUI: () -> Void = {}
     var onMissionLogs: () -> Void = {}
@@ -63,13 +73,14 @@ struct CommsSidePanelRoot: View {
                         CommsPanelHeader(theme: t, comms: comms, hour24: cfg.hour24, rail: rail)
                             .modifier(SidePanelReveal(section: 0, revealed: state.revealed))
                         CommsVoiceSection(theme: t, comms: comms, viz: viz, onScreen: state.onScreen,
-                                          rail: rail, panelWidth: panelWidth)
+                                          rail: rail, panelWidth: panelWidth, daxPanel: daxPanel)
                             .modifier(SidePanelReveal(section: 1, revealed: state.revealed))
                         CommsMissionsSection(theme: t, missions: missions, debrief: debrief, rail: rail,
                                              onMissionLogs: onMissionLogs)
                             .modifier(SidePanelReveal(section: 2, revealed: state.revealed))
                         RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "LOG") {
-                            CommsLog(theme: t, exchanges: comms.exchanges, name: comms.config.name, hint: comms.hotkeyHint)
+                            CommsLog(theme: t, exchanges: comms.exchanges, name: comms.config.name, hint: comms.hotkeyHint,
+                                     panelMessages: opsMessages, onOpenPanel: openOpsMessage)
                         }
                         .modifier(SidePanelReveal(section: CommsSidePanelMetrics.quickIndex - 1, revealed: state.revealed))
                         RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "QUICK") {
@@ -88,6 +99,7 @@ struct CommsSidePanelRoot: View {
                     .onPreferenceChange(MissionCardCenters.self) { state.missionCardCenters = $0 }
                     .onPreferenceChange(TUIAnchorKey.self) { state.tuiAnchorY = $0 }
                     .onPreferenceChange(MissionLogsAnchorKey.self) { state.missionLogsAnchorY = $0 }
+                    .onPreferenceChange(OpsAnchorKey.self) { state.opsAnchorY = $0 }
                 }
             }
             .frame(width: geo.size.width / s, height: geo.size.height / s)
@@ -95,6 +107,14 @@ struct CommsSidePanelRoot: View {
         }
         .environment(\.colorScheme, .dark)
         .environment(\.glassLayer, layer)
+    }
+
+    /// Exchanges that put something on the ops panel, and how their pills bring it back.
+    private var opsMessages: Set<Int> { Set((daxPanel?.byMessage ?? [:]).keys) }
+
+    private var openOpsMessage: ((Int) -> Void)? {
+        guard let daxPanel else { return nil }
+        return { daxPanel.open(messageID: $0) }
     }
 }
 
@@ -205,6 +225,8 @@ struct CommsVoiceSection: View {
     let onScreen: Bool
     let rail: CGFloat
     var panelWidth: CGFloat = CommsSidePanelMetrics.width
+    /// The ops sub-panel, whose EXPAND pill stands in for APPROVE / DENY here.
+    var daxPanel: DaxPanelModel? = nil
 
     private var vizHeight: CGFloat {
         let kind = comms.config.visualizer
@@ -228,11 +250,21 @@ struct CommsVoiceSection: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                CommsStrip(theme: t, comms: comms, meters: .none)
+                CommsStrip(theme: t, comms: comms, meters: .none, onOPS: opsAction)
                     .fixedSize(horizontal: false, vertical: true)
                 buttons(t)
             }
         }
+        .background(GeometryReader { g in
+            Color.clear.preference(key: OpsAnchorKey.self,
+                                   value: g.frame(in: .named(CommsSidePanelRoot.space)).midY)
+        })
+    }
+
+    /// Reopens the ops sub-panel from the approval row.
+    private var opsAction: (() -> Void)? {
+        guard let daxPanel else { return nil }
+        return { daxPanel.reopen() }
     }
 
     private func buttons(_ t: Theme) -> some View {
@@ -284,3 +316,4 @@ struct QuickAccessButtons: View {
         }
     }
 }
+

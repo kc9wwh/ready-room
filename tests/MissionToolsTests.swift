@@ -17,6 +17,10 @@ let missionToolsTests: [(String, () throws -> Void)] = [
     ("testIssueTemplateFailures", testIssueTemplateFailures),
     ("testMissionToolsAreAllowed", testMissionToolsAreAllowed),
     ("testToolDescriptionsCoverRedos", testToolDescriptionsCoverRedos),
+    ("testStartMissionTriggersDispatchConfirmationWithChecklist", testStartMissionTriggersDispatchConfirmationWithChecklist),
+    ("testShowPanelPresentsStructuredPayload", testShowPanelPresentsStructuredPayload),
+    ("testShowPanelCapsAndDefaults", testShowPanelCapsAndDefaults),
+    ("testShowPanelRejectsMissingTitle", testShowPanelRejectsMissingTitle),
 ]
 
 private let longCommand = "gh issue list -R fleetdm/fleet --label customer-acme --state open --json number,title,labels,assignees --limit 200 | jq '.[] | .number'"
@@ -154,11 +158,15 @@ func testIssueLinkBodiesDontOverwrite() throws {
 
 /// APPROVE shouldn't be blind: the card's one line is cut short, so the whole call is there to read.
 func testFullDetail() {
-    check(asking("r1", "Bash", .object(["command": .string(longCommand)])).fullDetail == "Bash: \(longCommand)", "bash")
-    check(asking("r2", "Write", .object(["file_path": .string("/Users/j/repos/x/teams/globex.yml"), "content": .string("a")])).fullDetail
-          == "Write: /Users/j/repos/x/teams/globex.yml", "write")
-    let other = asking("r3", "mcp__claude_ai_Slack__slack_send_message", .object(["channel": .string("C1"), "text": .string("hi")])).fullDetail
-    check(other == "mcp__claude_ai_Slack__slack_send_message: {\"channel\":\"C1\",\"text\":\"hi\"}", "other \(other)")
+    let bash = asking("r1", "Bash", .object(["command": .string(longCommand), "description": .string("List open pull requests")]))
+    check(bash.fullDetail == "Bash: \(longCommand)", "bash")
+    check(bash.commandText == longCommand, "bash command")
+    let write = asking("r2", "Write", .object(["file_path": .string("/Users/j/repos/x/teams/globex.yml"), "content": .string("a")]))
+    check(write.fullDetail == "Write: /Users/j/repos/x/teams/globex.yml", "write")
+    check(write.commandText == "/Users/j/repos/x/teams/globex.yml", "write target")
+    let other = asking("r3", "mcp__claude_ai_Slack__slack_send_message", .object(["channel": .string("C1"), "text": .string("hi")]))
+    check(other.fullDetail == "mcp__claude_ai_Slack__slack_send_message: {\"channel\":\"C1\",\"text\":\"hi\"}", "other \(other)")
+    check(other.commandText == other.fullDetail, "no command field: the whole call")
 }
 
 func testListShowsWhatItWaitsOn() {
@@ -232,4 +240,69 @@ func testToolDescriptionsCoverRedos() {
     check(start?.description.contains("new away mission") == true, "start \(String(describing: start?.description))")
     let message = MissionTools.dax.first { $0.name == "message_mission" }
     check(message?.description.contains("redo") == true, "message \(String(describing: message?.description))")
+}
+
+func testStartMissionTriggersDispatchConfirmationWithChecklist() {
+    onMain {
+        let rig = MissionRig()
+        defer { rig.agent.drain() }
+        let panel = DaxPanelModel()
+        let r = MissionTools.callDax("start_mission", ["title": "Acme FR", "description": "From the call",
+                                                       "brief": "Draft it", "checklist": ["Sources", "Dates"]],
+                                     control: rig.control, panel: panel)
+        check(!r.isError, "start \(r)")
+        check(panel.isOpen && panel.payload?.kind == .dispatch, "no dispatch confirmation")
+        check(panel.payload?.missionIDs == ["M1"], "mission ids \(String(describing: panel.payload?.missionIDs))")
+        check(panel.payload?.checklist.map(\.text) == ["Sources", "Dates"],
+              "checklist \(String(describing: panel.payload?.checklist.map(\.text)))")
+        check(panel.payload?.checklist.allSatisfy { !$0.checked } == true, "scope items start unticked")
+    }
+}
+
+func testShowPanelPresentsStructuredPayload() {
+    onMain {
+        let panel = DaxPanelModel()
+        let fields: [[String: Any]] = [["label": "HOSTS", "value": "1,204", "tone": "accent"],
+                                       ["label": "RISK", "value": "HIGH"]]
+        let r = MissionTools.callDax("show_panel", [
+            "kind": "status", "title": "Netflix · M13", "subtitle": "Away team dispatched",
+            "mission_ids": ["M13"],
+            "fields": fields,
+            "checklist": [["text": "Check sources", "checked": true], ["text": "Verify dates"]],
+            "items": [["tag": "BLOCKER", "text": "Waiting on legal", "tone": "warn"], ["text": "No blockers"]],
+            "links": [["label": "Account", "target": "https://salesforce.com/001"]],
+        ], control: MissionRig().control, panel: panel)
+        check(!r.isError && (object(r.text) as? NSDictionary) == ["status": "shown", "title": "Netflix · M13"], "reply \(r)")
+        let p = panel.payload
+        check(p?.kind == .status && p?.subtitle == "Away team dispatched" && p?.missionIDs == ["M13"], "kind \(String(describing: p))")
+        check(p?.fields.map(\.label) == ["HOSTS", "RISK"] && p?.fields.first?.tone == .accent && p?.fields.last?.tone == .normal,
+              "fields \(String(describing: p?.fields))")
+        check(p?.checklist.map(\.checked) == [true, false] && p?.checklist.first?.id == "check-0", "checklist")
+        check(p?.items.first?.tag == "BLOCKER" && p?.items.first?.tone == .warn && p?.items.last?.tag == nil, "items")
+        check(p?.links == [DaxPanelLink(label: "Account", target: "https://salesforce.com/001")], "links")
+    }
+}
+
+func testShowPanelCapsAndDefaults() {
+    onMain {
+        let panel = DaxPanelModel()
+        let many: [[String: Any]] = (0..<20).map { ["label": "L\($0)", "value": "V\($0)", "tone": "bogus"] }
+        let r = MissionTools.callDax("show_panel", ["kind": "nonsense", "title": String(repeating: "T", count: 100),
+                                                    "fields": many],
+                                     control: MissionRig().control, panel: panel)
+        check(!r.isError, "call \(r)")
+        check(panel.payload?.kind == .brief, "unknown kind → brief: \(String(describing: panel.payload?.kind))")
+        check(panel.payload?.title.count == DaxPanelPayload.titleLimit, "title capped")
+        check(panel.payload?.fields.count == DaxPanelPayload.maxFields, "fields capped")
+        check(panel.payload?.fields.allSatisfy { $0.tone == .normal } == true, "unknown tone → normal")
+    }
+}
+
+func testShowPanelRejectsMissingTitle() {
+    onMain {
+        let panel = DaxPanelModel()
+        let r = MissionTools.callDax("show_panel", ["kind": "brief"], control: MissionRig().control, panel: panel)
+        check(r.isError && r.text.contains("title"), "missing title \(r)")
+        check(!panel.isOpen && panel.payload == nil, "panel opened on a bad call")
+    }
 }

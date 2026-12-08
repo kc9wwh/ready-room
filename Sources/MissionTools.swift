@@ -16,6 +16,7 @@ enum MissionTools {
                 schema: schema(["title": "Card title, \(titleLimit) characters at most",
                                 "description": "One line for the card: what it's for",
                                 "brief": "Everything the away team needs: the customer, which call or thread, and what to produce. Not where to save: the team writes its own md brief."],
+                               arrays: ["checklist": "3-6 short scope items the team is checking, shown on Josh's dispatch confirmation panel"],
                                required: ["title", "description", "brief"])),
         MCPTool(name: "list_missions",
                 description: "List the away mission cards: status, what each is doing, and finished results.",
@@ -26,6 +27,41 @@ enum MissionTools {
         MCPTool(name: "cancel_mission",
                 description: "Stop an away mission that's queued or running.",
                 schema: schema(["id": "The mission's id, like M3"], required: ["id"])),
+        MCPTool(name: "show_panel",
+                description: "Show a structured OPS panel beside COMMS (not the conversation log) instead of reading a list aloud: telemetry fields, a checklist, tagged items, or links. Use it whenever the answer has a table, several items, numbers to compare or links, and whenever Josh asks to see something on the panel. Then speak one short pointer sentence. Not for a trivial one-sentence answer.",
+                schema: showPanelSchema),
+    ]
+
+    /// `show_panel` takes objects in its arrays, which `schema` doesn't cover, so it's written out.
+    private static let showPanelSchema: [String: Any] = [
+        "type": "object",
+        "properties": [
+            "kind": ["type": "string", "enum": ["dispatch", "brief", "status", "approval"],
+                     "description": "Which panel: dispatch (away team sent), brief (status summary), status (relay), approval (a decision needed)"],
+            "title": ["type": "string", "description": "Headline, \(DaxPanelPayload.titleLimit) characters at most"],
+            "subtitle": ["type": "string", "description": "One supporting line"],
+            "mission_ids": ["type": "array", "items": ["type": "string"], "description": "Mission ids it's about, like M13"],
+            "fields": ["type": "array", "description": "Telemetry readout pairs",
+                       "items": ["type": "object",
+                                 "properties": ["label": ["type": "string"], "value": ["type": "string"],
+                                                "tone": ["type": "string", "description": "normal, accent, info, warn, alert or dim"]],
+                                 "required": ["label", "value"]]],
+            "checklist": ["type": "array", "description": "Tickable scope items",
+                          "items": ["type": "object",
+                                    "properties": ["text": ["type": "string"], "checked": ["type": "boolean"],
+                                                   "detail": ["type": "string"]],
+                                    "required": ["text"]]],
+            "items": ["type": "array", "description": "Tagged one-line entries",
+                      "items": ["type": "object",
+                                "properties": ["tag": ["type": "string"], "text": ["type": "string"],
+                                               "tone": ["type": "string", "description": "normal, accent, info, warn, alert or dim"]],
+                                "required": ["text"]]],
+            "links": ["type": "array", "description": "Action chips: https URLs, file paths, or mission:<ID>",
+                      "items": ["type": "object",
+                                "properties": ["label": ["type": "string"], "target": ["type": "string"]],
+                                "required": ["label", "target"]]],
+        ],
+        "required": ["kind", "title"],
     ]
 
     static let mission: [MCPTool] = [
@@ -42,21 +78,22 @@ enum MissionTools {
     // MARK: Dax's tools
 
     @MainActor
-    static func callDax(_ name: String, _ args: [String: Any], control: MissionControl, now: Date = Date()) -> (text: String, isError: Bool) {
+    static func callDax(_ name: String, _ args: [String: Any], control: MissionControl,
+                        panel: DaxPanelModel? = nil, now: Date = Date()) -> (text: String, isError: Bool) {
         switch name {
         case "start_mission":
             let fields = strings(args, ["title", "description", "brief"])
             guard fields.missing.isEmpty else { return missing(fields.missing) }
             let title = String(fields.values["title"]!.prefix(titleLimit)).trimmingCharacters(in: .whitespaces)
-            switch control.start(title: title, description: fields.values["description"]!, brief: fields.values["brief"]!) {
+            let checklist = stringArray(args["checklist"])
+            let description = fields.values["description"]!
+            switch control.start(title: title, description: description, brief: fields.values["brief"]!) {
             case .running(let id):
-                var out: [String: Any] = ["id": id, "status": "running"]
-                if let leader = control.missions.first(where: { $0.id == id })?.leader?.name { out["leader"] = leader }
-                return (json(out), false)
+                return dispatched(id, out: ["id": id, "status": "running"], control: control, panel: panel,
+                                  title: title, description: description, checklist: checklist, now: now)
             case .queued(let id, let ahead):
-                var out: [String: Any] = ["id": id, "status": "queued", "ahead": ahead]
-                if let leader = control.missions.first(where: { $0.id == id })?.leader?.name { out["leader"] = leader }
-                return (json(out), false)
+                return dispatched(id, out: ["id": id, "status": "queued", "ahead": ahead], control: control, panel: panel,
+                                  title: title, description: description, checklist: checklist, now: now)
             case .failed(let id, let reason): return ("\(id) couldn't start. \(reason)", true)
             }
         case "list_missions":
@@ -76,9 +113,59 @@ enum MissionTools {
             let id = fields.values["id"]!.uppercased()
             guard control.missions.contains(where: { $0.id == id }) else { return (noMission(id, control), true) }
             return control.cancel(id: id) ? (json(["id": id, "status": "cancelled"]), false) : ("\(id) has already finished.", true)
+        case "show_panel":
+            return showPanel(args, panel: panel)
         default:
             return ("Unknown tool \(name).", true)
         }
+    }
+
+    /// The reply to a mission that just started or queued, and the dispatch confirmation on the ops panel.
+    @MainActor
+    private static func dispatched(_ id: String, out: [String: Any], control: MissionControl, panel: DaxPanelModel?,
+                                   title: String, description: String, checklist: [String],
+                                   now: Date) -> (text: String, isError: Bool) {
+        var out = out
+        let mission = control.missions.first(where: { $0.id == id })
+        if let leader = mission?.leader?.name { out["leader"] = leader }
+        panel?.recordMissionDispatch(id: id, title: title, description: description, leader: mission?.leader?.firstName,
+                                     checklist: checklist, now: now)
+        return (json(out), false)
+    }
+
+    /// `show_panel`: parse what came, sanitize it (caps, defaults, trimming) and put it on the ops panel.
+    @MainActor
+    private static func showPanel(_ args: [String: Any], panel: DaxPanelModel?) -> (text: String, isError: Bool) {
+        let required = strings(args, ["kind", "title"])
+        guard required.missing.isEmpty else { return missing(required.missing) }
+        let kind = DaxPanelKind(rawValue: required.values["kind"]!.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) ?? .brief
+        let checklist = dictionaries(args["checklist"]).enumerated().compactMap { index, d -> DaxPanelCheckItem? in
+            guard let text = d["text"] as? String else { return nil }
+            return DaxPanelCheckItem(id: "check-\(index)", text: text, checked: d["checked"] as? Bool ?? false,
+                                     detail: d["detail"] as? String)
+        }
+        let items = dictionaries(args["items"]).enumerated().compactMap { index, d -> DaxPanelListItem? in
+            guard let text = d["text"] as? String else { return nil }
+            return DaxPanelListItem(id: "item-\(index)", tag: d["tag"] as? String, text: text,
+                                    tone: DaxPanelTone.parse(d["tone"] as? String))
+        }
+        let payload = DaxPanelPayload.sanitized(
+            kind: kind,
+            title: required.values["title"]!,
+            subtitle: args["subtitle"] as? String,
+            missionIDs: stringArray(args["mission_ids"]),
+            fields: dictionaries(args["fields"]).compactMap { d in
+                guard let label = d["label"] as? String, let value = d["value"] as? String else { return nil }
+                return DaxPanelField(label: label, value: value, tone: DaxPanelTone.parse(d["tone"] as? String))
+            },
+            checklist: checklist,
+            items: items,
+            links: dictionaries(args["links"]).compactMap { d in
+                guard let label = d["label"] as? String, let target = d["target"] as? String else { return nil }
+                return DaxPanelLink(label: label, target: target)
+            })
+        panel?.present(payload)
+        return (json(["status": "shown", "title": payload.title]), false)
     }
 
     @MainActor
@@ -156,6 +243,16 @@ enum MissionTools {
             }
         }
         return (values, missing)
+    }
+
+    /// An optional array-of-strings argument, dropping anything that isn't one.
+    private static func stringArray(_ value: Any?) -> [String] {
+        (value as? [Any])?.compactMap { $0 as? String } ?? []
+    }
+
+    /// An optional array-of-objects argument, dropping anything that isn't one.
+    private static func dictionaries(_ value: Any?) -> [[String: Any]] {
+        (value as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
     }
 
     private static func missing(_ keys: [String]) -> (text: String, isError: Bool) {

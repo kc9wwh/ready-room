@@ -16,12 +16,14 @@ let commsSupportTests: [(String, () throws -> Void)] = [
     ("testClaudeArguments", testClaudeArguments),
     ("testArgumentsWithMissions", testArgumentsWithMissions),
     ("testMissionGuideSaysHowToRedo", testMissionGuideSaysHowToRedo),
+    ("testMissionGuideSaysToUseThePanel", testMissionGuideSaysToUseThePanel),
     ("testArgumentsWithoutMissions", testArgumentsWithoutMissions),
     ("testDaxTurnsReadFreely", testDaxTurnsReadFreely),
     ("testAllowReadsGoogle", testAllowReadsGoogle),
     ("testAllowReadsEveryConnector", testAllowReadsEveryConnector),
     ("testAllowHasNoWrites", testAllowHasNoWrites),
     ("testRunnerPassesAllowToDax", testRunnerPassesAllowToDax),
+    ("testOpsPanelFloatAndLingerRules", testOpsPanelFloatAndLingerRules),
     ("testClaudePathOrder", testClaudePathOrder),
 ]
 
@@ -195,7 +197,7 @@ func testArgumentsWithMissions() {
     let args = ClaudeRunner.arguments(resume: "abc-123", spokenStyle: "Speak briefly.", missions: "/t/d.json")
     check(Array(args.drop { $0 != "--mcp-config" }.prefix(2)) == ["--mcp-config", "/t/d.json"], "mcp config: \(args)")
     check(Array(args.drop { $0 != "--allowedTools" }.prefix(2)) == ["--allowedTools",
-          "mcp__ready-room__start_mission,mcp__ready-room__list_missions,mcp__ready-room__message_mission,mcp__ready-room__cancel_mission"],
+          "mcp__ready-room__start_mission,mcp__ready-room__list_missions,mcp__ready-room__message_mission,mcp__ready-room__cancel_mission,mcp__ready-room__show_panel"],
           "allowed: \(args)")
     check(Array(args.drop { $0 != "--append-system-prompt" }.prefix(2)) == ["--append-system-prompt", "Speak briefly.\n\n" + ClaudeRunner.missionGuide],
           "guide: \(args)")
@@ -210,6 +212,14 @@ func testMissionGuideSaysHowToRedo() {
     check(guide.contains("message_mission"), "guide doesn't name message_mission")
     check(guide.contains("Never start a second mission"), "guide allows duplicate missions")
     check(guide.contains("Don't name a save path"), "guide lets her name save paths")
+}
+
+/// Read the tables aloud once already; the guide names the tool and says the LOG isn't the panel.
+func testMissionGuideSaysToUseThePanel() {
+    let guide = ClaudeRunner.missionGuide
+    check(guide.contains("show_panel"), "guide doesn't name show_panel")
+    check(guide.contains("is not the panel"), "guide doesn't say the reply text isn't the panel")
+    check(guide.contains("Never read a table"), "guide allows reading tables aloud")
 }
 
 func testArgumentsWithoutMissions() {
@@ -291,6 +301,23 @@ func testRunnerPassesAllowToDax() throws {
         let args = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").components(separatedBy: "\n")
         check(Array(args.drop { $0 != "--allowedTools" }.prefix(2)) == ["--allowedTools", "mcp__claude_ai_Gmail__list_drafts"], "args \(args)")
     }
+}
+
+func testOpsPanelFloatAndLingerRules() {
+    typealias F = CommsSidePanelFloat
+    let now = Date(timeIntervalSince1970: 1_000)
+    check(!F.opsPanelFloats(isOpen: false, hasPendingApprovals: true, lingerUntil: now + 8, now: now), "closed never floats")
+    check(F.opsPanelFloats(isOpen: true, hasPendingApprovals: true, lingerUntil: nil, now: now), "approvals keep it in front")
+    check(F.opsPanelFloats(isOpen: true, hasPendingApprovals: false, lingerUntil: now + 8, now: now + 7), "linger floats")
+    check(!F.opsPanelFloats(isOpen: true, hasPendingApprovals: false, lingerUntil: now + 8, now: now + 8), "drops at the deadline")
+    check(!F.opsPanelFloats(isOpen: true, hasPendingApprovals: false, lingerUntil: nil, now: now), "idle with no linger drops")
+
+    check(F.opsPanelStartsLinger(wasOpen: false, isOpen: true, hadApprovals: false, hasApprovals: false, payloadChanged: false), "opened idle")
+    check(F.opsPanelStartsLinger(wasOpen: true, isOpen: true, hadApprovals: true, hasApprovals: false, payloadChanged: false), "approval resolved")
+    check(F.opsPanelStartsLinger(wasOpen: true, isOpen: true, hadApprovals: false, hasApprovals: false, payloadChanged: true), "payload updated")
+    check(!F.opsPanelStartsLinger(wasOpen: true, isOpen: true, hadApprovals: false, hasApprovals: true, payloadChanged: false), "approval pending")
+    check(!F.opsPanelStartsLinger(wasOpen: true, isOpen: true, hadApprovals: false, hasApprovals: false, payloadChanged: false), "nothing changed")
+    check(!F.opsPanelStartsLinger(wasOpen: true, isOpen: false, hadApprovals: true, hasApprovals: false, payloadChanged: true), "closed")
 }
 
 func testClaudePathOrder() {

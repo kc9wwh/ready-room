@@ -14,6 +14,8 @@ Also writes the side panel (3456×2234) in each state as `comms-panel-<state>.pn
 
 Also writes the MISSION LOGS pop-out (2400×1600) as `comms-mission-logs.png` (the searchable list, opening leftward from the side panel) and `comms-mission-logs-reader.png` (one debrief open in place). Its sample briefs go to the scratch folder only.
 
+Also writes the Dax ops sub-panel beside the side panel (3456×2234): a dispatch receipt with a live team and a finished prep mission (`ops-dispatch`), a queued approval with the full command (`ops-approval`), and a structured status brief with telemetry fields, checkboxes, tagged items and links (`ops-brief`).
+
 Also writes `viz-ring.png` (3480×776): the sensor ring at 260 pt and 58 pt in each mode (speaking, listening, working, standby, approval, fault). Frames are stepped through `VizEngine` by hand, so no timer runs.
 
 Also writes `comms-terminal.png` (1732×1120): the Quick Access TUI flyout with a right-rail LCARS frame, right-facing connector, and representative terminal screen content including colored text and a cursor. `comms-terminal-flyout.png` (1788×1176) renders the real open `TerminalFlyoutRoot` and left-growing reveal with shadow room around the crop. No shell is started and no user files are read.
