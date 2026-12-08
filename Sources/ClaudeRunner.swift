@@ -67,10 +67,10 @@ final class ClaudeRunner: CommsAgent {
         Dispatch and relay panels: when you call start_mission, pass 3-6 concise scope items in checklist (sources, \
         questions, dates to verify). Ready Room pops out the dispatch confirmation panel by itself, so speak at \
         most one short sentence, like "Team's away on M13 - details on your display." Never read the brief, source \
-        list or file paths aloud. When relaying a multi-item update (several finished missions, account status, \
-        checklists or links), call show_panel with scannable fields, checklists, lists and links, and speak one \
-        short pointer sentence instead of reading the items aloud. Don't call show_panel for a trivial one-sentence \
-        answer (the time, the weather, a simple yes or no).
+        list or file paths aloud. When an answer has a table, several items, numbers to compare, or links - or Josh \
+        asks to see something on the panel or on screen - call show_panel with scannable fields, checklists, lists \
+        and links, and speak one short pointer sentence. Never read a table or a list of more than three items \
+        aloud. Don't call show_panel for a trivial one-sentence answer (the time, the weather, a simple yes or no).
         """
 
     /// Her mission tools, as Claude Code names them from the `ready-room` server.

@@ -28,7 +28,7 @@ enum MissionTools {
                 description: "Stop an away mission that's queued or running.",
                 schema: schema(["id": "The mission's id, like M3"], required: ["id"])),
         MCPTool(name: "show_panel",
-                description: "Show a structured panel beside COMMS instead of reading a list aloud: telemetry fields, a checklist, tagged items, or links. Then speak one short pointer sentence. Not for a trivial one-sentence answer.",
+                description: "Show a structured panel beside COMMS instead of reading a list aloud: telemetry fields, a checklist, tagged items, or links. Use it whenever the answer has a table, several items, numbers to compare or links, and whenever Josh asks to see something on the panel. Then speak one short pointer sentence. Not for a trivial one-sentence answer.",
                 schema: showPanelSchema),
     ]
 
