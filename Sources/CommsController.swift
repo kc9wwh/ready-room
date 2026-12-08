@@ -403,6 +403,7 @@ final class CommsController {
     private func makeTerminalFlyout() -> TerminalFlyoutWindow {
         let flyout = TerminalFlyoutWindow(model: app, session: TerminalSession())
         flyout.onFocusChange = { [weak self] _ in self?.applyFloat() }
+        flyout.onPinChange = { [weak self] _ in self?.applyFloat() }
         flyout.onClose = { [weak self, weak flyout] in
             guard let self, let flyout, self.terminalFlyout === flyout else { return }
             self.terminalFlyout = nil
@@ -591,8 +592,11 @@ final class CommsController {
                                                           hasPendingApprovals: daxPanel.hasPendingApprovals,
                                                           lingerUntil: opsLingerUntil, now: now)
         let terminalFocused = terminalFlyout?.isFocused == true
+        let terminalPinned = terminalFlyout?.isOpen == true && terminalFlyout?.isPinned == true
         let focusFloats = sidePanelState.focused || debriefPanelState.focused || daxPanelState.focused || terminalFocused
-        let pairFloats = sideFloats || debriefFloats || opsFloats || focusFloats
+        let pairFloats = CommsSidePanelFloat.pairFloats(sideFloats: sideFloats, debriefFloats: debriefFloats,
+                                                        opsFloats: opsFloats, focusFloats: focusFloats,
+                                                        terminalPinned: terminalPinned)
         sidePanel?.floatsUnfocused = pairFloats
         debriefWindow?.floatsUnfocused = pairFloats
         daxPanelWindow?.floatsUnfocused = pairFloats

@@ -19,7 +19,8 @@ struct TerminalFlyoutRoot: View {
                 Color.clear
                 ZStack(alignment: .topLeading) {
                     TerminalPanelFrame(model: model, onClose: { session.close() }, arm: arm,
-                                       contentShown: state.phase == .open) {
+                                       contentShown: state.phase == .open, pinned: state.pinned,
+                                       onTogglePin: { state.pinned.toggle() }) {
                         EmptyView()
                     }
                     .flyoutScaled(size: r.size, scale: s)
@@ -81,6 +82,8 @@ struct TerminalPanelFrame<Content: View>: View {
     var onClose: (() -> Void)? = nil
     var arm: TodoArm? = nil
     var contentShown = true
+    var pinned = false
+    var onTogglePin: (() -> Void)? = nil
     @ViewBuilder let content: Content
 
     @Environment(\.glassLayer) private var layer
@@ -181,6 +184,16 @@ struct TerminalPanelFrame<Content: View>: View {
             }
             .buttonStyle(PressDim())
             .help("Close (⌘W)")
+
+            if let onTogglePin {
+                Button(action: onTogglePin) {
+                    Text("PIN").font(lfont(13, 600)).tracking(1).padding(.horizontal, 8)
+                        .frame(maxHeight: .infinity)
+                        .surface(t, t.hexValue(pinned ? "pillNow" : "pill"), solid: pinned)
+                }
+                .buttonStyle(PressDim())
+                .help(pinned ? "Pinned: floats above other apps. Click to unpin" : "Pin: keep floating above other apps")
+            }
 
             Text("TERMINAL")
                 .font(lfont(13, 600)).tracking(1).lineLimit(1)
