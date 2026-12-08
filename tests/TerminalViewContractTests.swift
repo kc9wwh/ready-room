@@ -217,6 +217,8 @@ func testMinimizeKeepsTheSession() throws {
     check(minimize != nil, "TerminalFlyoutWindow.minimize exists")
     check(minimize?.contains("session.close") == false, "minimizing never ends the session")
     check(minimize?.contains("window.close") == true, "minimizing plays the same shrink animation as closing")
+    check(minimize?.contains("pinned") == false, "minimizing keeps the pin for the restore")
+    check(flyout.contains("window.floatsUnfocused = state.pinned"), "the pin controls floating above other apps")
     // The shell can exit while the panel is minimized; the owner must still learn, so the next tap starts fresh.
     let close = flyout.slice(from: "func close()", to: "func relayout(")
     check(close?.contains("onClose?()") == true, "close still notifies the owner when the window is already hidden")
