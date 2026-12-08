@@ -71,7 +71,8 @@ struct CommsSidePanelRoot: View {
                         .modifier(SidePanelReveal(section: 0, revealed: state.revealed))
                 } else {
                     CommsSidePanelStack {
-                        CommsPanelHeader(theme: t, comms: comms, hour24: cfg.hour24, rail: rail)
+                        CommsPanelHeader(theme: t, comms: comms, hour24: cfg.hour24, rail: rail,
+                                          daxPanel: daxPanel, onOPS: onOPS)
                             .modifier(SidePanelReveal(section: 0, revealed: state.revealed))
                         CommsVoiceSection(theme: t, comms: comms, viz: viz, onScreen: state.onScreen,
                                           rail: rail, panelWidth: panelWidth, daxPanel: daxPanel)
@@ -84,7 +85,7 @@ struct CommsSidePanelRoot: View {
                         }
                         .modifier(SidePanelReveal(section: CommsSidePanelMetrics.quickIndex - 1, revealed: state.revealed))
                         RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "QUICK") {
-                            QuickAccessButtons(theme: t, onTUI: onTUI, daxPanel: daxPanel, onOPS: onOPS)
+                            QuickAccessButtons(theme: t, onTUI: onTUI)
                         }
                         .modifier(SidePanelReveal(section: CommsSidePanelMetrics.quickIndex, revealed: state.revealed))
                         CommsSysSection(theme: t, comms: comms, stardate: "STARDATE \(stardate(model.now))", rail: rail)
@@ -175,6 +176,9 @@ struct CommsPanelHeader: View {
     @ObservedObject var comms: CommsModel
     let hour24: Bool
     let rail: CGFloat
+    /// The ops sub-panel, for its reopen pill under her name.
+    var daxPanel: DaxPanelModel? = nil
+    var onOPS: () -> Void = {}
 
     var body: some View {
         let t = theme
@@ -195,7 +199,13 @@ struct CommsPanelHeader: View {
                         Text(hint).font(lfont(13)).tracking(0.8).foregroundColor(t("dim")).fixedSize()
                     }
                 }
-                Text(channelLine).font(lfont(13)).tracking(0.8).foregroundColor(t("dim")).lineLimit(1)
+                HStack(spacing: 8) {
+                    Text(channelLine).font(lfont(13)).tracking(0.8).foregroundColor(t("dim")).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if let daxPanel {
+                        OpsPill(daxPanel: daxPanel, theme: t, onOPS: onOPS)
+                    }
+                }
             }
         }
     }
@@ -290,12 +300,10 @@ private struct PanelVisualizer: View {
     }
 }
 
-/// One LCARS button that opens the Quick Access TUI terminal, and the OPS pill for a dismissed ops panel.
+/// One LCARS button that opens the Quick Access TUI terminal.
 struct QuickAccessButtons: View {
     let theme: Theme
     var onTUI: () -> Void = {}
-    var daxPanel: DaxPanelModel? = nil
-    var onOPS: () -> Void = {}
     @Environment(\.glassLayer) private var glassLayer
 
     var body: some View {
@@ -306,9 +314,6 @@ struct QuickAccessButtons: View {
                     .preference(key: TUIAnchorKey.self, value: glassLayer == .underlay ? nil : geo.frame(in: .named(CommsSidePanelRoot.space)).midY)
             }
             .frame(width: 42, height: 19)
-            if let daxPanel {
-                OpsPill(daxPanel: daxPanel, theme: theme, onOPS: onOPS)
-            }
             Spacer(minLength: 0)
         }
     }
