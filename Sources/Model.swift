@@ -308,11 +308,12 @@ final class Model: ObservableObject {
     var currentEvent: AgendaEvent? { timedEvents.first { $0.start <= now && $0.end > now } }
     var nextEvent: AgendaEvent? { timedEvents.first { $0.start > now } }
 
-    /// The meeting worth joining: one in progress, or one starting within 10 minutes, that has a link.
-    var joinable: AgendaEvent? {
-        if let c = timedEvents.first(where: { $0.start <= now && $0.end > now && $0.link != nil }) { return c }
-        if let n = timedEvents.first(where: { $0.start > now && $0.link != nil }), n.start.timeIntervalSince(now) < 600 { return n }
-        return nil
+    /// The meeting worth joining, for the menu: one in progress, or one starting within 10 minutes, that has a link.
+    var joinable: AgendaEvent? { timedEvents.first(where: isJoinable) }
+
+    /// Whether a row offers JOIN: it has a link, and it is in progress or starts within 10 minutes.
+    func isJoinable(_ e: AgendaEvent) -> Bool {
+        canJoin(start: e.start, end: e.end, allDay: e.allDay, hasLink: e.link != nil, now: now)
     }
 
     /// Show the Antigravity section once it has been seen running (the last reading stays up after it quits).
