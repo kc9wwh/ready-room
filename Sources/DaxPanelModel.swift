@@ -42,6 +42,9 @@ final class DaxPanelModel: ObservableObject {
     /// What each LOG exchange put on the panel, so its pill can bring it back.
     @Published private(set) var byMessage: [Int: DaxPanelPayload] = [:]
 
+    /// The LOG exchange in flight, given by the controller: new content is filed under it.
+    var messageID: (() -> Int?)?
+
     /// Approval ids already shown: a re-sync with the same ones doesn't reopen a panel Josh closed.
     private var seenApprovalIDs: Set<String> = []
 
@@ -51,9 +54,15 @@ final class DaxPanelModel: ObservableObject {
     // MARK: Content
 
     func present(_ payload: DaxPanelPayload) {
-        self.payload = payload
+        show(payload)
         isOpen = true
         onOpened?()
+    }
+
+    /// Sets the displayed content and files it under the exchange that caused it.
+    private func show(_ payload: DaxPanelPayload) {
+        self.payload = payload
+        if let message = messageID?() { byMessage[message] = payload }
     }
 
     /// A mission just launched: show a dispatch receipt, or add it to the one still fresh on screen.
@@ -70,10 +79,11 @@ final class DaxPanelModel: ObservableObject {
                 guard !text.isEmpty, texts.insert(text).inserted else { continue }
                 items.append(DaxPanelCheckItem(id: "\(id)-check-\(index)", text: text, checked: false, detail: nil))
             }
-            payload = DaxPanelPayload.sanitized(
+            let merged = DaxPanelPayload.sanitized(
                 id: current.id, kind: .dispatch, title: current.title, subtitle: current.subtitle,
                 missionIDs: missionIDs, fields: current.fields, checklist: items, items: current.items,
                 links: current.links, createdAt: current.createdAt)
+            show(merged)
         } else {
             let checks = checklist.enumerated().compactMap { index, raw -> DaxPanelCheckItem? in
                 let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -98,11 +108,6 @@ final class DaxPanelModel: ObservableObject {
     }
 
     // MARK: Messages
-
-    /// Ties what was just put on the panel to the LOG exchange that caused it.
-    func attach(_ payload: DaxPanelPayload, to messageID: Int) {
-        byMessage[messageID] = payload
-    }
 
     /// Reopens the content one exchange put on the panel.
     func open(messageID: Int) {

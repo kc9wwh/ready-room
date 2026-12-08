@@ -110,17 +110,22 @@ func testPanelContentPerMessage() {
         let model = DaxPanelModel()
         var opened = 0
         model.onOpened = { opened += 1 }
+        var inFlight = 7
+        model.messageID = { inFlight }
         let first = samplePanelPayload("p1", kind: .dispatch, title: "M1")
         let second = samplePanelPayload("p2", kind: .brief, title: "Brief")
         model.present(first)
-        model.attach(first, to: 7)
+        inFlight = 8
         model.present(second)
-        model.attach(second, to: 8)
         check(model.byMessage[7]?.id == "p1" && model.byMessage[8]?.id == "p2", "each message keeps its own content")
         model.close()
+        // The old pill while the new turn is still in flight: it must not steal the new message's content.
         model.open(messageID: 7)
         check(model.isOpen && model.payload?.id == "p1", "opening a message brings back its content")
-        check(opened == 3, "notified per open: \(opened)")
+        check(model.byMessage[8]?.id == "p2", "reopening an old message leaves the new one alone")
+        model.open(messageID: 8)
+        check(model.payload?.id == "p2", "and the new one still opens")
+        check(opened == 4, "notified per open: \(opened)")
         model.clear()
         check(model.byMessage.isEmpty && model.payload == nil, "clear forgets messages")
     }

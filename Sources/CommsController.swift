@@ -50,7 +50,6 @@ final class CommsController {
     private var debriefOpenWatch: AnyCancellable?
     private var debriefStateWatch: AnyCancellable?
     private var daxOpenWatch: AnyCancellable?
-    private var payloadWatch: AnyCancellable?
     private var approvalWatch: AnyCancellable?
     private var focusWatch: AnyCancellable?
     /// What the side panel's float rule last saw: shown or not, and her state (as handed over by its publish).
@@ -271,6 +270,8 @@ final class CommsController {
             self?.closeTerminal()
             self?.closeMissionLogs()
         }
+        // New panel content is filed under the exchange in flight, for its LOG pill.
+        daxPanel.messageID = { [weak comms] in comms?.currentExchange }
         // The row's only move hook: the flyout follows the row, and the side panel the column's screen and scale.
         slot.onMove = { [weak self] in
             guard let self else { return }
@@ -313,13 +314,6 @@ final class CommsController {
         }
         daxOpenWatch = daxPanel.$isOpen.removeDuplicates().sink { [weak self] _ in
             DispatchQueue.main.async { self?.syncDaxPanel() }
-        }
-        // Tie new panel content to the LOG exchange that produced it, so its pill can bring it back.
-        payloadWatch = daxPanel.$payload.sink { [weak self] payload in
-            DispatchQueue.main.async {
-                guard let self, let payload, let message = self.comms.currentExchange else { return }
-                self.daxPanel.attach(payload, to: message)
-            }
         }
         // A new or resolved approval, from Dax or a mission: rebuild the queue once the value is stored.
         approvalWatch = Publishers.Merge3(
