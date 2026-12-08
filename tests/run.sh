@@ -14,6 +14,6 @@ swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name TodoT
   Sources/AwayMission.swift Sources/LeaderVoices.swift Sources/TalkText.swift Sources/DebriefModel.swift Sources/MissionStore.swift Sources/MissionRun.swift Sources/MissionPaths.swift Sources/MissionControl.swift Sources/MissionLog.swift Sources/MCPHTTP.swift Sources/MissionTools.swift Sources/IssueTemplate.swift Sources/PanelMemory.swift Sources/LogText.swift Sources/DenyRules.swift \
   Sources/TerminalPTY.swift Sources/TerminalScreen.swift Sources/TerminalSelection.swift Sources/TerminalParser.swift Sources/TerminalEmulator.swift \
   Sources/TerminalKeys.swift Sources/TerminalGeometry.swift Sources/TerminalDemo.swift Sources/TerminalSessionState.swift \
-  Sources/QuickLaunch.swift \
+  Sources/QuickTerminal.swift \
   tests/*.swift -o build/todo-tests
 build/todo-tests

@@ -5,6 +5,7 @@ struct TerminalFlyoutRoot: View {
     @ObservedObject var model: Model
     @ObservedObject var state: TerminalFlyoutState
     let session: TerminalSession
+    var kind: QuickTerminalKind = .tui
     var layer = GlassLayer.content
 
     var body: some View {
@@ -20,6 +21,7 @@ struct TerminalFlyoutRoot: View {
                 ZStack(alignment: .topLeading) {
                     TerminalPanelFrame(model: model, onClose: { session.close() }, arm: arm,
                                        contentShown: state.phase == .open, pinned: state.pinned,
+                                       title: kind.title, railCode: kind.railCode,
                                        onTogglePin: { state.pinned.toggle() }) {
                         EmptyView()
                     }
@@ -84,6 +86,9 @@ struct TerminalPanelFrame<Content: View>: View {
     var arm: TodoArm? = nil
     var contentShown = true
     var pinned = false
+    /// The launcher's name in the top bar and its code on the bottom rail.
+    var title = "TERMINAL"
+    var railCode = "ZSH"
     var onTogglePin: (() -> Void)? = nil
     @ViewBuilder let content: Content
 
@@ -147,13 +152,13 @@ struct TerminalPanelFrame<Content: View>: View {
                 bottomBar(t: t, logHex: logHex)
             }
             VStack(spacing: TerminalMetrics.sectionSpacing) {
-                Text("TUI")
+                Text(title)
                     .font(lfont(13, 600)).tracking(0.8).lineLimit(1)
                     .padding(.leading, 8).padding(.bottom, 4)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                     .surface(t, topHex, UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0,
                                                                bottomTrailingRadius: 0, topTrailingRadius: LCARSMetrics.elbow))
-                Text("ZSH")
+                Text(railCode)
                     .font(lfont(13, 600)).tracking(0.8).lineLimit(1)
                     .padding(.leading, 8).padding(.top, 4)
                     .frame(maxWidth: .infinity, minHeight: TerminalMetrics.bottomRailHeight,
@@ -199,7 +204,7 @@ struct TerminalPanelFrame<Content: View>: View {
                 .help(pinned ? "Pinned: floats above other apps. Click to unpin" : "Pin: keep floating above other apps")
             }
 
-            Text("TERMINAL")
+            Text(title)
                 .font(lfont(13, 600)).tracking(1).lineLimit(1)
                 .padding(.trailing, 10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
