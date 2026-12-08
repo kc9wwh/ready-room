@@ -160,7 +160,8 @@ func testParserLargePromptOutputIsNotQuadratic() {
     let start = Date()
     parser.feed(Data(payload.utf8))
     let elapsed = Date().timeIntervalSince(start)
-    check(elapsed < 1.0, "\(payload.utf8.count) bytes of prompt output parsed in \(String(format: "%.2f", elapsed))s, expected under 1s")
+    // A generous bound: shared CI runners are slow, and the quadratic parser this guards against took 20-30s.
+    check(elapsed < 5.0, "\(payload.utf8.count) bytes of prompt output parsed in \(String(format: "%.2f", elapsed))s, expected under 5s")
 }
 
 /// Replays a captured OpenCode TUI frame (full absolute-position repaints, per-cell color gradients,
