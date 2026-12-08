@@ -39,6 +39,9 @@ final class DaxPanelModel: ObservableObject {
     /// debrief display and terminal flyout that share the left slot.
     var onOpened: (() -> Void)?
 
+    /// What each LOG exchange put on the panel, so its pill can bring it back.
+    @Published private(set) var byMessage: [Int: DaxPanelPayload] = [:]
+
     /// Approval ids already shown: a re-sync with the same ones doesn't reopen a panel Josh closed.
     private var seenApprovalIDs: Set<String> = []
 
@@ -94,6 +97,21 @@ final class DaxPanelModel: ObservableObject {
         payload = current
     }
 
+    // MARK: Messages
+
+    /// Ties what was just put on the panel to the LOG exchange that caused it.
+    func attach(_ payload: DaxPanelPayload, to messageID: Int) {
+        byMessage[messageID] = payload
+    }
+
+    /// Reopens the content one exchange put on the panel.
+    func open(messageID: Int) {
+        guard let content = byMessage[messageID] else { return }
+        payload = content
+        isOpen = true
+        onOpened?()
+    }
+
     // MARK: Approvals
 
     /// Rebuilds the approval queue (Dax first, then missions in card order) and opens the panel for a new one.
@@ -134,6 +152,7 @@ final class DaxPanelModel: ObservableObject {
     /// Forgets everything, as when COMMS is turned off.
     func clear() {
         payload = nil
+        byMessage = [:]
         pendingApprovals = []
         seenApprovalIDs = []
         isOpen = false

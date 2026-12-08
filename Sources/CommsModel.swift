@@ -178,8 +178,8 @@ final class CommsModel: ObservableObject {
     private var revealWork: DispatchWorkItem?
     private var closeWork: DispatchWorkItem?
     private var nextExchangeID = 0
-    /// The exchange of the turn in flight, once it exists.
-    private var currentExchange: Int?
+    /// The exchange of the turn in flight, once it exists. Read by the ops panel to tie its content to a message.
+    private(set) var currentExchange: Int?
     private var hasFocus = false
     /// Questions from this turn, oldest (the one shown) first.
     private var pending: [PermissionRequest] = []

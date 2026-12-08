@@ -50,6 +50,7 @@ final class CommsController {
     private var debriefOpenWatch: AnyCancellable?
     private var debriefStateWatch: AnyCancellable?
     private var daxOpenWatch: AnyCancellable?
+    private var payloadWatch: AnyCancellable?
     private var approvalWatch: AnyCancellable?
     private var focusWatch: AnyCancellable?
     /// What the side panel's float rule last saw: shown or not, and her state (as handed over by its publish).
@@ -217,13 +218,11 @@ final class CommsController {
             content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
                                         missions: missions, debrief: debrief, daxPanel: daxPanel, layer: .content,
                                         onTUI: { [weak self] in self?.openTerminal() },
-                                        onMissionLogs: { [weak self] in self?.openMissionLogs() },
-                                        onOPS: { [weak self] in self?.daxPanel.reopen() }),
+                                        onMissionLogs: { [weak self] in self?.openMissionLogs() }),
             glass: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
                                       missions: missions, debrief: debrief, daxPanel: daxPanel, layer: .underlay,
                                       onTUI: { [weak self] in self?.openTerminal() },
-                                      onMissionLogs: { [weak self] in self?.openMissionLogs() },
-                                      onOPS: { [weak self] in self?.daxPanel.reopen() }),
+                                      onMissionLogs: { [weak self] in self?.openMissionLogs() }),
             width: CGFloat(app.cfg.width),
             frame: { [weak self] screen, visible, scale in
                 self?.sidePanelFrame(screen: screen, visible: visible, scale: scale)
@@ -314,6 +313,13 @@ final class CommsController {
         }
         daxOpenWatch = daxPanel.$isOpen.removeDuplicates().sink { [weak self] _ in
             DispatchQueue.main.async { self?.syncDaxPanel() }
+        }
+        // Tie new panel content to the LOG exchange that produced it, so its pill can bring it back.
+        payloadWatch = daxPanel.$payload.sink { [weak self] payload in
+            DispatchQueue.main.async {
+                guard let self, let payload, let message = self.comms.currentExchange else { return }
+                self.daxPanel.attach(payload, to: message)
+            }
         }
         // A new or resolved approval, from Dax or a mission: rebuild the queue once the value is stored.
         approvalWatch = Publishers.Merge3(

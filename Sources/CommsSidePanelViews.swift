@@ -52,7 +52,6 @@ struct CommsSidePanelRoot: View {
     var layer = GlassLayer.inline
     var onTUI: () -> Void = {}
     var onMissionLogs: () -> Void = {}
-    var onOPS: () -> Void = {}
 
     var body: some View {
         let t = model.theme
@@ -71,8 +70,7 @@ struct CommsSidePanelRoot: View {
                         .modifier(SidePanelReveal(section: 0, revealed: state.revealed))
                 } else {
                     CommsSidePanelStack {
-                        CommsPanelHeader(theme: t, comms: comms, hour24: cfg.hour24, rail: rail,
-                                          daxPanel: daxPanel, onOPS: onOPS)
+                        CommsPanelHeader(theme: t, comms: comms, hour24: cfg.hour24, rail: rail)
                             .modifier(SidePanelReveal(section: 0, revealed: state.revealed))
                         CommsVoiceSection(theme: t, comms: comms, viz: viz, onScreen: state.onScreen,
                                           rail: rail, panelWidth: panelWidth, daxPanel: daxPanel)
@@ -81,7 +79,8 @@ struct CommsSidePanelRoot: View {
                                              onMissionLogs: onMissionLogs)
                             .modifier(SidePanelReveal(section: 2, revealed: state.revealed))
                         RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "LOG") {
-                            CommsLog(theme: t, exchanges: comms.exchanges, name: comms.config.name, hint: comms.hotkeyHint)
+                            CommsLog(theme: t, exchanges: comms.exchanges, name: comms.config.name, hint: comms.hotkeyHint,
+                                     panelMessages: opsMessages, onOpenPanel: openOpsMessage)
                         }
                         .modifier(SidePanelReveal(section: CommsSidePanelMetrics.quickIndex - 1, revealed: state.revealed))
                         RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "QUICK") {
@@ -108,6 +107,14 @@ struct CommsSidePanelRoot: View {
         }
         .environment(\.colorScheme, .dark)
         .environment(\.glassLayer, layer)
+    }
+
+    /// Exchanges that put something on the ops panel, and how their pills bring it back.
+    private var opsMessages: Set<Int> { Set((daxPanel?.byMessage ?? [:]).keys) }
+
+    private var openOpsMessage: ((Int) -> Void)? {
+        guard let daxPanel else { return nil }
+        return { daxPanel.open(messageID: $0) }
     }
 }
 
@@ -176,9 +183,6 @@ struct CommsPanelHeader: View {
     @ObservedObject var comms: CommsModel
     let hour24: Bool
     let rail: CGFloat
-    /// The ops sub-panel, for its reopen pill under her name.
-    var daxPanel: DaxPanelModel? = nil
-    var onOPS: () -> Void = {}
 
     var body: some View {
         let t = theme
@@ -199,13 +203,7 @@ struct CommsPanelHeader: View {
                         Text(hint).font(lfont(13)).tracking(0.8).foregroundColor(t("dim")).fixedSize()
                     }
                 }
-                HStack(spacing: 8) {
-                    Text(channelLine).font(lfont(13)).tracking(0.8).foregroundColor(t("dim")).lineLimit(1)
-                    Spacer(minLength: 0)
-                    if let daxPanel {
-                        OpsPill(daxPanel: daxPanel, theme: t, onOPS: onOPS)
-                    }
-                }
+                Text(channelLine).font(lfont(13)).tracking(0.8).foregroundColor(t("dim")).lineLimit(1)
             }
         }
     }
@@ -319,18 +317,3 @@ struct QuickAccessButtons: View {
     }
 }
 
-/// Reopens a dismissed ops sub-panel; amber while an approval waits. Only shown while the panel is hidden,
-/// so it doesn't take a QUICK slot when there's nothing to reopen.
-private struct OpsPill: View {
-    @ObservedObject var daxPanel: DaxPanelModel
-    let theme: Theme
-    let onOPS: () -> Void
-
-    var body: some View {
-        if daxPanel.hasContent && !daxPanel.isOpen {
-            TodoPill(theme: theme, label: "OPS", hex: theme.hexValue(daxPanel.hasPendingApprovals ? "warn" : "info"),
-                     on: true) { onOPS() }
-                .help(daxPanel.hasPendingApprovals ? "Approvals waiting on the ops panel" : "Dax's ops panel")
-        }
-    }
-}

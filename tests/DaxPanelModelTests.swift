@@ -6,6 +6,7 @@ let daxPanelModelTests: [(String, () throws -> Void)] = [
     ("testToggleCheckFlipsAndIgnoresUnknown", testToggleCheckFlipsAndIgnoresUnknown),
     ("testSyncApprovalsAutoOpensAndClears", testSyncApprovalsAutoOpensAndClears),
     ("testApprovalPanelClosesWhenLastApprovalClears", testApprovalPanelClosesWhenLastApprovalClears),
+    ("testPanelContentPerMessage", testPanelContentPerMessage),
     ("testCloseKeepsPayloadForReopen", testCloseKeepsPayloadForReopen),
 ]
 
@@ -101,6 +102,27 @@ func testApprovalPanelClosesWhenLastApprovalClears() {
         model.syncApprovals(dax: nil, missions: [mission], questions: [:])
         check(model.isOpen, "a payload keeps it open")
         check(model.payload?.id == "p1", "payload kept")
+    }
+}
+
+func testPanelContentPerMessage() {
+    onMain {
+        let model = DaxPanelModel()
+        var opened = 0
+        model.onOpened = { opened += 1 }
+        let first = samplePanelPayload("p1", kind: .dispatch, title: "M1")
+        let second = samplePanelPayload("p2", kind: .brief, title: "Brief")
+        model.present(first)
+        model.attach(first, to: 7)
+        model.present(second)
+        model.attach(second, to: 8)
+        check(model.byMessage[7]?.id == "p1" && model.byMessage[8]?.id == "p2", "each message keeps its own content")
+        model.close()
+        model.open(messageID: 7)
+        check(model.isOpen && model.payload?.id == "p1", "opening a message brings back its content")
+        check(opened == 3, "notified per open: \(opened)")
+        model.clear()
+        check(model.byMessage.isEmpty && model.payload == nil, "clear forgets messages")
     }
 }
 

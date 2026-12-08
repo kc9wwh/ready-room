@@ -69,6 +69,9 @@ struct CommsLog: View {
     let exchanges: [CommsExchange]
     let name: String
     let hint: String?
+    /// Exchanges that put something on the ops panel, and how to bring it back.
+    var panelMessages: Set<Int> = []
+    var onOpenPanel: ((Int) -> Void)? = nil
 
     var body: some View {
         let t = theme
@@ -87,6 +90,14 @@ struct CommsLog: View {
                                 entry("YOU", e.you, label: t("dim"), text: t("labelHi"))
                                 if let reply = e.dax {
                                     entry(name, reply, label: t("accent"), text: t("text"))
+                                }
+                                if panelMessages.contains(e.id), let onOpenPanel {
+                                    HStack(spacing: 6) {
+                                        TodoPill(theme: t, label: "OPS ▸", hex: t.hexValue("info"), on: true) { onOpenPanel(e.id) }
+                                            .help("What this message put on the ops panel")
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(.leading, 42)
                                 }
                             }
                             .id(e.id)
