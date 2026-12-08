@@ -516,6 +516,18 @@ struct ClaudePanel: View {
                         UsageMeter(model: model, label: "WEEKLY", used: w.utilization, resetsAt: w.resetsAt, length: 7 * 86_400, weekly: true)
                     }
                 }
+                if let credits = u.credits {
+                    let color = t(usageRole(used: credits.percent, expected: nil, cfg: model.cfg))
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text("CREDITS").font(lfont(12)).tracking(0.9).foregroundColor(t("labelHi")).lineLimit(1).fixedSize()
+                            Spacer(minLength: 2)
+                            Text("\(dollars(credits.used)) / \(dollars(credits.limit))")
+                                .font(lfont(10)).foregroundColor(color).lineLimit(1).fixedSize()
+                        }
+                        Meter(percent: credits.percent, color: color, off: t("dim").opacity(0.28), segments: 24)
+                    }
+                }
                 // The last good reading stays up; say how old it is when a refresh is failing.
                 if model.usageError != nil || model.now.timeIntervalSince(u.fetchedAt) > 1800 {
                     Text("CACHED \(duration(model.now.timeIntervalSince(u.fetchedAt))) AGO · \(shortStatus)")
@@ -610,6 +622,9 @@ struct UsageMeter: View {
         .frame(maxWidth: .infinity)
     }
 }
+
+/// "$26.55" for a dollar amount.
+func dollars(_ amount: Double) -> String { String(format: "$%.2f", amount) }
 
 struct Meter: View {
     let percent: Double

@@ -1,7 +1,34 @@
 import Foundation
 
 struct UsageWindow: Codable { let utilization: Double; let resetsAt: Date? }
-struct ClaudeUsage: Codable { let session: UsageWindow?; let weekly: UsageWindow?; let fetchedAt: Date }
+
+/// Allocated extra usage ("usage credits"), in dollars: what's spent this month out of the allocation.
+struct UsageCredits: Codable, Equatable {
+    let used: Double
+    let limit: Double
+    /// Percent used as the API reports it; nil when the response leaves it out.
+    let utilization: Double?
+
+    var percent: Double {
+        if let utilization { return utilization }
+        return limit > 0 ? used / limit * 100 : 0
+    }
+}
+
+struct ClaudeUsage: Codable {
+    let session: UsageWindow?
+    let weekly: UsageWindow?
+    /// nil for accounts without allocated usage credits, including cached readings written before this field.
+    let credits: UsageCredits?
+    let fetchedAt: Date
+
+    init(session: UsageWindow?, weekly: UsageWindow?, credits: UsageCredits? = nil, fetchedAt: Date) {
+        self.session = session
+        self.weekly = weekly
+        self.credits = credits
+        self.fetchedAt = fetchedAt
+    }
+}
 
 enum ClaudeLinkError: Error {
     case noToken                         // Claude Code isn't logged in with a Claude plan
@@ -89,12 +116,28 @@ enum ClaudeUsageClient {
             return .failure(.rateLimited(retryAfter: retry))
         }
         guard http.statusCode == 200, let root = parseJSON(result.0) as? [String: Any] else { return .failure(.http(http.statusCode)) }
+        return .success(parseUsage(root, fetchedAt: Date()))
+    }
+
+    /// Reads five_hour, seven_day and extra_usage out of a usage response.
+    static func parseUsage(_ root: [String: Any], fetchedAt: Date) -> ClaudeUsage {
         func window(_ key: String) -> UsageWindow? {
             let w = dict(root[key])
             guard let u = num(w["utilization"]) else { return nil }
             return UsageWindow(utilization: u, resetsAt: iso8601(str(w["resets_at"])))
         }
-        return .success(ClaudeUsage(session: window("five_hour"), weekly: window("seven_day"), fetchedAt: Date()))
+        return ClaudeUsage(session: window("five_hour"), weekly: window("seven_day"),
+                           credits: parseCredits(root["extra_usage"]), fetchedAt: fetchedAt)
+    }
+
+    /// extra_usage reports cents (used_credits, monthly_limit), so the meter works in dollars.
+    /// It's only a meter when the allocation is enabled and capped; a limit of 0 means unlimited.
+    static func parseCredits(_ value: Any?) -> UsageCredits? {
+        let e = dict(value)
+        guard (e["is_enabled"] as? Bool) == true,
+              let limit = num(e["monthly_limit"]), limit > 0,
+              let used = num(e["used_credits"]) else { return nil }
+        return UsageCredits(used: used / 100, limit: limit / 100, utilization: num(e["utilization"]))
     }
 
     // MARK: Last good reading, kept across restarts
