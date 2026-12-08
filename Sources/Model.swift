@@ -289,14 +289,17 @@ final class Model: ObservableObject {
 
     func reloadEvents() {
         calendarStatus = calendar.status
-        events = calendar.events(days: cfg.agendaDays, cfg: cfg)
+        let listed = calendar.events(days: cfg.agendaDays, cfg: cfg)
             .filter { $0.end > Date() }
             .sorted { a, b in
                 let da = startOfDay(max(a.start, now)), db = startOfDay(max(b.start, now))
                 if da != db { return da < db }
                 if a.allDay != b.allDay { return a.allDay }
-                return a.start < b.start
+                if a.start != b.start { return a.start < b.start }
+                // Same slot: the copy that can join a call goes first, so de-duplication keeps it.
+                return a.link != nil && b.link == nil
             }
+        events = deduped(listed) { agendaKey(title: $0.title, start: $0.start, end: $0.end) }
     }
 
     // MARK: Derived
