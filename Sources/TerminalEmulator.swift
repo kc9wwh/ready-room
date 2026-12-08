@@ -22,6 +22,9 @@ final class TerminalEmulator: @unchecked Sendable {
 
     /// Start a login shell in the PTY and report startup failure to the session owner.
     func start(home: String, cols: UInt16, rows: UInt16, argv: [String] = ["/bin/zsh", "-l", "-i"]) throws {
+        // The wanted size may have been set while the session was stopped (the flyout does this before
+        // opening): apply it to the drawing grid too, so the shell's rows always fit inside the viewport.
+        screen.resize(cols: Int(cols), rows: Int(rows))
         pty.onOutput = { [weak self] data in self?.receive(data) }
         pty.onExit = { [weak self] _ in self?.didExit() }
         try pty.start(argv: argv, cwd: home, env: TerminalEnvironment.make(home: home), cols: cols, rows: rows)
