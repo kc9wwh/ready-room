@@ -84,6 +84,37 @@ func htmlAttr(_ tag: String, _ name: String) -> String {
     decodeEntities(firstMatch(name + "\\s*=\\s*[\"']([^\"']*)[\"']", in: tag) ?? "").trimmingCharacters(in: .whitespaces)
 }
 
+// MARK: - Lists
+
+/// Keeps the first item of each key, in order.
+func deduped<T, K: Hashable>(_ items: [T], by key: (T) -> K) -> [T] {
+    var seen = Set<K>()
+    return items.filter { seen.insert(key($0)).inserted }
+}
+
+/// What makes two agenda entries the same meeting: its title, ignoring case, spacing and invisible characters,
+/// and its span to the minute. A meeting that lives in two calendars comes back from EventKit once per calendar,
+/// and the copies can differ by a second or a hidden character while the panel shows them identically.
+func agendaKey(title: String, start: Date, end: Date) -> String {
+    let visible = title.unicodeScalars.filter {
+        $0.properties.generalCategory != .format && !CharacterSet.controlCharacters.contains($0)
+    }
+    let t = String(String.UnicodeScalarView(visible))
+        .components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+        .lowercased()
+    let s = Int((start.timeIntervalSince1970 / 60).rounded()), e = Int((end.timeIntervalSince1970 / 60).rounded())
+    return "\(t)@\(s)-\(e)"
+}
+
+/// One occurrence of a recurring event, from its external identifier, or nil when it isn't one.
+/// Google writes `<series>_R<instance>@google.com/RID=<recurrence id>`, and a moved instance can be listed
+/// twice, at its old and new slots, under the same key; its `occurrenceDate` stays the original one.
+func recurrenceKey(externalID: String?, occurrence: Date?) -> String? {
+    guard let ext = externalID, let occurrence, let rid = ext.range(of: "/RID=") else { return nil }
+    let series = ext[ext.startIndex..<rid.lowerBound].components(separatedBy: "_R")[0]
+    return "\(series)/\(ext[rid.upperBound...])@\(occurrence.timeIntervalSince1970)"
+}
+
 // MARK: - Time
 
 let DOW = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]

@@ -64,7 +64,8 @@ final class CalendarSource {
         guard let end = Calendar.current.date(byAdding: .day, value: days, to: start) else { return [] }
         let found = store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: cals))
 
-        var out: [AgendaEvent] = []
+        var shown: [EKEvent] = []
+        var occurrenceIndex: [String: Int] = [:]
         for e in found {
             if e.status == .canceled { continue }
             let title = e.title ?? ""
@@ -72,12 +73,22 @@ final class CalendarSource {
             let mine = e.attendees?.first(where: { $0.isCurrentUser })?.participantStatus ?? .unknown
             if cfg.hideDeclined && mine == .declined { continue }
             if !cfg.includeAllDay && e.isAllDay { continue }
-            out.append(AgendaEvent(
-                id: (e.calendarItemExternalIdentifier ?? e.eventIdentifier ?? UUID().uuidString) + "@\(e.startDate.timeIntervalSince1970)",
-                title: title, start: e.startDate, end: e.endDate, allDay: e.isAllDay,
-                calendarTitle: e.calendar?.title ?? "", rsvp: mine, link: Self.meetingLink(e)))
+            // A moved recurring instance can be listed at its old slot too: keep the copy changed most recently.
+            let key = recurrenceKey(externalID: e.calendarItemExternalIdentifier, occurrence: e.occurrenceDate)
+            if let key, let i = occurrenceIndex[key] {
+                if (e.lastModifiedDate ?? .distantPast) > (shown[i].lastModifiedDate ?? .distantPast) { shown[i] = e }
+                continue
+            }
+            if let key { occurrenceIndex[key] = shown.count }
+            shown.append(e)
         }
-        return out
+        return shown.map { e in
+            let mine = e.attendees?.first(where: { $0.isCurrentUser })?.participantStatus ?? .unknown
+            return AgendaEvent(
+                id: (e.calendarItemExternalIdentifier ?? e.eventIdentifier ?? UUID().uuidString) + "@\(e.startDate.timeIntervalSince1970)",
+                title: e.title ?? "", start: e.startDate, end: e.endDate, allDay: e.isAllDay,
+                calendarTitle: e.calendar?.title ?? "", rsvp: mine, link: Self.meetingLink(e))
+        }
     }
 
     private static let linkPattern = try? NSRegularExpression(
