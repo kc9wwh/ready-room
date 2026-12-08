@@ -314,14 +314,15 @@ struct QuickAccessButtons: View {
     }
 }
 
-/// Reopens a dismissed ops sub-panel; amber while an approval waits.
+/// Reopens a dismissed ops sub-panel; amber while an approval waits. Only shown while the panel is hidden,
+/// so it doesn't take a QUICK slot when there's nothing to reopen.
 private struct OpsPill: View {
     @ObservedObject var daxPanel: DaxPanelModel
     let theme: Theme
     let onOPS: () -> Void
 
     var body: some View {
-        if daxPanel.hasContent {
+        if daxPanel.hasContent && !daxPanel.isOpen {
             TodoPill(theme: theme, label: "OPS", hex: theme.hexValue(daxPanel.hasPendingApprovals ? "warn" : "info"),
                      on: true) { onOPS() }
                 .help(daxPanel.hasPendingApprovals ? "Approvals waiting on the ops panel" : "Dax's ops panel")
