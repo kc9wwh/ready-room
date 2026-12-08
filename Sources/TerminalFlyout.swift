@@ -19,28 +19,30 @@ final class TerminalFlyoutWindow {
     private let state: TerminalFlyoutState
     private let window: FlyoutWindow
     private let session: TerminalSession
-    /// What this flyout runs: a plain shell, or a CLI quick launch.
-    private let launch: QuickLaunch
+    /// What this flyout runs: the plain shell, or one of the CLI quick launches.
+    let kind: QuickTerminalKind
     private var shown = false
     private var viewRef: TerminalKeyView?
     private var retainedUntilClosed: TerminalFlyoutWindow?
     private var pinWatch: AnyCancellable?
     var onFocusChange: ((Bool) -> Void)?
     var onClose: (() -> Void)?
+    var onMinimize: (() -> Void)?
     var onPinChange: ((Bool) -> Void)?
 
     var isOpen: Bool { window.isOpen }
     var isFocused: Bool { window.panel?.isKeyWindow == true }
     var isPinned: Bool { state.pinned }
 
-    init(model: Model, session: TerminalSession, launch: QuickLaunch = .shell) {
+    init(model: Model, session: TerminalSession, kind: QuickTerminalKind = .tui) {
         self.model = model
         self.state = TerminalFlyoutState()
         self.session = session
-        self.launch = launch
+        self.kind = kind
         self.window = FlyoutWindow(state: state,
-                                   content: TerminalFlyoutRoot(model: model, state: state, session: session),
-                                   glass: TerminalFlyoutRoot(model: model, state: state, session: session, layer: .underlay))
+                                   content: TerminalFlyoutRoot(model: model, state: state, session: session, kind: kind),
+                                   glass: TerminalFlyoutRoot(model: model, state: state, session: session, kind: kind,
+                                                             layer: .underlay))
         session.flyout = self
         window.floatsUnfocused = state.pinned
         // @Published fires before the value is stored: use the value handed over.
@@ -50,7 +52,8 @@ final class TerminalFlyoutWindow {
             self.onPinChange?(pinned)
         }
         window.onCancel = { }
-        window.onDisplaced = { [weak self] in self?.close() }
+        // Another flyout took the slot: shrink, never end the PTY. CLOSE ✕, ⌘W, exit or shutdown end it.
+        window.onDisplaced = { [weak self] in self?.minimize() }
         window.onBecomeKey = { [weak self] in
             self?.onFocusChange?(true)
             self?.focusTerminalView()
@@ -67,8 +70,9 @@ final class TerminalFlyoutWindow {
             return
         }
         shown = true
+        retainedUntilClosed = nil
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        session.start(home: home, argv: launch.argv)
+        session.start(home: home, argv: kind.argv)
         guard shown else { return } // Startup failure closes the flyout so the next click retries.
         let viewport = TerminalGeometry.viewportRect(in: state.panelRect, rail: CGFloat(model.cfg.railWidth),
                                                      inset: PanelBackdrop.inset(model.cfg), scale: state.scale)
@@ -124,6 +128,7 @@ final class TerminalFlyoutWindow {
         shown = false
         retainedUntilClosed = self
         window.close { [weak self] in self?.retainedUntilClosed = nil }
+        onMinimize?()
     }
 
     func close() {

@@ -14,6 +14,7 @@ let terminalViewContractTests: [(String, () throws -> Void)] = [
     ("testTerminalFocusTakesKeyWindowAndFirstResponder", testTerminalFocusTakesKeyWindowAndFirstResponder),
     ("testInstallScriptHandsOffInsideTUI", testInstallScriptHandsOffInsideTUI),
     ("testTuiButtonMinimizesWhileOpen", testTuiButtonMinimizesWhileOpen),
+    ("testTerminalFrameNamesTheLauncher", testTerminalFrameNamesTheLauncher),
     ("testMinimizeKeepsTheSession", testMinimizeKeepsTheSession),
     ("testTerminalKeysAndPasteAreWired", testTerminalKeysAndPasteAreWired),
     ("testTerminalSelectionIsWired", testTerminalSelectionIsWired),
@@ -180,19 +181,34 @@ private extension String {
     }
 }
 
-/// Clicking the TUI button while the flyout is showing shrinks the panel back into the sidebar
-/// instead of focusing it: the shell keeps running and the next tap continues the same session.
-/// A different launcher replaces that session instead of re-showing it.
+/// Each QUICK launcher keeps its own terminal. Clicking a pill while its flyout shows shrinks the panel back
+/// into the sidebar; the session keeps running and the next tap continues it. Switching launchers only
+/// minimizes the old one: nothing but CLOSE ✕, ⌘W, exit or shutdown ends a session.
 func testTuiButtonMinimizesWhileOpen() throws {
     let controller = try String(contentsOfFile: "Sources/CommsController.swift", encoding: .utf8)
-    let openTerminal = controller.slice(from: "private func openTerminal(", to: "private func makeTerminalFlyout(")
+    let openTerminal = controller.slice(from: "private func openTerminal(", to: "/// Each launcher's flyout")
     check(openTerminal != nil, "openTerminal exists")
-    check(openTerminal?.contains("QuickLaunchRules.action") == true,
-          "a TUI tap first asks what the flyout is running and whether it's showing")
-    check(openTerminal?.contains("terminalFlyout?.minimize()") == true,
+    check(openTerminal?.contains("terminalSessions.tap") == true,
+          "a pill tap first asks that launcher's own session state")
+    check(openTerminal?.contains("terminalFlyouts[kind]?.minimize()") == true,
           "a tap while showing shrinks the panel back into the sidebar")
-    check(openTerminal?.contains("terminalFlyout?.terminate()") == true,
-          "a different launcher ends the old session before starting its own")
+    check(openTerminal?.contains("terminalFlyouts[kind]?.open(") == true,
+          "a minimized session reopens the same flyout")
+    check(openTerminal?.contains("terminate") == false,
+          "switching launchers never ends the old session")
+    check(controller.contains("private var terminalFlyouts: [QuickTerminalKind: TerminalFlyoutWindow]"),
+          "one independent flyout per launcher")
+}
+
+/// The terminal frame is parameterized by the launcher: its title in the top bar and its code on the rail.
+func testTerminalFrameNamesTheLauncher() throws {
+    let frame = try String(contentsOfFile: "Sources/TerminalFlyoutViews.swift", encoding: .utf8)
+    check(frame.contains("var title = \"TERMINAL\"") && frame.contains("var railCode = \"ZSH\""),
+          "the frame defaults to the plain terminal")
+    check(frame.contains("Text(title)") && frame.contains("Text(railCode)"),
+          "the top bar and rail draw the launcher's own labels")
+    check(frame.contains("title: kind.title, railCode: kind.railCode"),
+          "the flyout passes its launcher through")
 }
 
 func testMinimizeKeepsTheSession() throws {
@@ -201,6 +217,8 @@ func testMinimizeKeepsTheSession() throws {
     check(minimize != nil, "TerminalFlyoutWindow.minimize exists")
     check(minimize?.contains("session.close") == false, "minimizing never ends the session")
     check(minimize?.contains("window.close") == true, "minimizing plays the same shrink animation as closing")
+    check(minimize?.contains("pinned") == false, "minimizing keeps the pin for the restore")
+    check(flyout.contains("window.floatsUnfocused = state.pinned"), "the pin controls floating above other apps")
     // The shell can exit while the panel is minimized; the owner must still learn, so the next tap starts fresh.
     let close = flyout.slice(from: "func close()", to: "func relayout(")
     check(close?.contains("onClose?()") == true, "close still notifies the owner when the window is already hidden")

@@ -40,9 +40,10 @@ final class CommsController {
     private var debriefWindow: CommsSidePanelWindow?
     private let daxPanelState = CommsSidePanelState()
     private var daxPanelWindow: CommsSidePanelWindow?
-    private var terminalFlyout: TerminalFlyoutWindow?
-    /// What the TUI flyout is running, so a different launcher replaces it instead of re-showing it.
-    private var terminalLaunch: QuickLaunch?
+    /// One live terminal per QUICK launcher, each with its own session, scrollback and pin state.
+    private var terminalFlyouts: [QuickTerminalKind: TerminalFlyoutWindow] = [:]
+    /// The launchers' session states, mirrored onto the QUICK pills.
+    private var terminalSessions = QuickTerminalSessions()
     private var missionLogsFlyout: MissionLogsFlyoutWindow?
     private var terminalFocusWatch: AnyCancellable?
     private var watch: AnyCancellable?
@@ -185,7 +186,7 @@ final class CommsController {
 
     /// Quitting: open mission questions get a no, runs stop, and the server closes.
     func shutdown() {
-        closeTerminal()
+        closeTerminals()
         closeMissionLogs()
         missions.shutdown()
         missionServer.stop()
@@ -218,17 +219,11 @@ final class CommsController {
             state: sidePanelState,
             content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
                                         missions: missions, debrief: debrief, daxPanel: daxPanel, layer: .content,
-                                        onTUI: { [weak self] in self?.openTerminal(.shell) },
-                                        onClaude: { [weak self] in self?.openTerminal(.claude) },
-                                        onGemini: { [weak self] in self?.openTerminal(.antigravity) },
-                                        onOpenCode: { [weak self] in self?.openTerminal(.openCode) },
+                                        onQuickTerminal: { [weak self] kind in self?.openTerminal(kind) },
                                         onMissionLogs: { [weak self] in self?.openMissionLogs() }),
             glass: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
                                       missions: missions, debrief: debrief, daxPanel: daxPanel, layer: .underlay,
-                                      onTUI: { [weak self] in self?.openTerminal(.shell) },
-                                      onClaude: { [weak self] in self?.openTerminal(.claude) },
-                                      onGemini: { [weak self] in self?.openTerminal(.antigravity) },
-                                      onOpenCode: { [weak self] in self?.openTerminal(.openCode) },
+                                      onQuickTerminal: { [weak self] kind in self?.openTerminal(kind) },
                                       onMissionLogs: { [weak self] in self?.openMissionLogs() }),
             width: CGFloat(app.cfg.width),
             frame: { [weak self] screen, visible, scale in
@@ -275,7 +270,7 @@ final class CommsController {
         // Opening the ops panel clears the other surfaces that share the left slot; a new approval counts as opening.
         daxPanel.onOpened = { [weak self] in
             self?.debrief.close()
-            self?.closeTerminal()
+            self?.minimizeTerminals()
             self?.closeMissionLogs()
         }
         // New panel content is filed under the exchange in flight, for its LOG pill.
@@ -389,62 +384,93 @@ final class CommsController {
         if !wasEnabled || speechChanged { lookAtSpeechServer() }
     }
 
-    private func openTerminal(_ launch: QuickLaunch = .shell) {
+    /// A QUICK pill: its own terminal toggles, restores, or starts, while the others only shrink.
+    private func openTerminal(_ kind: QuickTerminalKind) {
         debrief.close()
         daxPanel.close()
-        let isOpen = terminalFlyout?.isOpen == true
-        switch QuickLaunchRules.action(for: launch, current: terminalLaunch, isOpen: isOpen) {
-        case .minimize:
-            // Showing already: this tap shrinks the panel back into the sidebar; the session keeps running.
-            terminalFlyout?.minimize()
-            return
-        case .resume:
-            break
-        case .replace, .open:
-            // A different launcher (or a stale owner): end the old session before starting this one.
-            terminalFlyout?.terminate()
-            terminalFlyout = nil
-            terminalLaunch = nil
-        }
-        relayoutTerminal()
         guard let screen = columnScreen,
               let tuiCenter = sidePanelState.tuiAnchorY else { return }
         let scale = CGFloat(app.cfg.scale)
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let screenY = panel.maxY - tuiCenter * scale
-        if terminalFlyout == nil {
-            terminalFlyout = makeTerminalFlyout(launch: launch)
-            terminalLaunch = launch
+        switch terminalSessions.tap(kind) {
+        case .minimize(let kind):
+            // Showing already: this tap shrinks the panel back into the sidebar; the session keeps running.
+            terminalFlyouts[kind]?.minimize()
+        case .restore(let kind):
+            minimizeOpenTerminals(except: kind)
+            terminalFlyouts[kind]?.open(commsPanel: panel, tuiAnchorY: screenY, on: screen)
+        case .start(let kind):
+            minimizeOpenTerminals(except: kind)
+            let flyout = makeTerminalFlyout(kind: kind)
+            terminalFlyouts[kind] = flyout
+            flyout.open(commsPanel: panel, tuiAnchorY: screenY, on: screen)
         }
-        terminalFlyout?.open(commsPanel: panel, tuiAnchorY: screenY, on: screen)
+        syncQuickTerminals()
     }
 
-    /// A session and its flyout are single-use; closing one clears it here so the next click starts fresh.
-    private func makeTerminalFlyout(launch: QuickLaunch) -> TerminalFlyoutWindow {
-        let flyout = TerminalFlyoutWindow(model: app, session: TerminalSession(), launch: launch)
+    /// Another launcher is coming out: shrink the open unpinned ones first so the windows don't overlap. A pinned
+    /// one keeps its pin (and its session) either way; FlyoutWindow displaces it if it must.
+    private func minimizeOpenTerminals(except kind: QuickTerminalKind) {
+        for (other, flyout) in terminalFlyouts where other != kind && flyout.isOpen && !flyout.isPinned {
+            flyout.minimize()
+        }
+    }
+
+    /// Each launcher's flyout is made once and kept until its session ends: CLOSE ✕, ⌘W, exit or shutdown.
+    private func makeTerminalFlyout(kind: QuickTerminalKind) -> TerminalFlyoutWindow {
+        let flyout = TerminalFlyoutWindow(model: app, session: TerminalSession(), kind: kind)
         flyout.onFocusChange = { [weak self] _ in self?.applyFloat() }
         flyout.onPinChange = { [weak self] _ in self?.applyFloat() }
+        flyout.onMinimize = { [weak self] in
+            self?.terminalSessions.minimized(kind)
+            self?.syncQuickTerminals()
+            self?.applyFloat()
+        }
         flyout.onClose = { [weak self, weak flyout] in
-            guard let self, let flyout, self.terminalFlyout === flyout else { return }
-            self.terminalFlyout = nil
-            self.terminalLaunch = nil
+            guard let self, let flyout, self.terminalFlyouts[kind] === flyout else { return }
+            self.terminalFlyouts[kind] = nil
+            self.terminalSessions.ended(kind)
+            self.syncQuickTerminals()
             self.applyFloat()
         }
         return flyout
     }
 
-    private func closeTerminal() {
-        terminalFlyout?.close()
+    /// Ends every terminal session, wherever its panel is. Only closing or shutdown does this.
+    private func closeTerminals() {
+        let flyouts = Array(terminalFlyouts.values)
+        terminalFlyouts.removeAll()
+        for flyout in flyouts { flyout.terminate() }
+        terminalSessions = QuickTerminalSessions()
+        syncQuickTerminals()
+        applyFloat()
+    }
+
+    /// The sidebar is going away, or another surface takes the slot: shrink the open terminals, keep them running.
+    private func minimizeTerminals() {
+        for flyout in terminalFlyouts.values where flyout.isOpen {
+            flyout.minimize()
+        }
+        terminalSessions.minimizeAll()
+        syncQuickTerminals()
+        applyFloat()
+    }
+
+    /// Mirrors the launchers' states onto the QUICK pills; the side panel's content and glass both read them.
+    private func syncQuickTerminals() {
+        sidePanelState.quickTerminals = terminalSessions.statuses
     }
 
     private func relayoutTerminal() {
-        guard let flyout = terminalFlyout, flyout.isOpen,
-              let screen = columnScreen,
+        guard let screen = columnScreen,
               let tuiCenter = sidePanelState.tuiAnchorY else { return }
         let scale = CGFloat(app.cfg.scale)
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let screenY = panel.maxY - tuiCenter * scale
-        flyout.relayout(commsPanel: panel, tuiAnchorY: screenY, on: screen)
+        for flyout in terminalFlyouts.values where flyout.isOpen {
+            flyout.relayout(commsPanel: panel, tuiAnchorY: screenY, on: screen)
+        }
     }
 
     /// The MISSION LOGS pop-out: compact, opening leftward from the COMMS panel, anchored to its button. A second
@@ -513,7 +539,7 @@ final class CommsController {
             sidePanel.hide()
             debrief.close()
             daxPanel.close()
-            closeTerminal()
+            minimizeTerminals()
             closeMissionLogs()
         }
         syncDebrief(openID: debrief.openID)
@@ -524,7 +550,7 @@ final class CommsController {
     private func syncDebrief(openID: String?) {
         guard let debriefWindow else { return }
         if openID != nil {
-            closeTerminal()
+            minimizeTerminals()
             closeMissionLogs()
             daxPanel.close()
         }
@@ -612,12 +638,14 @@ final class CommsController {
         let opsFloats = CommsSidePanelFloat.opsPanelFloats(isOpen: opsFloatOpen,
                                                           hasPendingApprovals: daxPanel.hasPendingApprovals,
                                                           lingerUntil: opsLingerUntil, now: now)
-        let terminalFocused = terminalFlyout?.isFocused == true
-        let terminalPinned = terminalFlyout?.isOpen == true && terminalFlyout?.isPinned == true
-        let focusFloats = sidePanelState.focused || debriefPanelState.focused || daxPanelState.focused || terminalFocused
+        let terminalFloat = QuickTerminalSessions.float(terminalFlyouts.map {
+            (kind: $0.key, focused: $0.value.isFocused, open: $0.value.isOpen, pinned: $0.value.isPinned)
+        })
+        let focusFloats = sidePanelState.focused || debriefPanelState.focused || daxPanelState.focused
+            || terminalFloat.focused
         let pairFloats = CommsSidePanelFloat.pairFloats(sideFloats: sideFloats, debriefFloats: debriefFloats,
                                                         opsFloats: opsFloats, focusFloats: focusFloats,
-                                                        terminalPinned: terminalPinned)
+                                                        terminalPinned: terminalFloat.pinned)
         sidePanel?.floatsUnfocused = pairFloats
         debriefWindow?.floatsUnfocused = pairFloats
         daxPanelWindow?.floatsUnfocused = pairFloats

@@ -79,7 +79,7 @@ final class TerminalSession: ObservableObject {
         return gridSize(forViewport: content, screenScale: screenScale)
     }
 
-    func start(home: String, argv: [String] = QuickLaunch.shell.argv) {
+    func start(home: String, argv: [String] = QuickTerminalKind.tui.argv) {
         guard state.start() else { return }
         do {
             try emulator.start(home: home, cols: pendingCols, rows: pendingRows, argv: argv)

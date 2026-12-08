@@ -27,6 +27,8 @@ final class CommsSidePanelState: ObservableObject {
     @Published var missionLogsAnchorY: CGFloat? = nil
     /// Vertical midpoint of the VOICE section, where the Dax ops sub-panel's connector meets the side panel.
     @Published var opsAnchorY: CGFloat? = nil
+    /// Where each QUICK launcher's own terminal session stands, for its pill.
+    @Published var quickTerminals: [QuickTerminalKind: QuickTerminalStatus] = [:]
 }
 
 @MainActor
