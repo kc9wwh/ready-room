@@ -9,6 +9,8 @@ final class TerminalFlyoutState: ObservableObject, FlyoutAnimating {
     @Published var anchorY: CGFloat = 0
     @Published var panelRect = CGRect.zero
     @Published var scale: CGFloat = 1
+    /// Keeps the TUI above other apps when it loses focus, until it's unpinned.
+    @Published var pinned = false
 }
 
 @MainActor
@@ -20,11 +22,14 @@ final class TerminalFlyoutWindow {
     private var shown = false
     private var viewRef: TerminalKeyView?
     private var retainedUntilClosed: TerminalFlyoutWindow?
+    private var pinWatch: AnyCancellable?
     var onFocusChange: ((Bool) -> Void)?
     var onClose: (() -> Void)?
+    var onPinChange: ((Bool) -> Void)?
 
     var isOpen: Bool { window.isOpen }
     var isFocused: Bool { window.panel?.isKeyWindow == true }
+    var isPinned: Bool { state.pinned }
 
     init(model: Model, session: TerminalSession) {
         self.model = model
@@ -34,7 +39,13 @@ final class TerminalFlyoutWindow {
                                    content: TerminalFlyoutRoot(model: model, state: state, session: session),
                                    glass: TerminalFlyoutRoot(model: model, state: state, session: session, layer: .underlay))
         session.flyout = self
-        window.floatsUnfocused = false
+        window.floatsUnfocused = state.pinned
+        // @Published fires before the value is stored: use the value handed over.
+        pinWatch = state.$pinned.removeDuplicates().sink { [weak self] pinned in
+            guard let self else { return }
+            self.window.floatsUnfocused = pinned
+            self.onPinChange?(pinned)
+        }
         window.onCancel = { }
         window.onDisplaced = { [weak self] in self?.close() }
         window.onBecomeKey = { [weak self] in
@@ -75,6 +86,9 @@ final class TerminalFlyoutWindow {
         if isFocused { onFocusChange?(true) }
         focusTerminalView()
     }
+
+    /// Pins the TUI above other apps, or lets it drop back to the desktop when unpinned and unfocused.
+    func togglePin() { state.pinned.toggle() }
 
     private func focusTerminalView() {
         guard let panel = window.panel, let view = resolvedTerminalView(in: panel) else { return }

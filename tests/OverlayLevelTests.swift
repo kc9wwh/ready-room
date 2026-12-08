@@ -3,6 +3,7 @@ let overlayLevelTests: [(String, () throws -> Void)] = [
     ("testOverlayLevelHoldsWhileClosing", testOverlayLevelHoldsWhileClosing),
     ("testOverlayLevelRaisesOnlyWhenFloatingStarts", testOverlayLevelRaisesOnlyWhenFloatingStarts),
     ("testOverlayLevelDropsOnceHidden", testOverlayLevelDropsOnceHidden),
+    ("testPinnedTerminalFloatsWhileUnfocused", testPinnedTerminalFloatsWhileUnfocused),
 ]
 
 private typealias D = OverlayLevel.Decision
@@ -48,4 +49,15 @@ func testOverlayLevelDropsOnceHidden() {
           == D(level: .desktop, raise: false), "ordered out: back to desktop")
     check(OverlayLevel.decide(focused: false, floats: false, shown: false, visible: false, current: .desktop)
           == D(level: .desktop, raise: false), "ordered out at desktop: stays")
+}
+
+func testPinnedTerminalFloatsWhileUnfocused() {
+    // Pinning passes floats: true, so the TUI stays in front after focus moves to another app.
+    check(OverlayLevel.decide(focused: false, floats: true, shown: true, visible: true, current: .desktop)
+          == D(level: .floating, raise: true), "pinned, unfocused: floats and raises")
+    check(OverlayLevel.decide(focused: false, floats: true, shown: true, visible: true, current: .floating)
+          == D(level: .floating, raise: false), "pinned: stays floating without a repeat raise")
+    // Unpinned and unfocused, it drops back to the desktop.
+    check(OverlayLevel.decide(focused: false, floats: false, shown: true, visible: true, current: .floating)
+          == D(level: .desktop, raise: false), "unpinned, unfocused: drops to desktop")
 }

@@ -20,6 +20,7 @@ let commsSidePanelTests: [(String, () throws -> Void)] = [
     ("testSidePanelLingerStarts", testSidePanelLingerStarts),
     ("testDebriefStartsLingerOnOpenAndAfterTurn", testDebriefStartsLingerOnOpenAndAfterTurn),
     ("testDebriefAndSidePanelFloatTogether", testDebriefAndSidePanelFloatTogether),
+    ("testPairFloatsWithPinnedTerminal", testPairFloatsWithPinnedTerminal),
     ("testDaxPanelSitsLeftOfSidePanel", testDaxPanelSitsLeftOfSidePanel),
     ("testDaxPanelNeverCoversSidePanel", testDaxPanelNeverCoversSidePanel),
     ("testDaxPanelScales", testDaxPanelScales),
@@ -127,6 +128,18 @@ func testDebriefAndSidePanelFloatTogether() {
     check(F.debriefFloats(isOpen: true, state: .standby, lingerUntil: now + 8, now: now + 7), "lingering debrief floats")
     check(!F.debriefFloats(isOpen: true, state: .standby, lingerUntil: now + 8, now: now + 8), "expired debrief drops")
     check(!F.debriefFloats(isOpen: false, state: .speaking, lingerUntil: now + 8, now: now), "closed debrief never floats")
+}
+
+func testPairFloatsWithPinnedTerminal() {
+    typealias F = CommsSidePanelFloat
+    check(!F.pairFloats(sideFloats: false, debriefFloats: false, opsFloats: false, focusFloats: false, terminalPinned: false),
+          "nothing floating")
+    check(F.pairFloats(sideFloats: false, debriefFloats: false, opsFloats: false, focusFloats: false, terminalPinned: true),
+          "a pinned TUI keeps the pair floating")
+    check(F.pairFloats(sideFloats: true, debriefFloats: false, opsFloats: false, focusFloats: false, terminalPinned: false),
+          "any floating surface keeps the pair floating")
+    check(F.pairFloats(sideFloats: false, debriefFloats: false, opsFloats: false, focusFloats: true, terminalPinned: false),
+          "focus alone keeps the pair floating")
 }
 
 func testSidePanelShowStep() {

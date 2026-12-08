@@ -47,4 +47,10 @@ enum CommsSidePanelFloat {
         guard isOpen, !hasApprovals else { return false }
         return !wasOpen || hadApprovals || payloadChanged
     }
+
+    /// Whether the side panel floats with its pair: any of them floats, or the pinned TUI stays above other apps.
+    static func pairFloats(sideFloats: Bool, debriefFloats: Bool, opsFloats: Bool, focusFloats: Bool,
+                           terminalPinned: Bool) -> Bool {
+        sideFloats || debriefFloats || opsFloats || focusFloats || terminalPinned
+    }
 }

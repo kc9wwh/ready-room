@@ -169,11 +169,12 @@ struct TerminalFlyoutOfflineScene: View {
     private let state: TerminalFlyoutState
     private let session: TerminalSession
 
-    init(model: Model) {
+    init(model: Model, pinned: Bool = false) {
         self.model = model
         session = TerminalSession()
         TerminalDemo.load(session.screen)
         state = TerminalFlyoutState()
+        state.pinned = pinned
         state.phase = .open
         state.scale = 1
         state.panelRect = CGRect(x: Reveal.margin, y: Reveal.margin,
