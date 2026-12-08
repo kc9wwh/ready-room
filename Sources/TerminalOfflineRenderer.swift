@@ -12,7 +12,6 @@ struct TerminalOfflineView: View {
             let lineHeight = CTFontGetAscent(ctBase) + CTFontGetDescent(ctBase)
             let cell = TerminalSession.cellSize(for: 2)
             let topPad = max(0, (cell.height - lineHeight) / 2)
-            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
 
             // Pass 1: coalesce contiguous horizontal background runs per row.
             for row in 0..<screen.rows {
@@ -48,12 +47,18 @@ struct TerminalOfflineView: View {
                     guard hasChar || cellData.underline else { continue }
                     let rect = TerminalGeometry.contentCellRect(row: row, col: col, cellSize: cell,
                                                                 contentHeight: size.height, topDown: true)
-                    let fg = TerminalOfflineRenderer.resolvedColors(for: cellData).fg
+                    let colors = TerminalOfflineRenderer.resolvedColors(for: cellData)
+                    let fg = colors.fg
                     if hasChar {
                         if !drawPowerline(cellData.char, in: rect, fg: fg, ctx: &ctx) {
                             let drawFont = TerminalSession.font(bold: cellData.bold, italic: cellData.italic)
                             let resolved = ctx.resolve(Text(cellData.char).font(Font(drawFont)).foregroundColor(fg))
-                            ctx.draw(resolved, at: CGPoint(x: rect.minX, y: rect.minY + topPad), anchor: .topLeading)
+                            var glyph = ctx
+                            if colors.bg == nil {
+                                // Same halo as the live view: crisp glyphs over bright glass.
+                                glyph.addFilter(.shadow(color: .black.opacity(0.85), radius: 2.5, x: 0, y: 1))
+                            }
+                            glyph.draw(resolved, at: CGPoint(x: rect.minX, y: rect.minY + topPad), anchor: .topLeading)
                         }
                     }
                     if cellData.underline {
@@ -118,8 +123,15 @@ enum TerminalOfflineRenderer {
     static func resolvedColors(for cellData: TerminalCell) -> (fg: Color, bg: Color?) {
         let baseFg = swiftUIColor(cellData.foreground) ?? defaultForeground
         let baseBg = swiftUIColor(cellData.background)
-        var fg = cellData.inverse ? (baseBg ?? .black) : baseFg
-        let bg = cellData.inverse ? baseFg : baseBg
+        var fg = baseFg
+        let bg: Color?
+        if cellData.inverse {
+            // No background of its own: the pill is the foreground color, so pick ink that reads on it.
+            fg = baseBg ?? Color(nsColor: TerminalPalette.ink(on: NSColor(baseFg)))
+            bg = baseFg
+        } else {
+            bg = baseBg
+        }
         if cellData.dim { fg = fg.opacity(0.6) }
         return (fg, bg)
     }
@@ -139,6 +151,15 @@ enum TerminalOfflineRenderer {
     }
 }
 
+/// A bright stand-in desktop behind the terminal renders, so glass translucency and text contrast
+/// are judged against the hard case instead of a black rectangle.
+struct TerminalRenderWallpaper: View {
+    var body: some View {
+        LinearGradient(colors: [Color(hex: "#C9D6E3"), Color(hex: "#E8E1D3")],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
 struct TerminalOfflineScene: View {
     let model: Model
 
@@ -146,6 +167,7 @@ struct TerminalOfflineScene: View {
         let screen = TerminalDemo.representativeScreen()
         let size = CGSize(width: TerminalMetrics.defaultSize.width, height: TerminalMetrics.defaultSize.height)
         ZStack(alignment: .topLeading) {
+            TerminalRenderWallpaper()
             TerminalPanelFrame(model: model, onClose: nil, arm: TodoArm(y: size.height / 2, length: TerminalMetrics.connector), contentShown: true) {
                 TerminalOfflineView(screen: screen)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -154,6 +176,7 @@ struct TerminalOfflineScene: View {
         }
         .frame(width: size.width + TerminalMetrics.connector, height: size.height)
         .environment(\.colorScheme, .dark)
+        .environment(\.glassLayer, .inline)
     }
 }
 
@@ -166,11 +189,14 @@ struct TerminalFlyoutOfflineScene: View {
     }
 
     let model: Model
+    /// `.underlay` draws just the glass, `.content` the frame and terminal; the renderer composites them.
+    var layer = GlassLayer.content
     private let state: TerminalFlyoutState
     private let session: TerminalSession
 
-    init(model: Model, pinned: Bool = false) {
+    init(model: Model, layer: GlassLayer = .content, pinned: Bool = false) {
         self.model = model
+        self.layer = layer
         session = TerminalSession()
         TerminalDemo.load(session.screen)
         state = TerminalFlyoutState()
@@ -183,7 +209,8 @@ struct TerminalFlyoutOfflineScene: View {
     }
 
     var body: some View {
-        TerminalFlyoutRoot(model: model, state: state, session: session)
+        TerminalFlyoutRoot(model: model, state: state, session: session, layer: layer)
             .frame(width: Self.size.width, height: Self.size.height)
+            .background { if layer == .underlay { TerminalRenderWallpaper() } }
     }
 }

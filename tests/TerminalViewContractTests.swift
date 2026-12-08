@@ -9,6 +9,7 @@ let terminalViewContractTests: [(String, () throws -> Void)] = [
     ("testTerminalPanelInsetsMatchDebriefSections", testTerminalPanelInsetsMatchDebriefSections),
     ("testTerminalGridSizingMatchesSnappedCells", testTerminalGridSizingMatchesSnappedCells),
     ("testTerminalViewIsUnscaledAndCrisp", testTerminalViewIsUnscaledAndCrisp),
+    ("testTerminalDrawsOnGlass", testTerminalDrawsOnGlass),
     ("testTerminalSessionUsesTypographicLineHeight", testTerminalSessionUsesTypographicLineHeight),
     ("testTerminalFocusTakesKeyWindowAndFirstResponder", testTerminalFocusTakesKeyWindowAndFirstResponder),
     ("testInstallScriptHandsOffInsideTUI", testInstallScriptHandsOffInsideTUI),
@@ -28,10 +29,12 @@ func testTerminalDrawingSharesNerdFont() throws {
     let live = try String(contentsOfFile: "Sources/TerminalView.swift", encoding: .utf8)
     let offline = try String(contentsOfFile: "Sources/TerminalOfflineRenderer.swift", encoding: .utf8)
     check(session.contains("0xProto Nerd Font Mono"), "prefer the installed monospace Nerd Font for prompt glyphs")
-    check(session.contains("NSFont(name: \"0xProto Nerd Font Mono\", size: 12)"),
-          "the font is 0xProto Nerd Font Mono Regular at size 12")
-    check(session.contains("monospacedSystemFont(ofSize: 12"),
+    check(session.contains("NSFont(name: \"0xProto Nerd Font Mono\", size: 13)"),
+          "the font is 0xProto Nerd Font Mono Regular at 13pt, close to the 15pt COMMS log")
+    check(session.contains("monospacedSystemFont(ofSize: 13"),
           "the fallback matches the chosen size")
+    check(!session.contains("size: 12") && !session.contains("ofSize: 12"),
+          "regular, bold, italic and fallback fonts all use the one size")
     check(live.contains("TerminalSession.font"), "live drawing uses the grid sizing font")
     check(offline.contains("TerminalSession.font"), "offline drawing uses the grid sizing font")
 }
@@ -39,8 +42,8 @@ func testTerminalDrawingSharesNerdFont() throws {
 /// A cell size off the pixel grid puts every colored background fill on a subpixel boundary,
 /// which antialiases into a faint line between each letter of a prompt segment.
 func testTerminalCellSizeSnapsToPixels() {
-    // 0xProto Nerd Font Mono at 12pt measures 7.44 × 14.40 — fractional at every scale.
-    let raw = CGSize(width: 7.44, height: 14.40)
+    // 0xProto Nerd Font Mono at 13pt measures 8.06 × 15.60 — fractional at every scale.
+    let raw = CGSize(width: 8.06, height: 15.60)
     for scale in [CGFloat(1), 2, 3] {
         let cell = CGSize(width: TerminalMetrics.snapToPixels(raw.width, screenScale: scale),
                           height: TerminalMetrics.snapToPixels(raw.height, screenScale: scale))
@@ -98,11 +101,32 @@ func testTerminalViewIsUnscaledAndCrisp() throws {
     let flyoutViews = try String(contentsOfFile: "Sources/TerminalFlyoutViews.swift", encoding: .utf8)
     let live = try String(contentsOfFile: "Sources/TerminalView.swift", encoding: .utf8)
     check(flyoutViews.contains("TerminalGeometry.viewportRect("), "TerminalView is positioned in unscaled viewport coords")
-    check(live.contains("override var isOpaque: Bool { true }"), "TerminalKeyView declares itself opaque")
-    check(live.contains("setShouldSmoothFonts(false)"), "CoreGraphics font smoothing is disabled on dark background")
+    check(live.contains("override var isOpaque: Bool { false }"), "TerminalKeyView lets the glass underlay show through")
+    check(live.contains("setShouldSmoothFonts(false)"), "CoreGraphics font smoothing is disabled so thin strokes stay crisp")
     check(live.contains("CTLineDraw"), "live terminal draws glyphs with CoreText")
     check(live.contains("0xE0B0"), "built-in Powerline triangles are drawn pixel-exact")
     check(live.contains("cellData.inverse") && live.contains("cellData.underline"), "live view renders inverse and underline")
+}
+
+/// The viewport is transparent over the glass underlay; only explicit ANSI backgrounds paint, and glyphs
+/// on transparent cells get a dark halo so they stay crisp over a bright wallpaper.
+func testTerminalDrawsOnGlass() throws {
+    let live = try String(contentsOfFile: "Sources/TerminalView.swift", encoding: .utf8)
+    let offline = try String(contentsOfFile: "Sources/TerminalOfflineRenderer.swift", encoding: .utf8)
+    let frame = try String(contentsOfFile: "Sources/TerminalFlyoutViews.swift", encoding: .utf8)
+
+    let viewport = live.slice(from: "if overGlass", to: "// Pass 1:")
+    check(viewport?.contains("context.clear(bounds)") == true,
+          "over glass the viewport clears to transparent instead of painting black")
+    check(viewport?.contains("context.fill(bounds)") == true,
+          "without glass a dark backing keeps terminal text readable")
+    check(frame.contains("overGlass: model.cfg.glass.on"), "the viewport follows the glass setting")
+    check(live.contains("context.setShadow("), "glyphs on transparent cells cast a dark halo")
+    check(live.contains("TerminalPalette.ink(on:"), "inverse cells pick ink that contrasts with their pill")
+    check(!offline.contains("ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))"),
+          "offline renders match the transparent viewport instead of painting solid black")
+    check(frame.contains("if !model.cfg.glass.on"),
+          "the opaque backing is kept only when glass is off, so the terminal stays readable")
 }
 
 func testTerminalSessionUsesTypographicLineHeight() throws {

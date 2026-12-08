@@ -28,11 +28,11 @@ final class TerminalSession: ObservableObject {
 
     var screen: TerminalScreen { emulator.screen }
 
-    static let font = NSFont(name: "0xProto Nerd Font Mono", size: 12)
-        ?? NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-    static let boldFont = NSFont(name: "0xProtoNFM-Bold", size: 12)
+    static let font = NSFont(name: "0xProto Nerd Font Mono", size: 13)
+        ?? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+    static let boldFont = NSFont(name: "0xProtoNFM-Bold", size: 13)
         ?? NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
-    static let italicFont = NSFont(name: "0xProtoNFM-Italic", size: 12)
+    static let italicFont = NSFont(name: "0xProtoNFM-Italic", size: 13)
         ?? NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
     static let boldItalicFont = NSFontManager.shared.convert(boldFont, toHaveTrait: .italicFontMask)
 
