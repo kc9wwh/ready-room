@@ -3,9 +3,9 @@ import Foundation
 let quickLaunchTests: [(String, () throws -> Void)] = [
     ("testShellArgv", testShellArgv),
     ("testClaudeArgv", testClaudeArgv),
+    ("testAntigravityArgv", testAntigravityArgv),
     ("testOpenCodeArgv", testOpenCodeArgv),
     ("testQuickLaunchSwitching", testQuickLaunchSwitching),
-    ("testAntigravityLocation", testAntigravityLocation),
 ]
 
 func testShellArgv() {
@@ -35,6 +35,16 @@ func testOpenCodeArgv() {
     check(QuickLaunch.openCode.label == "OPEN CODE", "label \(QuickLaunch.openCode.label)")
 }
 
+func testAntigravityArgv() {
+    let argv = QuickLaunch.antigravity.argv
+    check(Array(argv.prefix(4)) == ["/bin/zsh", "-l", "-i", "-c"], "prefix \(argv)")
+    let command = argv.last ?? ""
+    check(command.contains("export PATH=\"$HOME/.gemini/bin:$PATH\""), "finds agy outside the login PATH: \(command)")
+    check(command.contains("command -v agy"), "checks agy: \(command)")
+    check(command.contains("exec agy"), "execs agy: \(command)")
+    check(QuickLaunch.antigravity.label == "GEMINI", "label \(QuickLaunch.antigravity.label)")
+}
+
 func testQuickLaunchSwitching() {
     typealias R = QuickLaunchRules
     check(R.action(for: .shell, current: nil, isOpen: false) == .open(.shell), "no session opens one")
@@ -42,13 +52,5 @@ func testQuickLaunchSwitching() {
     check(R.action(for: .claude, current: .claude, isOpen: false) == .resume, "same launcher, minimized: resumes")
     check(R.action(for: .openCode, current: .claude, isOpen: true) == .replace(.openCode), "different launcher replaces")
     check(R.action(for: .shell, current: .openCode, isOpen: false) == .replace(.shell), "different launcher replaces a minimized one")
-}
-
-func testAntigravityLocation() {
-    let home = "/Users/josh"
-    let urls = AntigravityLocation.candidates(home: home)
-    check(urls.map(\.path) == ["/Applications/Antigravity.app", "\(home)/Applications/Antigravity.app"], "order \(urls)")
-    check(AntigravityLocation.findApplication(home: home) { $0 == urls[1].path }?.path == urls[1].path, "user app")
-    check(AntigravityLocation.findApplication(home: home) { _ in false } == nil, "none found")
-    check(AntigravityLocation.bundleIdentifier == "com.google.antigravity", "bundle id")
+    check(R.action(for: .antigravity, current: .openCode, isOpen: true) == .replace(.antigravity), "GEMINI replaces too")
 }

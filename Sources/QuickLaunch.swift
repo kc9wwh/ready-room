@@ -4,12 +4,14 @@ import Foundation
 enum QuickLaunch: String, CaseIterable, Equatable {
     case shell
     case claude
+    case antigravity
     case openCode
 
     var label: String {
         switch self {
         case .shell: return "TUI"
         case .claude: return "CLAUDE"
+        case .antigravity: return "GEMINI"
         case .openCode: return "OPEN CODE"
         }
     }
@@ -18,6 +20,7 @@ enum QuickLaunch: String, CaseIterable, Equatable {
         switch self {
         case .shell: return "Open a terminal"
         case .claude: return "Open Claude Code in the terminal"
+        case .antigravity: return "Open the Antigravity CLI in the terminal"
         case .openCode: return "Open OpenCode in the terminal"
         }
     }
@@ -27,18 +30,21 @@ enum QuickLaunch: String, CaseIterable, Equatable {
         switch self {
         case .shell: return ["/bin/zsh", "-l", "-i"]
         case .claude: return Self.cliArgv("claude")
+        case .antigravity: return Self.cliArgv("agy", path: ["$HOME/.gemini/bin"])
         case .openCode: return Self.cliArgv("opencode")
         }
     }
 
-    static func cliArgv(_ binary: String) -> [String] {
-        ["/bin/zsh", "-l", "-i", "-c", cliCommand(binary)]
+    static func cliArgv(_ binary: String, path: [String] = []) -> [String] {
+        ["/bin/zsh", "-l", "-i", "-c", cliCommand(binary, path: path)]
     }
 
     /// Runs the CLI, or says it's missing and leaves a shell open, so the flyout never closes without a word.
-    static func cliCommand(_ binary: String) -> String {
-        """
-        if command -v \(binary) >/dev/null 2>&1; then
+    /// `path` entries are prepended for CLIs installed outside the login PATH.
+    static func cliCommand(_ binary: String, path: [String] = []) -> String {
+        let pathLine = path.isEmpty ? "" : "export PATH=\"\(path.joined(separator: ":")):$PATH\"\n"
+        return """
+        \(pathLine)if command -v \(binary) >/dev/null 2>&1; then
           exec \(binary)
         else
           printf '%s\\n' '\(binary) not found on PATH.'
@@ -63,21 +69,5 @@ enum QuickLaunchRules {
         guard let current else { return .open(requested) }
         guard current == requested else { return .replace(requested) }
         return isOpen ? .minimize : .resume
-    }
-}
-
-/// Where the GEMINI button finds Antigravity: by the installed app's bundle id first, then these paths.
-enum AntigravityLocation {
-    static let bundleIdentifier = "com.google.antigravity"
-    static let appName = "Antigravity"
-
-    /// The system Applications folder first, then the user's.
-    static func candidates(home: String) -> [URL] {
-        ["/Applications/\(appName).app", "\(home)/Applications/\(appName).app"]
-            .map { URL(fileURLWithPath: $0) }
-    }
-
-    static func findApplication(home: String, exists: (String) -> Bool) -> URL? {
-        candidates(home: home).first { exists($0.path) }
     }
 }

@@ -85,8 +85,10 @@ enum TerminalKeys {
     private static func controlBytes(for characters: String) -> Data? {
         guard let scalar = characters.unicodeScalars.first else { return nil }
         let value = scalar.value
-        if value == 0x20 || value == 0x00 { return Data([0x00]) }
-        if value == 0x3F || value == 0x7F { return Data([0x7F]) }
+        // AppKit already turns Ctrl+letter into its control character (Ctrl+P is U+0010), so pass those through.
+        if value < 0x20 || value == 0x7F { return Data([UInt8(value)]) }
+        if value == 0x20 { return Data([0x00]) }
+        if value == 0x3F { return Data([0x7F]) }
         if value >= 0x40 && value <= 0x5F { return Data([UInt8(value - 0x40)]) }
         if value >= 0x60 && value <= 0x7E { return Data([UInt8(value - 0x60)]) }
         return nil

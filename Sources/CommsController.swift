@@ -220,14 +220,14 @@ final class CommsController {
                                         missions: missions, debrief: debrief, daxPanel: daxPanel, layer: .content,
                                         onTUI: { [weak self] in self?.openTerminal(.shell) },
                                         onClaude: { [weak self] in self?.openTerminal(.claude) },
-                                        onGemini: { [weak self] in self?.openAntigravity() },
+                                        onGemini: { [weak self] in self?.openTerminal(.antigravity) },
                                         onOpenCode: { [weak self] in self?.openTerminal(.openCode) },
                                         onMissionLogs: { [weak self] in self?.openMissionLogs() }),
             glass: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
                                       missions: missions, debrief: debrief, daxPanel: daxPanel, layer: .underlay,
                                       onTUI: { [weak self] in self?.openTerminal(.shell) },
                                       onClaude: { [weak self] in self?.openTerminal(.claude) },
-                                      onGemini: { [weak self] in self?.openAntigravity() },
+                                      onGemini: { [weak self] in self?.openTerminal(.antigravity) },
                                       onOpenCode: { [weak self] in self?.openTerminal(.openCode) },
                                       onMissionLogs: { [weak self] in self?.openMissionLogs() }),
             width: CGFloat(app.cfg.width),
@@ -431,25 +431,6 @@ final class CommsController {
             self.applyFloat()
         }
         return flyout
-    }
-
-    /// GEMINI: brings Antigravity to the front, by its bundle id or, failing that, from Applications.
-    private func openAntigravity() {
-        let workspace = NSWorkspace.shared
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let app = workspace.urlForApplication(withBundleIdentifier: AntigravityLocation.bundleIdentifier)
-            ?? AntigravityLocation.findApplication(home: home) { FileManager.default.fileExists(atPath: $0) }
-        guard let app else {
-            NSLog("Ready Room: %@.app not found", AntigravityLocation.appName)
-            return
-        }
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        workspace.openApplication(at: app, configuration: configuration) { _, error in
-            if let error {
-                NSLog("Ready Room: couldn't open %@: %@", AntigravityLocation.appName, error.localizedDescription)
-            }
-        }
     }
 
     private func closeTerminal() {

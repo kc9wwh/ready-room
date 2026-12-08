@@ -314,15 +314,15 @@ struct QuickAccessButtons: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            row { tui; launcher(.claude, onClaude); launcher("GEMINI", "Open Antigravity", onGemini); launcher(.openCode, onOpenCode) }
+            row { tui; launcher(.claude, onClaude); launcher(.antigravity, onGemini); launcher(.openCode, onOpenCode) }
             VStack(alignment: .leading, spacing: 6) {
                 row { tui; launcher(.claude, onClaude) }
-                row { launcher("GEMINI", "Open Antigravity", onGemini); launcher(.openCode, onOpenCode) }
+                row { launcher(.antigravity, onGemini); launcher(.openCode, onOpenCode) }
             }
             VStack(alignment: .leading, spacing: 6) {
                 tui
                 launcher(.claude, onClaude)
-                launcher("GEMINI", "Open Antigravity", onGemini)
+                launcher(.antigravity, onGemini)
                 launcher(.openCode, onOpenCode)
             }
         }
@@ -345,13 +345,6 @@ struct QuickAccessButtons: View {
     private func launcher(_ launch: QuickLaunch, _ action: @escaping () -> Void) -> some View {
         TodoPill(theme: theme, label: launch.label, hex: theme.hexValue("pillNext"), on: true, action: action)
             .help(launch.tooltip)
-            .fixedSize()
-    }
-
-    /// GEMINI opens Antigravity, so it has no terminal launch of its own.
-    private func launcher(_ label: String, _ tooltip: String, _ action: @escaping () -> Void) -> some View {
-        TodoPill(theme: theme, label: label, hex: theme.hexValue("pillNext"), on: true, action: action)
-            .help(tooltip)
             .fixedSize()
     }
 
