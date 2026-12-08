@@ -16,6 +16,7 @@ let commsSupportTests: [(String, () throws -> Void)] = [
     ("testClaudeArguments", testClaudeArguments),
     ("testArgumentsWithMissions", testArgumentsWithMissions),
     ("testMissionGuideSaysHowToRedo", testMissionGuideSaysHowToRedo),
+    ("testMissionGuideSaysToUseThePanel", testMissionGuideSaysToUseThePanel),
     ("testArgumentsWithoutMissions", testArgumentsWithoutMissions),
     ("testDaxTurnsReadFreely", testDaxTurnsReadFreely),
     ("testAllowReadsGoogle", testAllowReadsGoogle),
@@ -211,6 +212,14 @@ func testMissionGuideSaysHowToRedo() {
     check(guide.contains("message_mission"), "guide doesn't name message_mission")
     check(guide.contains("Never start a second mission"), "guide allows duplicate missions")
     check(guide.contains("Don't name a save path"), "guide lets her name save paths")
+}
+
+/// Read the tables aloud once already; the guide names the tool and says the LOG isn't the panel.
+func testMissionGuideSaysToUseThePanel() {
+    let guide = ClaudeRunner.missionGuide
+    check(guide.contains("show_panel"), "guide doesn't name show_panel")
+    check(guide.contains("is not the panel"), "guide doesn't say the reply text isn't the panel")
+    check(guide.contains("Never read a table"), "guide allows reading tables aloud")
 }
 
 func testArgumentsWithoutMissions() {
