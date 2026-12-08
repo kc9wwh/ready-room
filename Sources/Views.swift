@@ -862,7 +862,7 @@ struct AgendaPanel: View {
         let now = model.now
         let isNow = !e.allDay && e.start <= now && e.end > now
         let isNext = model.nextEvent?.id == e.id
-        let join = model.joinable?.id == e.id
+        let join = model.isJoinable(e)
         let pillRole = isNow ? "pillNow" : isNext ? "pillNext" : e.allDay ? "pillAllDay" : "pill"
         let h24 = model.cfg.hour24
         let tentative = e.rsvp == .tentative || e.rsvp == .pending

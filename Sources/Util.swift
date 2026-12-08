@@ -154,6 +154,14 @@ func duration(_ seconds: TimeInterval) -> String {
     return "\(h / 24)D \(h % 24)H"
 }
 
+/// Whether a meeting offers JOIN at `now`: it has a link, and it is in progress or starts within 10 minutes.
+/// Every meeting that qualifies gets one, even when several run at the same time.
+func canJoin(start: Date, end: Date, allDay: Bool, hasLink: Bool, now: Date) -> Bool {
+    guard !allDay, hasLink else { return false }
+    if start <= now && end > now { return true }
+    return start > now && start.timeIntervalSince(now) < 600
+}
+
 /// 1000 per year since 1946 plus the fraction of the current year (2026-12-03 ≈ 80922).
 func stardate(_ d: Date) -> String {
     let cal = Calendar.current
