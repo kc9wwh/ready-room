@@ -7,6 +7,7 @@ let missionLogTests: [(String, () throws -> Void)] = [
     ("testMissionLogFilter", testMissionLogFilter),
     ("testMissionLogScan", testMissionLogScan),
     ("testMarkdownBlocks", testMarkdownBlocks),
+    ("testMarkdownTable", testMarkdownTable),
 ]
 
 private func logRoot() -> String {
@@ -113,4 +114,28 @@ func testMarkdownBlocks() {
                      .bullet(text: "one", depth: 0), .bullet(text: "two", depth: 0),
                      .code(text: "code"), .quote(text: "quote"), .paragraph(text: "plain")],
           "blocks \(blocks)")
+}
+
+func testMarkdownTable() {
+    let blocks = MissionMarkdown.blocks("""
+    intro
+
+    | Name | State | Note |
+    | --- | :---: | ---: |
+    | Ring | good | one |
+    | Mesh | bad | two |
+
+    after
+    """)
+    check(blocks == [.paragraph(text: "intro"),
+                     .table(headers: ["Name", "State", "Note"],
+                            rows: [["Ring", "good", "one"], ["Mesh", "bad", "two"]]),
+                     .paragraph(text: "after")], "table \(blocks)")
+
+    // A pipe alone isn't a table: the dash row is what makes it one.
+    check(MissionMarkdown.blocks("a | b") == [.paragraph(text: "a | b")], "no separator, no table")
+
+    // Rows are padded or trimmed to the header's columns.
+    check(MissionMarkdown.blocks("| a | b |\n| --- | --- |\n| 1 |\n| 2 | 3 | 4 |") ==
+          [.table(headers: ["a", "b"], rows: [["1", ""], ["2", "3"]])], "row widths")
 }
