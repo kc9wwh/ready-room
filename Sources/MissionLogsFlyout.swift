@@ -51,13 +51,11 @@ final class MissionLogsFlyoutState: ObservableObject, FlyoutAnimating {
 
 @MainActor
 final class MissionLogsFlyoutWindow {
-    static let panelWidth: CGFloat = 430
-    static let panelHeight: CGFloat = 500
-
     private let model: Model
     private let state: MissionLogsFlyoutState
     private let window: FlyoutWindow
     private var watch: AnyCancellable?
+    private var watchSelection: AnyCancellable?
     private var shown = false
     private var commsPanel = CGRect.zero
     private var anchorY: CGFloat = 0
@@ -74,6 +72,10 @@ final class MissionLogsFlyoutWindow {
         window.onDisplaced = { [weak state] in state?.close() }
         watch = state.$isOpen.removeDuplicates().sink { [weak self] open in
             DispatchQueue.main.async { self?.show(open) }
+        }
+        // The reader is larger than the list, so opening one grows the panel (and going back shrinks it).
+        watchSelection = state.$selectedID.removeDuplicates().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.layout(animated: true) }
         }
     }
 
@@ -112,16 +114,26 @@ final class MissionLogsFlyoutWindow {
     }
 
     /// Frames the window left of COMMS and centers the panel on the MISSION LOGS button, kept on screen.
-    private func layout() {
-        guard let screen else { return }
+    /// The list stays compact; the in-place reader for a log takes the larger size.
+    private func layout(animated: Bool = false) {
+        guard shown, let screen else { return }
         let s = CGFloat(model.cfg.scale)
         let win = window.coverLeft(of: commsPanel, on: screen)
-        let size = CGSize(width: min(Self.panelWidth * s, max(0, win.width - FlyoutWindow.connector * s)),
-                          height: min(Self.panelHeight * s, win.height))
-        let x = win.maxX - (FlyoutWindow.connector + Self.panelWidth) * s
+        let size = MissionLogsMetrics.panelSize(reading: state.selectedID != nil, scale: s,
+                                                window: win.size, connector: FlyoutWindow.connector)
+        let x = MissionLogsMetrics.panelX(rightEdge: win.maxX, connector: FlyoutWindow.connector,
+                                          width: size.width, scale: s)
         let rect = TodoGeometry.detailRect(anchorY: anchorY, x: x, size: size, bounds: win)
-        state.scale = s
-        state.anchorY = win.maxY - anchorY
-        state.panelRect = CGRect(x: rect.minX - win.minX, y: win.maxY - rect.maxY, width: rect.width, height: rect.height)
+        let apply = {
+            self.state.scale = s
+            self.state.anchorY = win.maxY - self.anchorY
+            self.state.panelRect = CGRect(x: rect.minX - win.minX, y: win.maxY - rect.maxY,
+                                          width: rect.width, height: rect.height)
+        }
+        if animated {
+            withAnimation(.easeOut(duration: FlyoutWindow.growDuration)) { apply() }
+        } else {
+            apply()
+        }
     }
 }

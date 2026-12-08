@@ -282,8 +282,8 @@ enum MissionLogScanner {
     }
 }
 
-/// The debrief body as readable blocks: headings, bullets, quotes, code and paragraphs. Foundation only, so the
-/// reader's layout can be checked in the test build.
+/// The debrief body as readable blocks: headings, bullets, quotes, code, tables and paragraphs. Foundation only,
+/// so the reader's layout can be checked in the test build.
 enum MissionMarkdown {
     enum Block: Equatable {
         case heading(level: Int, text: String)
@@ -291,6 +291,7 @@ enum MissionMarkdown {
         case quote(text: String)
         case code(text: String)
         case rule
+        case table(headers: [String], rows: [[String]])
         case paragraph(text: String)
     }
 
@@ -307,7 +308,10 @@ enum MissionMarkdown {
             paragraph = []
         }
 
-        for line in lines {
+        var i = 0
+        while i < lines.count {
+            let line = lines[i]
+            i += 1
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if var body = code {
                 if trimmed.hasPrefix("```") { out.append(.code(text: body.joined(separator: "\n"))); code = nil }
@@ -322,6 +326,25 @@ enum MissionMarkdown {
                 continue
             }
             if trimmed == "---" || trimmed == "***" || trimmed == "___" { flush(); out.append(.rule); continue }
+            // A pipe row with a dash row under it: the header, then rows until a blank or pipe-less line.
+            if trimmed.contains("|"), i < lines.count, isTableSeparator(lines[i]) {
+                flush()
+                var headers = cells(trimmed)
+                i += 1
+                var rows: [[String]] = []
+                while i < lines.count {
+                    let rowLine = lines[i].trimmingCharacters(in: .whitespaces)
+                    guard !rowLine.isEmpty, rowLine.contains("|") else { break }
+                    var row = cells(rowLine)
+                    if row.count < headers.count { row += Array(repeating: "", count: headers.count - row.count) }
+                    if row.count > headers.count { row = Array(row.prefix(headers.count)) }
+                    rows.append(row)
+                    i += 1
+                }
+                if headers.isEmpty { headers = [""] }
+                out.append(.table(headers: headers, rows: rows))
+                continue
+            }
             let depth = (line.prefix(while: { $0 == " " }).count) / 2
             if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("+ ") {
                 flush()
@@ -343,6 +366,26 @@ enum MissionMarkdown {
         if let body = code, !body.isEmpty { out.append(.code(text: body.joined(separator: "\n"))) }
         flush()
         return out
+    }
+
+    /// The cells of a pipe row, with the outer pipes and each cell's padding removed.
+    private static func cells(_ line: String) -> [String] {
+        var row = line.trimmingCharacters(in: .whitespaces)
+        if row.hasPrefix("|") { row.removeFirst() }
+        if row.hasSuffix("|") { row.removeLast() }
+        return row.split(separator: "|", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
+    /// `---`, `:---`, `---:` and `:---:`, the row that turns the line above it into a table header.
+    private static func isTableSeparator(_ line: String) -> Bool {
+        let row = cells(line)
+        guard !row.isEmpty else { return false }
+        return row.allSatisfy { cell in
+            let dashes = cell.replacingOccurrences(of: " ", with: "")
+                .trimmingCharacters(in: CharacterSet(charactersIn: ":"))
+            return !dashes.isEmpty && dashes.allSatisfy { $0 == "-" }
+        }
     }
 
     private static func headingLevel(_ line: String) -> Int? {

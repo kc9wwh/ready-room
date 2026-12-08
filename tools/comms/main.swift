@@ -721,14 +721,22 @@ func renderMissionLogScenes(model: Model, out: String) {
     state.drawn = true
     state.phase = .open
     state.scale = 1
-    state.panelRect = CGRect(x: MissionLogsScene.width - FlyoutWindow.connector - MissionLogsFlyoutWindow.panelWidth,
-                             y: (MissionLogsScene.height - MissionLogsFlyoutWindow.panelHeight) / 2,
-                             width: MissionLogsFlyoutWindow.panelWidth, height: MissionLogsFlyoutWindow.panelHeight)
-    state.anchorY = MissionLogsScene.height / 2
+    func placeLogsPanel() {
+        let window = CGSize(width: MissionLogsScene.width, height: MissionLogsScene.height)
+        let size = MissionLogsMetrics.panelSize(reading: state.selectedID != nil, scale: 1,
+                                                window: window, connector: FlyoutWindow.connector)
+        state.panelRect = CGRect(x: MissionLogsMetrics.panelX(rightEdge: window.width,
+                                                              connector: FlyoutWindow.connector,
+                                                              width: size.width, scale: 1),
+                                 y: (window.height - size.height) / 2, width: size.width, height: size.height)
+        state.anchorY = window.height / 2
+    }
+    placeLogsPanel()
     render(MissionLogsScene(model: model, state: state), width: MissionLogsScene.width, height: MissionLogsScene.height,
            crop: MissionLogsScene.height, scale: 2, to: "\(out)/comms-mission-logs.png")
     if let first = state.logs.first {
         state.select(first.id)
+        placeLogsPanel()
         render(MissionLogsScene(model: model, state: state), width: MissionLogsScene.width, height: MissionLogsScene.height,
                crop: MissionLogsScene.height, scale: 2, to: "\(out)/comms-mission-logs-reader.png")
     }

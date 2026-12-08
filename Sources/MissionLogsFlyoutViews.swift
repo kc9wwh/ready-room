@@ -243,10 +243,43 @@ struct MissionLogBody: View {
                 .fixedSize(horizontal: false, vertical: true)
         case .rule:
             Rectangle().fill(theme("lineDim")).frame(height: 2)
+        case .table(let headers, let rows):
+            table(headers, rows)
         case .paragraph(let text):
             rich(text).font(lfont(13)).foregroundColor(theme("text"))
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// A bordered grid: an accent header row and alternating body rows, each column sharing the width evenly.
+    private func table(_ headers: [String], _ rows: [[String]]) -> some View {
+        VStack(spacing: 0) {
+            tableRow(headers, header: true)
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, cells in
+                Rectangle().fill(theme("lineDim")).frame(height: 1)
+                tableRow(cells, header: false)
+                    .background(index.isMultiple(of: 2) ? Color.clear : theme("lineDim").opacity(0.12))
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(theme("lineDim"), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .padding(.vertical, 2)
+    }
+
+    private func tableRow(_ cells: [String], header: Bool) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
+                rich(cell)
+                    .font(header ? lfont(12, 600) : lfont(13))
+                    .tracking(header ? 0.6 : 0)
+                    .foregroundColor(header ? theme("accent") : theme("text"))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 5).padding(.horizontal, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(header ? theme("lineDim").opacity(0.35) : Color.clear)
     }
 
     /// Markdown's inline styling where it reads, plain text where it doesn't.

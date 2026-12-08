@@ -374,7 +374,7 @@ struct TodoPanelFrame<Content: View>: View {
     }
 
     /// The same backdrop the panel uses: glass, or the blur and tint from `layout`.
-    private var backdrop: some View { PanelBackdrop(cfg: cfg, elbow: elbow) }
+    private var backdrop: some View { PanelBackdrop(cfg: cfg, elbow: elbow, railOnRight: railTrailing) }
 }
 
 /// A small LCARS button pill.

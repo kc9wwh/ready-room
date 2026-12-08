@@ -28,11 +28,11 @@ struct PanelBackdrop: View {
     var body: some View {
         if cfg.glass.on {
             if layer != .content {
-                let shape = railOnRight
-                    ? UnevenRoundedRectangle(topLeadingRadius: cap, bottomLeadingRadius: cap,
-                                             bottomTrailingRadius: elbow, topTrailingRadius: elbow)
-                    : UnevenRoundedRectangle(topLeadingRadius: elbow, bottomLeadingRadius: elbow,
-                                             bottomTrailingRadius: cap, topTrailingRadius: cap)
+                let radii = TodoGeometry.outline(railOnRight: railOnRight, elbow: elbow, cap: cap)
+                let shape = UnevenRoundedRectangle(topLeadingRadius: radii.topLeading,
+                                                   bottomLeadingRadius: radii.bottomLeading,
+                                                   bottomTrailingRadius: radii.bottomTrailing,
+                                                   topTrailingRadius: radii.topTrailing)
                 glass(shape).overlay(shape.fill(Color.black.opacity(cfg.glass.tint)))
             }
         } else if layer != .underlay && (cfg.backdropOpacity > 0 || cfg.backdropBlur > 0) {

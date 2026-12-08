@@ -20,5 +20,20 @@ enum TodoGeometry {
         return CGRect(x: clamp(x, bounds.minX, bounds.maxX - size.width), y: y, width: size.width, height: h)
     }
 
+    /// Corner radii of a panel's outline: the rail's elbows on its side, round caps on the other.
+    struct PanelOutline: Equatable {
+        let topLeading: CGFloat
+        let bottomLeading: CGFloat
+        let bottomTrailing: CGFloat
+        let topTrailing: CGFloat
+    }
+
+    /// The outline radii for a panel whose rail is on the left or the right.
+    static func outline(railOnRight: Bool, elbow: CGFloat, cap: CGFloat) -> PanelOutline {
+        railOnRight
+            ? PanelOutline(topLeading: cap, bottomLeading: cap, bottomTrailing: elbow, topTrailing: elbow)
+            : PanelOutline(topLeading: elbow, bottomLeading: elbow, bottomTrailing: cap, topTrailing: cap)
+    }
+
     private static func clamp(_ v: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat { max(lo, min(v, max(lo, hi))) }
 }

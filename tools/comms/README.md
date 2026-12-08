@@ -12,7 +12,7 @@ Writes `comms-<state>.png` (1580×800): the top of the panel with the flyout out
 
 Also writes the side panel (3456×2234) in each state as `comms-panel-<state>.png`, including away mission cards: every card state, five at once with DEBRIEF red and cleared (`missions`), six started so the newest five show, one waiting for approval and one queued (`missions-live`), and the debrief display open beside the side panel (`debrief-standby`, `debrief-speaking`, `debrief-working`, `debrief-fault`). `comms-mission-light.png` is the COMMS row with a card waiting.
 
-Also writes the MISSION LOGS pop-out (2400×1600) as `comms-mission-logs.png` (the searchable list, opening leftward from the side panel) and `comms-mission-logs-reader.png` (one debrief open in place). Its sample briefs go to the scratch folder only.
+Also writes the MISSION LOGS pop-out (2400×1600) as `comms-mission-logs.png` (the searchable list, opening leftward from the side panel) and `comms-mission-logs-reader.png` (one debrief open in the larger in-place reader). Its sample briefs go to the scratch folder only.
 
 Also writes the Dax ops sub-panel beside the side panel (3456×2234): a dispatch receipt with a live team and a finished prep mission (`ops-dispatch`), a queued approval with the full command (`ops-approval`), and a structured status brief with telemetry fields, checkboxes, tagged items and links (`ops-brief`).
 
