@@ -25,7 +25,8 @@ struct TerminalFlyoutRoot: View {
                     }
                     .flyoutScaled(size: r.size, scale: s)
                     if layer != .underlay {
-                        TerminalView(session: session, bracketedPaste: session.screen.bracketedPaste) { session.close() }
+                        TerminalView(session: session, bracketedPaste: session.screen.bracketedPaste,
+                                     overGlass: model.cfg.glass.on) { session.close() }
                             .frame(width: viewport.width, height: viewport.height)
                             .offset(x: viewport.minX - r.minX, y: viewport.minY - r.minY)
                             .opacity(state.phase == .open ? 1 : 0)
@@ -76,7 +77,7 @@ struct TerminalGrow: ViewModifier {
 
 /// The terminal panel's LCARS frame: one composited shell (top bar with `CLOSE ✕`, right `TUI`/`ZSH` rail,
 /// sleek 20pt bottom bar, concave inner corners, and connector arm) casting a single unified shadow over the
-/// black display and glass backdrop.
+/// terminal display and its glass backdrop.
 struct TerminalPanelFrame<Content: View>: View {
     @ObservedObject var model: Model
     var onClose: (() -> Void)? = nil
@@ -99,14 +100,17 @@ struct TerminalPanelFrame<Content: View>: View {
             Color.clear.background { backdrop }
         } else {
             ZStack(alignment: .topLeading) {
-                Color.black
-                    .padding(.top, TerminalMetrics.frameBarHeight)
-                    .padding(.bottom, TerminalMetrics.frameBarHeight)
-                    .padding(.leading, LCARSMetrics.capRadius)
-                    .padding(.trailing, rail)
-                    .opacity(contentShown ? 1 : 0)
-                    .animation(.easeIn(duration: 0.1).delay(contentShown ? 0.2 : 0), value: contentShown)
-                    .allowsHitTesting(false)
+                if !model.cfg.glass.on {
+                    // No glass: keep a dark backing so terminal text stays readable.
+                    Color.black
+                        .padding(.top, TerminalMetrics.frameBarHeight)
+                        .padding(.bottom, TerminalMetrics.frameBarHeight)
+                        .padding(.leading, LCARSMetrics.capRadius)
+                        .padding(.trailing, rail)
+                        .opacity(contentShown ? 1 : 0)
+                        .animation(.easeIn(duration: 0.1).delay(contentShown ? 0.2 : 0), value: contentShown)
+                        .allowsHitTesting(false)
+                }
 
                 content
                     .padding(.top, insets.top)

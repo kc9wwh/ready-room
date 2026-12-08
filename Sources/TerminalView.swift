@@ -56,6 +56,13 @@ enum TerminalPalette {
         let (r, g, b) = defaultForegroundRGBA
         return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
     }
+
+    /// Dark ink on a light pill, light ink on a dark one: inverse cells with no background of their own.
+    static func ink(on color: NSColor) -> NSColor {
+        guard let c = color.usingColorSpace(.sRGB) else { return .black }
+        let luminance = 0.2126 * c.redComponent + 0.7152 * c.greenComponent + 0.0722 * c.blueComponent
+        return luminance > 0.55 ? .black : .white
+    }
 }
 
 /// AppKit first-responder view that draws the terminal grid and forwards typed bytes to the session.
@@ -64,9 +71,11 @@ final class TerminalKeyView: NSView {
     var send: ((Data) -> Void)?
     var close: (() -> Void)?
     var bracketedPaste = false
+    /// Draw over the glass underlay. Off: paint a dark backing so text stays readable.
+    var overGlass = true
 
     override var acceptsFirstResponder: Bool { true }
-    override var isOpaque: Bool { true }
+    override var isOpaque: Bool { false }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -242,10 +251,18 @@ final class TerminalKeyView: NSView {
         defer { context.restoreGState() }
         // Halo or shadow margins can expand dirtyRect beyond bounds; stay inside the viewport.
         context.clip(to: bounds)
+        if overGlass {
+            // Transparent over the glass underlay: clear instead of painting a background.
+            context.clear(bounds)
+        } else {
+            // No glass: keep a dark backing so text stays readable.
+            context.setFillColor(NSColor.black.cgColor)
+            context.fill(bounds)
+        }
 
         context.setAllowsAntialiasing(true)
         context.setShouldAntialias(true)
-        // Disable subpixel/dilation font smoothing so thin strokes on black match iTerm2.
+        // Disable subpixel/dilation font smoothing so thin strokes stay crisp on glass or black.
         context.setAllowsFontSmoothing(false)
         context.setShouldSmoothFonts(false)
         context.setAllowsFontSubpixelPositioning(true)
@@ -258,9 +275,6 @@ final class TerminalKeyView: NSView {
         let ascent = CTFontGetAscent(ctBase)
         let descent = CTFontGetDescent(ctBase)
         let baselineOffset = floor((descent + max(0, cell.height - (ascent + descent)) / 2) * scale) / scale
-
-        context.setFillColor(NSColor.black.cgColor)
-        context.fill(bounds)
 
         // Pass 1: coalesce contiguous horizontal background runs per row so pills have zero subpixel seams
         // and glyphs in pass 2 can overhang cleanly without being clipped by adjacent cells.
@@ -324,7 +338,8 @@ final class TerminalKeyView: NSView {
                 guard hasChar || cellData.underline else { continue }
                 let rect = TerminalGeometry.contentCellRect(row: row, col: col, cellSize: cell,
                                                             contentHeight: bounds.height, topDown: false)
-                let fg = resolvedColors(for: cellData).fg
+                let colors = resolvedColors(for: cellData)
+                let fg = colors.fg
                 if hasChar {
                     if !drawPowerline(cellData.char, in: rect, fg: fg, scale: scale, context: context) {
                         let font = TerminalSession.font(bold: cellData.bold, italic: cellData.italic)
@@ -335,7 +350,17 @@ final class TerminalKeyView: NSView {
                         let attrStr = CFAttributedStringCreate(kCFAllocatorDefault, cellData.char as CFString, attrs)!
                         let line = CTLineCreateWithAttributedString(attrStr)
                         context.textPosition = CGPoint(x: rect.minX, y: rect.minY + baselineOffset)
-                        CTLineDraw(line, context)
+                        if colors.bg == nil {
+                            // Transparent cell over glass: a dark halo keeps the glyph crisp on a bright
+                            // wallpaper. Solid ANSI fills and Powerline pills draw without it.
+                            context.saveGState()
+                            context.setShadow(offset: CGSize(width: 0, height: -1), blur: 2.5,
+                                              color: NSColor.black.withAlphaComponent(0.85).cgColor)
+                            CTLineDraw(line, context)
+                            context.restoreGState()
+                        } else {
+                            CTLineDraw(line, context)
+                        }
                     }
                 }
                 if cellData.underline {
@@ -363,7 +388,8 @@ final class TerminalKeyView: NSView {
         var fg: NSColor
         let bg: NSColor?
         if cellData.inverse {
-            fg = baseBg ?? NSColor.black
+            // No background of its own: the pill is the foreground color, so pick ink that reads on it.
+            fg = baseBg ?? TerminalPalette.ink(on: baseFg)
             bg = baseFg
         } else {
             fg = baseFg
@@ -448,12 +474,15 @@ private extension TerminalKeyEvent {
 struct TerminalView: NSViewRepresentable {
     @ObservedObject var session: TerminalSession
     var bracketedPaste = false
+    /// The terminal sits on the glass underlay; glass off keeps its own dark backing.
+    var overGlass = true
     var onClose: (() -> Void)?
 
     func makeNSView(context: Context) -> TerminalKeyView {
         let view = TerminalKeyView()
         view.screen = session.screen
         view.bracketedPaste = bracketedPaste
+        view.overGlass = overGlass
         view.send = { [weak session] in session?.send($0) }
         view.close = onClose
         session.flyout?.setViewRef(view)
@@ -463,6 +492,7 @@ struct TerminalView: NSViewRepresentable {
     func updateNSView(_ nsView: TerminalKeyView, context: Context) {
         nsView.screen = session.screen
         nsView.bracketedPaste = bracketedPaste
+        nsView.overGlass = overGlass
         nsView.setNeedsDisplay(nsView.bounds)
     }
 }

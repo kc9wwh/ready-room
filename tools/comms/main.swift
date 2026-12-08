@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import ImageIO
 import SwiftUI
 
 /// Offline renders of the COMMS row, flyout and side panel in each state, over a stand-in wallpaper, so the look
@@ -214,7 +215,7 @@ struct CommsScene: View {
 
 @MainActor
 /// `crop` keeps only the top of the view, where COMMS and its flyout are.
-func render(_ view: some View, width: CGFloat, height: CGFloat, crop: CGFloat, scale: CGFloat, to path: String) {
+func renderRep(_ view: some View, width: CGFloat, height: CGFloat, crop: CGFloat, scale: CGFloat) -> NSBitmapImageRep {
     let size = CGSize(width: width, height: height)
     let host = NSHostingView(rootView: view.frame(width: width, height: height))
     host.frame = CGRect(origin: .zero, size: size)
@@ -231,12 +232,49 @@ func render(_ view: some View, width: CGFloat, height: CGFloat, crop: CGFloat, s
     guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width * scale), pixelsHigh: Int(crop * scale),
                                      bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                      colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else {
-        print("render failed: \(path)"); exit(1)
+        print("render failed"); exit(1)
     }
     rep.size = shown.size
     host.cacheDisplay(in: shown, to: rep)
+    return rep
+}
+
+@MainActor
+func write(_ rep: NSBitmapImageRep, to path: String) {
     try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
     print("wrote \(path) \(rep.pixelsWide)x\(rep.pixelsHigh)")
+}
+
+@MainActor
+func render(_ view: some View, width: CGFloat, height: CGFloat, crop: CGFloat, scale: CGFloat, to path: String) {
+    write(renderRep(view, width: width, height: height, crop: crop, scale: scale), to: path)
+}
+
+/// Draws `top` over `base`, like the flyout's content window over its glass underlay.
+@MainActor
+func renderComposite(base: some View, top: some View, width: CGFloat, height: CGFloat, crop: CGFloat,
+                     scale: CGFloat, to path: String) {
+    let baseRep = renderRep(base, width: width, height: height, crop: crop, scale: scale)
+    let topRep = renderRep(top, width: width, height: height, crop: crop, scale: scale)
+    guard let baseImage = baseRep.cgImage, let topImage = topRep.cgImage else {
+        print("render failed: \(path)"); exit(1)
+    }
+    let w = baseImage.width, h = baseImage.height
+    guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+        print("render failed: \(path)"); exit(1)
+    }
+    let rect = CGRect(x: 0, y: 0, width: w, height: h)
+    context.draw(baseImage, in: rect)
+    context.draw(topImage, in: rect)
+    guard let image = context.makeImage(),
+          let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, "public.png" as CFString, 1, nil) else {
+        print("render failed: \(path)"); exit(1)
+    }
+    CGImageDestinationAddImage(dest, image, nil)
+    CGImageDestinationFinalize(dest)
+    print("wrote \(path) \(w)x\(h)")
 }
 
 /// The visualizer sheet: the ring at 260 pt and 58 pt in each mode, over the stand-in wallpaper.
@@ -485,13 +523,17 @@ MainActor.assumeIsolated {
     renderMissionScenes(model: model, spectrum: spectrum, opened: opened, out: out)
     renderMissionLogScenes(model: model, out: out)
     renderOpsScenes(model: model, spectrum: spectrum, opened: opened, out: out)
-    // Offline terminal render: representative screen inside the right-rail frame with a connector.
+    // Offline terminal renders preview the glass flyout over the bright stand-in wallpaper.
+    model.cfg.glass = GlassStyle(on: true, tint: GlassStyle.defaultTint)
+    // Representative screen inside the right-rail frame with a connector.
     render(TerminalOfflineScene(model: model), width: TerminalMetrics.defaultSize.width + TerminalMetrics.connector,
            height: TerminalMetrics.defaultSize.height, crop: TerminalMetrics.defaultSize.height, scale: 2,
            to: "\(out)/comms-terminal.png")
-    render(TerminalFlyoutOfflineScene(model: model), width: TerminalFlyoutOfflineScene.size.width,
-           height: TerminalFlyoutOfflineScene.size.height, crop: TerminalFlyoutOfflineScene.size.height, scale: 2,
-           to: "\(out)/comms-terminal-flyout.png")
+    renderComposite(base: TerminalFlyoutOfflineScene(model: model, layer: .underlay),
+                    top: TerminalFlyoutOfflineScene(model: model),
+                    width: TerminalFlyoutOfflineScene.size.width,
+                    height: TerminalFlyoutOfflineScene.size.height, crop: TerminalFlyoutOfflineScene.size.height, scale: 2,
+                    to: "\(out)/comms-terminal-flyout.png")
     try? FileManager.default.removeItem(at: scratch)
 }
 
