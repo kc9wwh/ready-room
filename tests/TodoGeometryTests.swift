@@ -2,6 +2,7 @@ import CoreGraphics
 
 let geometryTests: [(String, () throws -> Void)] = [
     ("testGeometryClamps", testGeometryClamps),
+    ("testPanelOutlineFollowsRail", testPanelOutlineFollowsRail),
 ]
 
 func testGeometryClamps() {
@@ -23,4 +24,13 @@ func testGeometryClamps() {
         check(right.maxX <= 1440 && right.width == 380 * s, "backlog off the right edge: \(right)")
         check(bounds.contains(right) && bounds.contains(tall) && bounds.contains(low) && bounds.contains(high), "outside bounds at \(s)")
     }
+}
+
+func testPanelOutlineFollowsRail() {
+    let left = TodoGeometry.outline(railOnRight: false, elbow: 28, cap: 10)
+    check(left == TodoGeometry.PanelOutline(topLeading: 28, bottomLeading: 28, bottomTrailing: 10, topTrailing: 10),
+          "left rail outline \(left)")
+    let right = TodoGeometry.outline(railOnRight: true, elbow: 28, cap: 10)
+    check(right == TodoGeometry.PanelOutline(topLeading: 10, bottomLeading: 10, bottomTrailing: 28, topTrailing: 28),
+          "right rail outline \(right)")
 }
