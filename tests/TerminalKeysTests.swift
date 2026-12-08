@@ -13,6 +13,7 @@ let terminalKeysTests: [(String, () throws -> Void)] = [
     ("testHomeEndApplication", testHomeEndApplication),
     ("testSpecialKeys", testSpecialKeys),
     ("testCtrlLetter", testCtrlLetter),
+    ("testCtrlLetterPreMapped", testCtrlLetterPreMapped),
     ("testCtrlSpace", testCtrlSpace),
     ("testPaste", testPaste),
     ("testBracketedPaste", testBracketedPaste),
@@ -82,6 +83,15 @@ func testCtrlLetter() {
     check(control("a") == Data([0x01]), "ctrl+a")
     check(control("c") == Data([0x03]), "ctrl+c")
     check(control("z") == Data([0x1A]), "ctrl+z")
+}
+
+/// AppKit hands Ctrl+letter to keyDown as the control character itself, not as the letter with a flag.
+func testCtrlLetterPreMapped() {
+    check(control("\u{10}") == Data([0x10]), "ctrl+p")
+    check(control("\u{03}") == Data([0x03]), "ctrl+c")
+    check(control("\u{0E}") == Data([0x0E]), "ctrl+n")
+    check(control("\u{00}") == Data([0x00]), "ctrl+space")
+    check(control("\u{7F}") == Data([0x7F]), "ctrl+?")
 }
 
 func testCtrlSpace() {

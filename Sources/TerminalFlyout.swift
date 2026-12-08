@@ -19,6 +19,8 @@ final class TerminalFlyoutWindow {
     private let state: TerminalFlyoutState
     private let window: FlyoutWindow
     private let session: TerminalSession
+    /// What this flyout runs: a plain shell, or a CLI quick launch.
+    private let launch: QuickLaunch
     private var shown = false
     private var viewRef: TerminalKeyView?
     private var retainedUntilClosed: TerminalFlyoutWindow?
@@ -31,10 +33,11 @@ final class TerminalFlyoutWindow {
     var isFocused: Bool { window.panel?.isKeyWindow == true }
     var isPinned: Bool { state.pinned }
 
-    init(model: Model, session: TerminalSession) {
+    init(model: Model, session: TerminalSession, launch: QuickLaunch = .shell) {
         self.model = model
         self.state = TerminalFlyoutState()
         self.session = session
+        self.launch = launch
         self.window = FlyoutWindow(state: state,
                                    content: TerminalFlyoutRoot(model: model, state: state, session: session),
                                    glass: TerminalFlyoutRoot(model: model, state: state, session: session, layer: .underlay))
@@ -65,7 +68,7 @@ final class TerminalFlyoutWindow {
         }
         shown = true
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        session.start(home: home)
+        session.start(home: home, argv: launch.argv)
         guard shown else { return } // Startup failure closes the flyout so the next click retries.
         let viewport = TerminalGeometry.viewportRect(in: state.panelRect, rail: CGFloat(model.cfg.railWidth),
                                                      inset: PanelBackdrop.inset(model.cfg), scale: state.scale)
@@ -138,6 +141,16 @@ final class TerminalFlyoutWindow {
             window.close { [weak self] in self?.retainedUntilClosed = nil }
         }
         onClose?()
+    }
+
+    /// Ends the session wherever the panel is, so another launcher can start clean in its place.
+    func terminate() {
+        if shown {
+            close()
+        } else {
+            // Minimized: end the shell; its exit runs close(), which reports to the owner.
+            session.close()
+        }
     }
 
     func relayout(commsPanel: CGRect, tuiAnchorY: CGFloat, on screen: NSScreen) {
