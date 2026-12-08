@@ -131,6 +131,8 @@ final class DaxPanelModel: ObservableObject {
         // Nothing left to show: don't leave an empty panel up.
         if items.isEmpty && payload == nil { close() }
         guard isNew else { return }
+        // A new approval takes the panel over. Old content stays on its LOG exchange's pill.
+        payload = nil
         isOpen = true
         onOpened?()
     }

@@ -99,9 +99,9 @@ func testApprovalPanelClosesWhenLastApprovalClears() {
 
         model.present(samplePanelPayload())
         model.syncApprovals(dax: ask("r2"), missions: [mission], questions: [:])
+        check(model.payload == nil, "a new approval takes the panel over")
         model.syncApprovals(dax: nil, missions: [mission], questions: [:])
-        check(model.isOpen, "a payload keeps it open")
-        check(model.payload?.id == "p1", "payload kept")
+        check(!model.isOpen, "the last approval clearing closes it")
     }
 }
 
