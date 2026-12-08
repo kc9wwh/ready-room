@@ -79,10 +79,10 @@ final class TerminalSession: ObservableObject {
         return gridSize(forViewport: content, screenScale: screenScale)
     }
 
-    func start(home: String) {
+    func start(home: String, argv: [String] = QuickLaunch.shell.argv) {
         guard state.start() else { return }
         do {
-            try emulator.start(home: home, cols: pendingCols, rows: pendingRows)
+            try emulator.start(home: home, cols: pendingCols, rows: pendingRows, argv: argv)
         } catch {
             NSLog("Ready Room: terminal startup failed: %@", String(describing: error))
             close()

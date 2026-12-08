@@ -41,6 +41,8 @@ final class CommsController {
     private let daxPanelState = CommsSidePanelState()
     private var daxPanelWindow: CommsSidePanelWindow?
     private var terminalFlyout: TerminalFlyoutWindow?
+    /// What the TUI flyout is running, so a different launcher replaces it instead of re-showing it.
+    private var terminalLaunch: QuickLaunch?
     private var missionLogsFlyout: MissionLogsFlyoutWindow?
     private var terminalFocusWatch: AnyCancellable?
     private var watch: AnyCancellable?
@@ -216,11 +218,17 @@ final class CommsController {
             state: sidePanelState,
             content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
                                         missions: missions, debrief: debrief, daxPanel: daxPanel, layer: .content,
-                                        onTUI: { [weak self] in self?.openTerminal() },
+                                        onTUI: { [weak self] in self?.openTerminal(.shell) },
+                                        onClaude: { [weak self] in self?.openTerminal(.claude) },
+                                        onGemini: { [weak self] in self?.openAntigravity() },
+                                        onOpenCode: { [weak self] in self?.openTerminal(.openCode) },
                                         onMissionLogs: { [weak self] in self?.openMissionLogs() }),
             glass: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
                                       missions: missions, debrief: debrief, daxPanel: daxPanel, layer: .underlay,
-                                      onTUI: { [weak self] in self?.openTerminal() },
+                                      onTUI: { [weak self] in self?.openTerminal(.shell) },
+                                      onClaude: { [weak self] in self?.openTerminal(.claude) },
+                                      onGemini: { [weak self] in self?.openAntigravity() },
+                                      onOpenCode: { [weak self] in self?.openTerminal(.openCode) },
                                       onMissionLogs: { [weak self] in self?.openMissionLogs() }),
             width: CGFloat(app.cfg.width),
             frame: { [weak self] screen, visible, scale in
@@ -381,13 +389,22 @@ final class CommsController {
         if !wasEnabled || speechChanged { lookAtSpeechServer() }
     }
 
-    private func openTerminal() {
+    private func openTerminal(_ launch: QuickLaunch = .shell) {
         debrief.close()
         daxPanel.close()
-        // Showing already: this tap shrinks the panel back into the sidebar; the session keeps running.
-        if let flyout = terminalFlyout, flyout.isOpen {
-            flyout.minimize()
+        let isOpen = terminalFlyout?.isOpen == true
+        switch QuickLaunchRules.action(for: launch, current: terminalLaunch, isOpen: isOpen) {
+        case .minimize:
+            // Showing already: this tap shrinks the panel back into the sidebar; the session keeps running.
+            terminalFlyout?.minimize()
             return
+        case .resume:
+            break
+        case .replace, .open:
+            // A different launcher (or a stale owner): end the old session before starting this one.
+            terminalFlyout?.terminate()
+            terminalFlyout = nil
+            terminalLaunch = nil
         }
         relayoutTerminal()
         guard let screen = columnScreen,
@@ -395,21 +412,44 @@ final class CommsController {
         let scale = CGFloat(app.cfg.scale)
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let screenY = panel.maxY - tuiCenter * scale
-        if terminalFlyout == nil { terminalFlyout = makeTerminalFlyout() }
+        if terminalFlyout == nil {
+            terminalFlyout = makeTerminalFlyout(launch: launch)
+            terminalLaunch = launch
+        }
         terminalFlyout?.open(commsPanel: panel, tuiAnchorY: screenY, on: screen)
     }
 
-    /// A session and its flyout are single-use; closing one clears it here so the next TUI click starts fresh.
-    private func makeTerminalFlyout() -> TerminalFlyoutWindow {
-        let flyout = TerminalFlyoutWindow(model: app, session: TerminalSession())
+    /// A session and its flyout are single-use; closing one clears it here so the next click starts fresh.
+    private func makeTerminalFlyout(launch: QuickLaunch) -> TerminalFlyoutWindow {
+        let flyout = TerminalFlyoutWindow(model: app, session: TerminalSession(), launch: launch)
         flyout.onFocusChange = { [weak self] _ in self?.applyFloat() }
         flyout.onPinChange = { [weak self] _ in self?.applyFloat() }
         flyout.onClose = { [weak self, weak flyout] in
             guard let self, let flyout, self.terminalFlyout === flyout else { return }
             self.terminalFlyout = nil
+            self.terminalLaunch = nil
             self.applyFloat()
         }
         return flyout
+    }
+
+    /// GEMINI: brings Antigravity to the front, by its bundle id or, failing that, from Applications.
+    private func openAntigravity() {
+        let workspace = NSWorkspace.shared
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let app = workspace.urlForApplication(withBundleIdentifier: AntigravityLocation.bundleIdentifier)
+            ?? AntigravityLocation.findApplication(home: home) { FileManager.default.fileExists(atPath: $0) }
+        guard let app else {
+            NSLog("Ready Room: %@.app not found", AntigravityLocation.appName)
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        workspace.openApplication(at: app, configuration: configuration) { _, error in
+            if let error {
+                NSLog("Ready Room: couldn't open %@: %@", AntigravityLocation.appName, error.localizedDescription)
+            }
+        }
     }
 
     private func closeTerminal() {

@@ -51,6 +51,9 @@ struct CommsSidePanelRoot: View {
     var daxPanel: DaxPanelModel? = nil
     var layer = GlassLayer.inline
     var onTUI: () -> Void = {}
+    var onClaude: () -> Void = {}
+    var onGemini: () -> Void = {}
+    var onOpenCode: () -> Void = {}
     var onMissionLogs: () -> Void = {}
 
     var body: some View {
@@ -84,7 +87,8 @@ struct CommsSidePanelRoot: View {
                         }
                         .modifier(SidePanelReveal(section: CommsSidePanelMetrics.quickIndex - 1, revealed: state.revealed))
                         RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "QUICK") {
-                            QuickAccessButtons(theme: t, onTUI: onTUI)
+                            QuickAccessButtons(theme: t, onTUI: onTUI, onClaude: onClaude, onGemini: onGemini,
+                                               onOpenCode: onOpenCode)
                         }
                         .modifier(SidePanelReveal(section: CommsSidePanelMetrics.quickIndex, revealed: state.revealed))
                         CommsSysSection(theme: t, comms: comms, stardate: "STARDATE \(stardate(model.now))", rail: rail)
@@ -298,22 +302,62 @@ private struct PanelVisualizer: View {
     }
 }
 
-/// One LCARS button that opens the Quick Access TUI terminal.
+/// The QUICK section's launcher pills: the TUI terminal, Claude Code, Antigravity (GEMINI) and OpenCode. They sit on
+/// one row when the panel is wide enough and wrap onto more rows when it isn't, so no label truncates.
 struct QuickAccessButtons: View {
     let theme: Theme
     var onTUI: () -> Void = {}
+    var onClaude: () -> Void = {}
+    var onGemini: () -> Void = {}
+    var onOpenCode: () -> Void = {}
     @Environment(\.glassLayer) private var glassLayer
 
     var body: some View {
-        HStack(spacing: 6) {
-            GeometryReader { geo in
-                TodoPill(theme: theme, label: "TUI", hex: theme.hexValue("pillNext"), on: true) { onTUI() }
-                    .help("Open a terminal")
-                    .preference(key: TUIAnchorKey.self, value: glassLayer == .underlay ? nil : geo.frame(in: .named(CommsSidePanelRoot.space)).midY)
+        ViewThatFits(in: .horizontal) {
+            row { tui; launcher(.claude, onClaude); launcher("GEMINI", "Open Antigravity", onGemini); launcher(.openCode, onOpenCode) }
+            VStack(alignment: .leading, spacing: 6) {
+                row { tui; launcher(.claude, onClaude) }
+                row { launcher("GEMINI", "Open Antigravity", onGemini); launcher(.openCode, onOpenCode) }
             }
-            .frame(width: 42, height: 19)
-            Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 6) {
+                tui
+                launcher(.claude, onClaude)
+                launcher("GEMINI", "Open Antigravity", onGemini)
+                launcher(.openCode, onOpenCode)
+            }
         }
+    }
+
+    /// TUI first, reporting its midpoint for the terminal flyout's connector arm.
+    private var tui: some View {
+        TodoPill(theme: theme, label: QuickLaunch.shell.label, hex: theme.hexValue("pillNext"), on: true) { onTUI() }
+            .help(QuickLaunch.shell.tooltip)
+            .fixedSize()
+            .background {
+                GeometryReader { geo in
+                    Color.clear.preference(key: TUIAnchorKey.self,
+                                           value: glassLayer == .underlay
+                                               ? nil : geo.frame(in: .named(CommsSidePanelRoot.space)).midY)
+                }
+            }
+    }
+
+    private func launcher(_ launch: QuickLaunch, _ action: @escaping () -> Void) -> some View {
+        TodoPill(theme: theme, label: launch.label, hex: theme.hexValue("pillNext"), on: true, action: action)
+            .help(launch.tooltip)
+            .fixedSize()
+    }
+
+    /// GEMINI opens Antigravity, so it has no terminal launch of its own.
+    private func launcher(_ label: String, _ tooltip: String, _ action: @escaping () -> Void) -> some View {
+        TodoPill(theme: theme, label: label, hex: theme.hexValue("pillNext"), on: true, action: action)
+            .help(tooltip)
+            .fixedSize()
+    }
+
+    private func row<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        HStack(spacing: 6) { content() }
+            .fixedSize(horizontal: true, vertical: false)
     }
 }
 

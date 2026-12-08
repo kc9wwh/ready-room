@@ -158,14 +158,17 @@ private extension String {
 
 /// Clicking the TUI button while the flyout is showing shrinks the panel back into the sidebar
 /// instead of focusing it: the shell keeps running and the next tap continues the same session.
+/// A different launcher replaces that session instead of re-showing it.
 func testTuiButtonMinimizesWhileOpen() throws {
     let controller = try String(contentsOfFile: "Sources/CommsController.swift", encoding: .utf8)
-    let openTerminal = controller.slice(from: "private func openTerminal()", to: "private func makeTerminalFlyout()")
+    let openTerminal = controller.slice(from: "private func openTerminal(", to: "private func makeTerminalFlyout(")
     check(openTerminal != nil, "openTerminal exists")
-    check(openTerminal?.contains("flyout.isOpen") == true,
-          "a TUI tap first asks whether the flyout is showing")
-    check(openTerminal?.contains("flyout.minimize()") == true,
+    check(openTerminal?.contains("QuickLaunchRules.action") == true,
+          "a TUI tap first asks what the flyout is running and whether it's showing")
+    check(openTerminal?.contains("terminalFlyout?.minimize()") == true,
           "a tap while showing shrinks the panel back into the sidebar")
+    check(openTerminal?.contains("terminalFlyout?.terminate()") == true,
+          "a different launcher ends the old session before starting its own")
 }
 
 func testMinimizeKeepsTheSession() throws {
