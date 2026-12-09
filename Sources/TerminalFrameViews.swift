@@ -131,7 +131,7 @@ struct TerminalPanelFrame<Content: View>: View {
     }
 }
 
-/// The top bar's title segment: the launcher's name and the session's working directory, in the elbow's color
+/// The top bar's title segment: TERMINAL and the session's working directory, in the elbow's color
 /// and flush with its arm.
 struct TerminalTopTitle: View {
     let theme: Theme
@@ -141,7 +141,7 @@ struct TerminalTopTitle: View {
 
     var body: some View {
         TerminalSessionObserver(session: session) { session in
-            let title = TerminalBarText.title(session?.launcher.title ?? TerminalLauncher.zsh.title,
+            let title = TerminalBarText.title("TERMINAL",
                                               cwd: session?.cwd, home: home)
             LBarSegments(theme: theme, segments: [LBarSegment(title, role: "railCore", hex: hex)],
                          leadingCap: false, trailingCap: false)
@@ -166,11 +166,10 @@ struct TerminalStatusBar: View {
     }
 
     private func segments(_ session: TerminalSession?) -> [LBarSegment] {
-        let launcher = session?.launcher ?? .zsh
         let status = TerminalBarText.status(title: session?.screen.title ?? "", exit: session?.screen.lastExitStatus,
-                                            idle: launcher.idleStatus)
+                                            idle: "ZSH")
         let size = TerminalBarText.size(cols: session?.screen.cols ?? 0, rows: session?.screen.rows ?? 0,
-                                        shell: TerminalLauncher.shell)
+                                        shell: TerminalShell.path)
         let statusWidth = min(258, max(90, (width - LCARSSpec.capMinWidth - 2 * LCARSSpec.segmentGap) * 0.38))
         return [LBarSegment("", role: "cap", width: LCARSSpec.capMinWidth),
                 LBarSegment(status, role: "railAgenda", width: statusWidth),

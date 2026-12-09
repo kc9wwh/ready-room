@@ -107,5 +107,5 @@ Other themes get "numeral" = their "text" value and otherwise stay as they are.
 - [x] Backlog and task detail: `Sources/TodoFlyoutFrame.swift` (the shared flyout frame), `Sources/TodoBacklogPane.swift`, `Sources/TodoDetailPane.swift`, `Sources/TodoFlyoutLogic.swift`.
 - [x] Dax side panel, mission cards, ops and mission logs: `Sources/RightRailSection.swift`, `Sources/CommsSidePanel*.swift`, `Sources/CommsMissionsView.swift`, `Sources/DaxPanelViews.swift`, `Sources/MissionLogsFlyoutViews.swift`.
 - [x] Debrief: `Sources/DebriefShell.swift`, `Sources/DebriefContent.swift`, `Sources/DebriefChrome.swift`, `Sources/DebriefFrame.swift`.
-- [x] Terminal with session tabs on the rail: `Sources/TerminalFrameViews.swift`, `Sources/TerminalRailViews.swift`, `Sources/TerminalRail.swift`, `Sources/TerminalBarText.swift`, `Sources/TerminalLaunchers.swift`; QUICK's launchers start or show those sessions (`CommsController.openLauncher`).
+- [x] Terminal with its shell tabs as rail panels: `Sources/TerminalFrameViews.swift`, `Sources/TerminalRailViews.swift`, `Sources/TerminalRail.swift`, `Sources/TerminalBarText.swift`. QUICK holds only TUI.
 - [x] Renders: `tools/promo` (`variants` adds the outline theme, paused spectrum and backlog) and `tools/comms`.

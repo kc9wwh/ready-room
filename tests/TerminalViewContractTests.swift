@@ -208,18 +208,19 @@ func testTuiButtonMinimizesWhileOpen() throws {
     check(openTerminal?.contains("terminate") == false,
           "a pill tap never ends the tabs")
     check(controller.contains("private var terminalFlyout: TerminalFlyoutWindow?"),
-          "one pane, not one flyout per launcher")
+          "one pane, not one flyout per tab")
 }
 
-/// Session tabs are rail panels down the right rail, one per launcher, with a + for the next idle one. The
+/// Shell tabs are rail panels down the right rail, with a + for another shell. The
 /// lowest panel takes the QUICK pill's color and receives the bridge. Bars read title · cwd and status · size.
 func testTerminalRailHasSessionTabs() throws {
     let frame = try terminalFrameSource()
     check(!frame.contains("TerminalTabStrip(") && !frame.contains("TerminalTabPill("), "no tab strip over the grid")
     check(frame.contains("tabs.railItems"), "the rail lists the pane's tabs")
-    check(frame.contains("tabs.activate(") && frame.contains("tabs.launchNext()"),
-          "a panel switches sessions and the + starts the next idle launcher")
-    check(frame.contains("onNewTab: { tabs.launchNext() }"), "⌘T is the same path as the +")
+    check(frame.contains("tabs.activate(") && frame.contains("tabs.openTab()"),
+          "a panel switches tabs and the + opens another shell")
+    check(frame.contains("onNewTab: { tabs.openTab() }"), "⌘T is the same path as the +")
+    check(frame.contains("tabs.close("), "a panel's menu closes its tab")
     check(frame.contains("onClose: { tabs.closePane() }"), "CLOSE asks the pane to close, not just the tabs")
     check(frame.contains("onClose: { tabs.closeActive() }"), "the terminal's close (⌘W) ends only the active tab")
     check(frame.contains("TerminalMetrics.quickRole"), "the lowest panel and the bridge share the QUICK pill's color")

@@ -5,14 +5,14 @@ import Foundation
 enum TerminalBarText {
     static let separator = " · "
 
-    /// The top bar: the launcher's title and the session's working directory, home shortened to ~.
+    /// The top bar: the pane's title and the session's working directory, home shortened to ~.
     static func title(_ title: String, cwd: String?, home: String) -> String {
         guard let cwd, !cwd.isEmpty else { return title.uppercased() }
         return (title + separator + abbreviate(cwd, home: home)).uppercased()
     }
 
     /// The bottom bar's status: the title the running program set, with the last exit when shell integration
-    /// reports one; the launcher's idle name when there's no title.
+    /// reports one; the shell's name when there's no title.
     static func status(title: String, exit: Int?, idle: String) -> String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = trimmed.isEmpty ? idle : trimmed

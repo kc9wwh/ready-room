@@ -2,7 +2,6 @@ import Foundation
 
 let quickTerminalTests: [(String, () throws -> Void)] = [
     ("testFirstTapStarts", testFirstTapStarts),
-    ("testLauncherPillShowsThePaneWithoutMinimizing", testLauncherPillShowsThePaneWithoutMinimizing),
     ("testSamePillToggles", testSamePillToggles),
     ("testMinimizeKeepsThePane", testMinimizeKeepsThePane),
     ("testEndedResets", testEndedResets),
@@ -94,14 +93,3 @@ func testTopBarTitleAndCwd() {
     check(TerminalBarText.title("TERMINAL", cwd: nil, home: "/Users/josh") == "TERMINAL", "no cwd yet, the title alone")
 }
 
-/// CLAUDE, GEMINI and OPEN CODE bring the pane out (or start it) and never shrink it.
-func testLauncherPillShowsThePaneWithoutMinimizing() {
-    var s = QuickTerminalSessions()
-    check(s.show() == .start, "an idle pane should start")
-    check(s.status == .open, "the pane should be open after starting")
-    check(s.show() == nil, "an open pane stays open; the launcher only switches tabs")
-    check(s.status == .open, "still open")
-    s.minimized()
-    check(s.show() == .restore, "a shrunk pane should come back")
-    check(s.status == .open, "open after restoring")
-}

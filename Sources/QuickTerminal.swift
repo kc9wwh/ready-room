@@ -47,20 +47,6 @@ struct QuickTerminalSessions: Equatable {
         }
     }
 
-    /// A launcher pill (CLAUDE, GEMINI, OPEN CODE): bring the pane out, or start it, but never shrink it.
-    /// Nil when the pane is already out; the launcher then only switches tabs.
-    mutating func show() -> QuickTerminalTap? {
-        switch status {
-        case .open: return nil
-        case .minimized:
-            status = .open
-            return .restore
-        case .idle:
-            status = .open
-            return .start
-        }
-    }
-
     /// The pane shrank back into the sidebar: its tabs keep running.
     mutating func minimized() {
         guard status != .idle else { return }

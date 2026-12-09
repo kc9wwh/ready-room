@@ -51,8 +51,6 @@ struct CommsSidePanelRoot: View {
     var daxPanel: DaxPanelModel? = nil
     var layer = GlassLayer.inline
     var onQuickTerminal: () -> Void = {}
-    /// Starts a QUICK launcher other than the TUI. Nil leaves those launchers off.
-    var onQuickLaunch: ((CommsQuickLauncher) -> Void)? = nil
     var onMissionLogs: () -> Void = {}
 
     var body: some View {
@@ -90,8 +88,7 @@ struct CommsSidePanelRoot: View {
                         RSection(theme: t, railWidth: rail, railHex: t.hexValue("pillNow"), code: "QUICK") {
                             QuickAccessButtons(theme: t, status: state.quickTerminal,
                                                tabCount: state.quickTerminalTabs,
-                                               live: state.quickLive, active: state.quickActive,
-                                               onQuickTerminal: onQuickTerminal, onLaunch: onQuickLaunch)
+                                               onQuickTerminal: onQuickTerminal)
                         }
                         .modifier(SidePanelReveal(section: CommsSidePanelMetrics.quickIndex, revealed: state.revealed))
                         CommsSysSection(theme: t, comms: comms, stardate: stardate(model.now), rail: rail)

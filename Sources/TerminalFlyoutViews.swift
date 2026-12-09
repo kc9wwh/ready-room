@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The terminal pane's SwiftUI content: an R2 frame on a 40 right rail whose panels are the session tabs,
+/// The terminal pane's SwiftUI content: an R2 frame on a 40 right rail whose panels are the shell tabs,
 /// a right-facing bridge to the QUICK pill, and the active tab's terminal inside.
 struct TerminalFlyoutRoot: View {
     @ObservedObject var model: Model
@@ -27,7 +27,7 @@ struct TerminalFlyoutRoot: View {
                     if layer != .underlay, let active = tabs.activeTab {
                         TerminalView(session: active.session, bracketedPaste: active.session.screen.bracketedPaste,
                                      overGlass: model.cfg.glass.on, onClose: { tabs.closeActive() },
-                                     onNewTab: { tabs.launchNext() },
+                                     onNewTab: { tabs.openTab() },
                                      onSelectTab: { tabs.select(numbered: $0) },
                                      onCycleTab: { tabs.cycle($0) })
                             .id(active.id)

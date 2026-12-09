@@ -220,12 +220,10 @@ final class CommsController {
             content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
                                         missions: missions, debrief: debrief, daxPanel: daxPanel, layer: .content,
                                         onQuickTerminal: { [weak self] in self?.openTerminal() },
-                                        onQuickLaunch: { [weak self] in self?.openLauncher($0) },
                                         onMissionLogs: { [weak self] in self?.openMissionLogs() }),
             glass: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
                                       missions: missions, debrief: debrief, daxPanel: daxPanel, layer: .underlay,
                                       onQuickTerminal: { [weak self] in self?.openTerminal() },
-                                      onQuickLaunch: { [weak self] in self?.openLauncher($0) },
                                       onMissionLogs: { [weak self] in self?.openMissionLogs() }),
             width: CGFloat(app.cfg.width),
             frame: { [weak self] screen, visible, scale in
@@ -411,24 +409,6 @@ final class CommsController {
         syncQuickTerminals()
     }
 
-    /// CLAUDE, GEMINI or OPEN CODE: bring the pane out (starting it if needed) on that launcher's session.
-    private func openLauncher(_ launcher: CommsQuickLauncher) {
-        guard launcher != .tui else { openTerminal(); return }
-        debrief.close()
-        daxPanel.close()
-        guard let screen = columnScreen,
-              let tuiCenter = sidePanelState.tuiAnchorY else { return }
-        let scale = CGFloat(app.cfg.scale)
-        let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
-        let screenY = panel.maxY - tuiCenter * scale
-        if terminalFlyout == nil { terminalSessions.ended() }
-        if terminalSessions.show() == .start || terminalFlyout == nil {
-            terminalFlyout = makeTerminalFlyout()
-        }
-        terminalFlyout?.open(commsPanel: panel, tuiAnchorY: screenY, on: screen, launcher: launcher.terminal)
-        syncQuickTerminals()
-    }
-
     /// The pane is made once and kept until its last tab ends: CLOSE, ⌘W on the last tab, exit, or shutdown.
     private func makeTerminalFlyout() -> TerminalFlyoutWindow {
         let flyout = TerminalFlyoutWindow(model: app)
@@ -439,7 +419,6 @@ final class CommsController {
             self?.syncQuickTerminals()
             self?.applyFloat()
         }
-        flyout.onActiveTabChange = { [weak self] in self?.syncQuickTerminals() }
         flyout.onTabsChange = { [weak self] count in
             self?.terminalSessions.setTabCount(count)
             self?.syncQuickTerminals()
@@ -476,8 +455,6 @@ final class CommsController {
     private func syncQuickTerminals() {
         sidePanelState.quickTerminal = terminalSessions.status
         sidePanelState.quickTerminalTabs = terminalSessions.tabCount
-        sidePanelState.quickLive = terminalFlyout?.liveLaunchers ?? []
-        sidePanelState.quickActive = terminalFlyout?.activeLauncher
     }
 
     private func relayoutTerminal() {

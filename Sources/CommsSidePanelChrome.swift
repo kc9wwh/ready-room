@@ -15,30 +15,6 @@ func awayRole(_ status: AwayStatus) -> String {
     }
 }
 
-/// The QUICK section's launchers, left to right.
-enum CommsQuickLauncher: CaseIterable {
-    case tui, claude, gemini, openCode
-
-    var label: String {
-        switch self {
-        case .tui: return "TUI"
-        case .claude: return "CLAUDE"
-        case .gemini: return "GEMINI"
-        case .openCode: return "OPEN CODE"
-        }
-    }
-
-    /// The terminal tab this pill starts or shows.
-    var terminal: TerminalLauncher {
-        switch self {
-        case .tui: return .zsh
-        case .claude: return .claude
-        case .gemini: return .gemini
-        case .openCode: return .openCode
-        }
-    }
-}
-
 enum CommsSidePanelChrome {
     /// The COMMS log's who-labels; the debrief's log uses the same width.
     static let logWhoWidth: CGFloat = 48
@@ -118,21 +94,13 @@ enum CommsSidePanelChrome {
 
     // MARK: QUICK and SYS
 
-    /// A launcher pill's color: open, running minimized, or nothing running.
+    /// The TUI pill's color: open, running minimized, or nothing running.
     static func quickRole(_ status: QuickTerminalStatus) -> String {
         switch status {
         case .open: return "pillNow"
         case .minimized: return "pillNext"
         case .idle: return "pillAllDay"
         }
-    }
-
-    /// A launcher pill's color: pillNow for the open pane's active tab, pillNext for any other live tab,
-    /// pillAllDay when nothing of its kind is running.
-    static func launcherRole(_ launcher: CommsQuickLauncher, live: Set<TerminalLauncher>, active: TerminalLauncher?,
-                             pane: QuickTerminalStatus) -> String {
-        guard live.contains(launcher.terminal) else { return quickRole(.idle) }
-        return pane == .open && active == launcher.terminal ? quickRole(.open) : quickRole(.minimized)
     }
 
     static func tuiLabel(tabs: Int) -> String { tabs > 1 ? "TUI \(tabs)" : "TUI" }
