@@ -69,6 +69,8 @@ final class TerminalScreen {
     var bracketedPaste = false
     var autoWrap = true
     var sgrMouseEncoding = false
+    /// The window title the running program set with OSC 0/2, for the tab strip.
+    private(set) var title = ""
 
     var usingAlternateScreen: Bool { altCells != nil }
     var mouseReporting: Bool { !mouseModes.isEmpty }
@@ -478,6 +480,11 @@ final class TerminalScreen {
     }
 
     // MARK: - Resize
+
+    /// OSC 0/2: the running program names its window. The tab strip shows it when it's set.
+    func setTitle(_ next: String) {
+        title = next
+    }
 
     func resize(cols newCols: Int, rows newRows: Int) {
         selection = nil

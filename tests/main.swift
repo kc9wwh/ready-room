@@ -23,6 +23,7 @@ let allTests: [(String, () throws -> Void)] = modelTests + geometryTests + fileT
     + awayMissionTests + leaderVoicesTests + talkTextTests + missionRunTests + missionPathsTests + missionControlTests + missionTalkTests + debriefModelTests + mcpHTTPTests + missionToolsTests + missionLogTests
     + speechWarmupTests + sentenceStreamTests + toolStatusTests + commsVoiceTests + commsStreamingTests + mediaAndPlexTests + daxPanelTests
     + missionLogsGeometryTests
+    + terminalTabsTests
     + quickTerminalTests
 
 for (name, body) in allTests { run(name, body) }

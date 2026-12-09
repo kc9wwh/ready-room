@@ -22,11 +22,14 @@ enum TerminalMetrics {
     static let elbow: CGFloat = 38
     static let bottomRailHeight: CGFloat = frameBarHeight + innerCorner
     static let sectionSpacing: CGFloat = 4
+    /// The tab strip's band below the top bar, above the grid.
+    static let tabStripHeight: CGFloat = 24
 
-    /// Grid insets inside the panel: 20pt top/bottom bars plus 8pt breathing room, left aligned inside
-    /// the 10pt cap curve plus 8pt padding, and the configured rail plus 14pt trailing padding on the right.
+    /// Grid insets inside the panel: the 20pt top bar, the tab strip and 8pt breathing room, the 20pt bottom
+    /// bar plus 8pt, left aligned inside the 10pt cap curve plus 8pt padding, and the configured rail plus
+    /// 14pt trailing padding on the right.
     static func contentInsets(rail: CGFloat) -> TerminalInsets {
-        TerminalInsets(top: frameBarHeight + 8, left: capRadius + 8,
+        TerminalInsets(top: frameBarHeight + tabStripHeight + 8, left: capRadius + 8,
                        bottom: frameBarHeight + 8, right: rail + 14)
     }
 
@@ -93,6 +96,15 @@ enum TerminalGeometry {
         let width = max(0, panelRect.width - (2 * inset + insets.left + insets.right) * scale)
         let height = max(0, panelRect.height - (2 * inset + insets.top + insets.bottom) * scale)
         return CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    /// The tab strip's band, in the flyout window's top-left coordinates: the grid's column, directly above it.
+    static func tabStripRect(in panelRect: CGRect, rail: CGFloat, inset: CGFloat, scale: CGFloat) -> CGRect {
+        let insets = TerminalMetrics.contentInsets(rail: rail)
+        let x = panelRect.minX + (inset + insets.left) * scale
+        let y = panelRect.minY + (inset + insets.top - TerminalMetrics.tabStripHeight) * scale
+        let width = max(0, panelRect.width - (2 * inset + insets.left + insets.right) * scale)
+        return CGRect(x: x, y: y, width: width, height: TerminalMetrics.tabStripHeight * scale)
     }
 
     /// Reveal geometry for a panel attached to COMMS on its right. The closed mask is empty; the bar mask starts
