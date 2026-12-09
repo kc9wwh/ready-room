@@ -39,6 +39,12 @@ struct Forecast {
 
 struct WxAlert { let event: String; let severity: String }
 
+/// One field of ATMOS's readout line, so its label can stay dim and its value bright.
+struct WxReadout: Equatable {
+    let label: String
+    let value: String
+}
+
 enum Condition {
     case nominal
     case amber(String)
@@ -225,6 +231,46 @@ enum Weather {
         guard let root = parseJSON(await get(u, accept: "application/geo+json")) as? [String: Any] else { return [] }
         return arr(root["features"]).map { dict(dict($0)["properties"]) }
             .map { WxAlert(event: str($0["event"]) ?? "WEATHER ALERT", severity: str($0["severity"]) ?? "Unknown") }
+    }
+
+    // MARK: ATMOS readout
+
+    /// A rough width for the readout text: Antonio's uppercase average is a little over half an em.
+    static let readoutCharWidth: CGFloat = 0.58
+
+    static func readoutWidth(_ parts: [WxReadout], fontSize: CGFloat) -> CGFloat {
+        let text = parts.map { "\($0.label) \($0.value)" }.joined(separator: "  ·  ")
+        return CGFloat(text.count) * fontSize * readoutCharWidth
+    }
+
+    /// The readout line, shortened until it fits `width`: FEELS goes first, then CALM (a calm wind
+    /// needs no word), then the gust, then RAIN, and WIND last.
+    static func readout(humidity: String, wind: String, gust: String?, rain: String?, feels: String?,
+                        width: CGFloat, fontSize: CGFloat = 11) -> [WxReadout] {
+        var feels = feels
+        var wind = wind
+        var gust = gust
+        var rain = rain
+
+        func parts() -> [WxReadout] {
+            var out = [WxReadout(label: "HUM", value: humidity)]
+            if !wind.isEmpty {
+                out.append(WxReadout(label: "WIND", value: wind + (gust.map { " G\($0)" } ?? "")))
+            }
+            if let rain { out.append(WxReadout(label: "RAIN", value: rain)) }
+            if let feels { out.append(WxReadout(label: "FEELS", value: feels)) }
+            return out
+        }
+
+        while readoutWidth(parts(), fontSize: fontSize) > width {
+            if feels != nil { feels = nil }
+            else if wind == "CALM" { wind = "0" }
+            else if gust != nil { gust = nil }
+            else if rain != nil { rain = nil }
+            else if !wind.isEmpty { wind = "" }
+            else { break }
+        }
+        return parts()
     }
 
     static func condition(station: StationReading?, forecast: Forecast?, alerts: [WxAlert]) -> Condition {

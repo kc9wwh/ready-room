@@ -13,13 +13,17 @@ struct LRailPanel: View {
     var code: String? = nil
     let label: String
     var role = "railCore"
+    /// A fill color that overrides `role`, so a rail panel can match its section's rail exactly.
+    var fillHex: String? = nil
     var alignment: LRailAlignment = .trailing
     var minHeight: CGFloat = 44
     var codeSize: CGFloat = 10
+    /// Filled even in the outline theme, for a selected tab that must read as lit.
+    var solid = false
     /// The panel's outline: a plain rectangle, or a frame's elbow-rounded shape.
     var shape: AnyShape = AnyShape(Rectangle())
 
-    private var fill: String { theme.hexValue(role) }
+    private var fill: String { fillHex ?? theme.hexValue(role) }
     private var leading: Bool { alignment == .leading }
 
     var body: some View {
@@ -36,7 +40,7 @@ struct LRailPanel: View {
         .padding(.vertical, 5)
         .frame(maxWidth: .infinity, minHeight: minHeight, maxHeight: .infinity,
                alignment: leading ? .topLeading : .topTrailing)
-        .lcarsFill(theme, fill, lit: !theme.outline, shape)
+        .lcarsFill(theme, fill, lit: solid || !theme.outline, shape)
     }
 }
 

@@ -2,9 +2,9 @@ import AppKit
 import Combine
 import SwiftUI
 
-// The panel lets every click through, so the AUDIO / VIDEO / DECK tabs it draws on the MEDIA rail get a small
-// window of their own laid over them. It holds only click catchers: the panel already draws the tabs, and
-// drawing them again here would double the text and its shadow.
+// The panel lets every click through, so the AUDIO / VIDEO / DECK tabs it draws on the MEDIA rail get a
+// small window of their own laid over them. It holds the real buttons: the panel already draws the tab
+// panels, and drawing them again here would double the text and its shadow.
 
 struct MediaTabs: View {
     @ObservedObject var model: Model
@@ -13,28 +13,25 @@ struct MediaTabs: View {
     var body: some View {
         let s = CGFloat(model.cfg.scale)
         VStack(spacing: MediaSection.gap * s) {
-            ForEach([MediaMode.audio, .video], id: \.self) { mode in
-                clickCatcher
-                    .frame(maxWidth: .infinity)
-                    .frame(height: MediaSection.tabHeight * s)
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.setMedia(mode) }
-                    .help(mode == .audio ? "Show Spotify" : "Show Plex")
-                    .accessibilityLabel(mode.tab)
-                    .accessibilityAddTraits(.isButton)
-            }
-            if model.cfg.media == .video {
-                clickCatcher
-                    .frame(maxWidth: .infinity)
-                    .frame(height: MediaSection.tabHeight * s)
-                    .contentShape(Rectangle())
-                    .onTapGesture { onDeck() }
-                    .help("On Deck & Search")
-                    .accessibilityLabel("DECK")
-                    .accessibilityAddTraits(.isButton)
+            ForEach(MediaSection.tabs(media: model.cfg.media), id: \.self) { tab in
+                Button { perform(MediaSection.tabAction(tab)) } label: {
+                    clickCatcher.contentShape(Rectangle())
+                }
+                .buttonStyle(PressDim())
+                .frame(maxWidth: .infinity)
+                .frame(height: MediaSection.tabHeight * s)
+                .help(tab.help)
+                .accessibilityLabel(tab.label)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func perform(_ action: MediaTabAction) {
+        switch action {
+        case .show(let mode): model.setMedia(mode)
+        case .deck: onDeck()
+        }
     }
 }
 
@@ -53,7 +50,8 @@ final class MediaTabsWindow {
     init(model: Model) {
         self.model = model
         var deckProxy: (() -> Void)?
-        panel = makeDesktopOverlayPanel(size: CGSize(width: 64, height: MediaSection.tabsHeight(2)),
+        panel = makeDesktopOverlayPanel(size: CGSize(width: LCARSSpec.railColumn,
+                                                    height: MediaSection.tabsHeight(3)),
                                         content: MediaTabs(model: model) { deckProxy?() })
         deckProxy = { [weak self] in self?.onDeck?() }
         // @Published fires before the value is stored, so use the values handed over, on the next turn.
@@ -84,7 +82,10 @@ final class MediaTabsWindow {
                                  width: slot.width * s, height: slot.height * s)
         panel.setFrame(screenFrame, display: true)
         frame = screenFrame
-        deckCenterY = model.cfg.media == .video ? (screenFrame.minY + (MediaSection.tabHeight / 2) * s) : nil
+        // DECK is the last tab; its center is measured down from the stack's top.
+        deckCenterY = model.cfg.media == .video
+            ? screenFrame.maxY - MediaSection.tabCenter(MediaSection.tabs(media: .video).count - 1) * s
+            : nil
         panel.orderFrontRegardless()
         onMove?()
     }

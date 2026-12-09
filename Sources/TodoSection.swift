@@ -120,9 +120,9 @@ struct TodoRows: View {
         let backlogOpen = flyout.target == .backlog || { if case .backlogDetail = flyout.target { return true }; return false }()
         return HStack(spacing: 4) {
             LGroup(theme: t, items: [
-                LGroupItem("+", role: "pillNow", alwaysLit: true, width: Self.headerPlusWidth) { flyout.toggle(.new) },
+                LGroupItem("+", role: "pillNext", alwaysLit: true, width: Self.headerPlusWidth) { flyout.toggle(.new) },
                 LGroupItem("BACKLOG \(store.list.openCount)", role: "pillNow") { flyout.toggle(.backlog) },
-            ], selected: backlogOpen ? 1 : nil, height: 20, unlitRole: "pillAllDay")
+            ], selected: backlogOpen ? 1 : nil, height: 20, unlitRole: "pill")
             .help(backlogOpen ? "Every task" : "New task or every task")
             Spacer(minLength: 4)
             Text("PINNED \(store.list.pinnedCount)/\(TodoLimits.maxPinned)").font(lfont(12)).tracking(0.8).foregroundColor(t("dim"))

@@ -5,6 +5,7 @@ let mediaTests: [(String, () throws -> Void)] = [
     ("testMediaModeOther", testMediaModeOther),
     ("testMediaSectionShows", testMediaSectionShows),
     ("testMediaRailFitsTabsAndElbow", testMediaRailFitsTabsAndElbow),
+    ("testMediaTabsMatchRailAndClickWindow", testMediaTabsMatchRailAndClickWindow),
     ("testSettingMediaKeepsRestOfConfig", testSettingMediaKeepsRestOfConfig),
     ("testPlexWebURLFromConfig", testPlexWebURLFromConfig),
     ("testPlexWebZoomFitsFullPlayerMenu", testPlexWebZoomFitsFullPlayerMenu),
@@ -37,11 +38,33 @@ func testMediaSectionShows() {
 }
 
 func testMediaRailFitsTabsAndElbow() {
-    // Code block, each tab and the elbow block, with the rail's 4 pt gaps between them.
-    let h = MediaSection.railMinHeight(tabs: 2, elbow: 38)
-    check(h == MediaSection.codeHeight + 2 * MediaSection.tabHeight + 38 + 3 * MediaSection.gap, "two tabs: \(h)")
-    check(MediaSection.railMinHeight(tabs: 0, elbow: 38) == 0, "no tabs: no minimum")
+    // Each tab is a rail panel, then one gap before the elbow block carries the frame's outer curve.
+    let h = MediaSection.railMinHeight(tabs: 2, elbow: 48)
+    check(h == 2 * MediaSection.tabHeight + MediaSection.gap + 48 + MediaSection.gap, "two tabs: \(h)")
+    check(MediaSection.railMinHeight(tabs: 2, elbow: 48, bars: 22) == h + 22, "frame bars sit outside the tab stack")
+    check(MediaSection.railMinHeight(tabs: 0, elbow: 48) == 0, "no tabs: no minimum")
     check(MediaSection.tabsHeight(2) == 2 * MediaSection.tabHeight + MediaSection.gap, "tab group height")
+    check(MediaSection.tabHeight == 44, "a tab is a rail panel")
+    check(MediaSection.gap == LCARSSpec.panelGap, "5 between rail panels")
+}
+
+func testMediaTabsMatchRailAndClickWindow() {
+    // AUDIO / VIDEO always; DECK only while VIDEO is up. The rail and the click window read this one list.
+    check(MediaSection.tabs(media: .audio) == [.audio, .video], "audio tabs")
+    check(MediaSection.tabs(media: .video) == [.audio, .video, .deck], "video tabs")
+    // The lit tab follows the media view; DECK lights while its flyout is out.
+    check(MediaSection.activeTab(media: .audio, deckOpen: false) == .audio, "audio lit")
+    check(MediaSection.activeTab(media: .video, deckOpen: false) == .video, "video lit")
+    check(MediaSection.activeTab(media: .video, deckOpen: true) == .deck, "deck lit while open")
+    check(MediaSection.activeTab(media: .audio, deckOpen: true) == .audio, "deck doesn't light when it isn't shown")
+    // A click maps to the same selection the rail draws.
+    check(MediaSection.tabAction(.audio) == .show(.audio), "audio click")
+    check(MediaSection.tabAction(.video) == .show(.video), "video click")
+    check(MediaSection.tabAction(.deck) == .deck, "deck click")
+    // The click window's tab centers line up with the rail's stacked panels.
+    check(MediaSection.tabCenter(0) == MediaSection.tabHeight / 2, "first center")
+    check(MediaSection.tabCenter(2) == 2 * (MediaSection.tabHeight + MediaSection.gap) + MediaSection.tabHeight / 2,
+          "deck center")
 }
 
 func testSettingMediaKeepsRestOfConfig() {
