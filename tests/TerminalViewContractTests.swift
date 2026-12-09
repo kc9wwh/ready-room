@@ -65,14 +65,14 @@ func testTerminalDrawingUsesPixelSnappedCells() throws {
     check(offline.contains("TerminalSession.cellSize(for:"), "offline drawing shares the snapped cell size")
 }
 
-/// The terminal panel uses a clean LCARS shell like the other flyouts: unified Raised shadow, CLOSE ✕ cap,
+/// The terminal panel uses a clean LCARS shell like the other flyouts: unified Raised shadow, a CLOSE cap,
 /// sleek bottom bar without a bottom-left cap, and no solid slab behind the top bar or terminal content.
 func testTerminalFrameUsesDebriefDesign() throws {
     let frame = try String(contentsOfFile: "Sources/TerminalFlyoutViews.swift", encoding: .utf8)
     check(frame.contains("LCARSMetrics.elbow"), "the glass is cut to the same elbows as the other right-rail panels")
     check(frame.contains("legacyRadius: 40"), "the non-glass backdrop matches the other pop-outs")
     check(frame.contains("cfg.railWidth"), "the rail follows the configured width")
-    check(frame.contains("CLOSE ✕") && !frame.contains("HIDE ✕"), "the close cap is renamed CLOSE ✕")
+    check(frame.contains("word: \"CLOSE\"") && !frame.contains("HIDE"), "the close cap is the word CLOSE")
     check(frame.contains("compositingGroup().modifier(Raised())"), "shell pieces share one unified shadow")
     check(!frame.contains("Color.clear.surface(t, logHex)"), "no solid slab behind the top bar and CLOSE cap")
     check(!frame.contains(".modifier(Halo())"), "no drop-shadow Halo on terminal text")
@@ -186,7 +186,7 @@ private extension String {
 
 /// One TUI pane holds every shell tab. Clicking its pill while the pane shows shrinks it back into the
 /// sidebar; the tabs keep running and the next tap continues them. Only closing a tab, its shell exiting,
-/// CLOSE ✕ or shutdown ends one.
+/// CLOSE or shutdown ends one.
 func testTuiButtonMinimizesWhileOpen() throws {
     let controller = try String(contentsOfFile: "Sources/CommsController.swift", encoding: .utf8)
     let openTerminal = controller.slice(from: "private func openTerminal(", to: "/// The pane is made once")
@@ -214,7 +214,7 @@ func testTerminalFrameHasTabStrip() throws {
     check(frame.contains("TerminalTabPill("), "each tab is a pill")
     check(frame.contains("session.title") && frame.contains("TERMINAL \\(number)"),
           "a tab shows the shell's OSC title, else its number")
-    check(frame.contains("onClose: { tabs.closePane() }"), "CLOSE ✕ asks the pane to close, not just the tabs")
+    check(frame.contains("onClose: { tabs.closePane() }"), "CLOSE asks the pane to close, not just the tabs")
     check(frame.contains("onClose: { tabs.closeActive() }"), "the terminal's close (⌘W) ends only the active tab")
 }
 
@@ -230,7 +230,7 @@ func testMinimizeKeepsTheSession() throws {
     let close = flyout.slice(from: "func close()", to: "func relayout(")
     check(close?.contains("onClose?()") == true, "close still notifies the owner when the window is already hidden")
     check(close?.contains("isOpen else") == true, "the hidden case is handled distinctly from the showing one")
-    check(close?.contains("tabs.closeAll()") == true, "CLOSE ✕ ends every tab")
+    check(close?.contains("tabs.closeAll()") == true, "CLOSE ends every tab")
 }
 
 /// The view is outside tests/run.sh, so assert the wiring that makes keys, wheel and paste work.

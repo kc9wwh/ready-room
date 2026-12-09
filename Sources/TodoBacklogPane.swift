@@ -18,21 +18,21 @@ struct TodoBacklogPane: View {
                        contentShown: state.phase == .open, close: { state.close() }) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 4) {
-                    TodoPill(theme: t, label: "OPEN \(list.openCount)", on: !state.showDone) { state.showDone = false }
-                    TodoPill(theme: t, label: "DONE \(list.items.count - list.openCount)", on: state.showDone) { state.showDone = true }
+                    LGroup(theme: t, items: [
+                        LGroupItem("OPEN \(list.openCount)") { state.showDone = false },
+                        LGroupItem("DONE \(list.items.count - list.openCount)") { state.showDone = true },
+                    ], selected: state.showDone ? 1 : 0)
                     Spacer()
                     Text("PINNED \(list.pinnedCount)/\(TodoLimits.maxPinned)").font(lfont(13)).tracking(0.8)
                         .foregroundColor(list.canPin ? t("dim") : t("warn"))
                 }
                 HStack(spacing: 4) {
                     todoLabel("SORT", t).frame(width: 34, alignment: .leading)
-                    ForEach(TodoSort.allCases, id: \.self) { s in
-                        let active = state.sort == s
-                        TodoPill(theme: t, label: (Self.sortLabels[s] ?? "") + (active ? (state.ascending ? " ▲" : " ▼") : ""),
-                                 hex: t.hexValue("pillNext"), on: active) {
-                            if active { state.ascending.toggle() } else { state.sort = s; state.ascending = s == .due || s == .title }
+                    LGroup(theme: t, items: TodoSort.allCases.map { s in
+                        LGroupItem((Self.sortLabels[s] ?? "") + (state.sort == s ? (state.ascending ? " ▲" : " ▼") : "")) {
+                            if state.sort == s { state.ascending.toggle() } else { state.sort = s; state.ascending = s == .due || s == .title }
                         }
-                    }
+                    }, selected: TodoSort.allCases.firstIndex(of: state.sort))
                 }
                 Rectangle().fill(t("lineDim")).frame(height: 2)
                 if items.isEmpty {
@@ -54,9 +54,7 @@ struct TodoBacklogPane: View {
             if !item.done {
                 let canToggle = item.pinned || list.canPin
                 Button { store.apply { $0.pinning(item.id, !item.pinned) } } label: {
-                    Image(systemName: item.pinned ? "pin.fill" : "pin")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(item.pinned ? t("accent") : t("dim"))
+                    LIndicator(theme: t, lit: item.pinned, size: 10, style: .solid)
                         .frame(width: 22, height: 20)
                         .contentShape(Rectangle())
                         .opacity(canToggle ? 1 : 0.35)
@@ -67,10 +65,7 @@ struct TodoBacklogPane: View {
             }
             Button { state.open(selected ? .backlog : .backlogDetail(item.id)) } label: {
                 HStack(spacing: 6) {
-                    Text(item.priority.letter)
-                        .font(lfont(12, 600))
-                        .frame(width: 22, height: 18)
-                        .surface(t, priorityHex(item.priority, t), RoundedRectangle(cornerRadius: 9))
+                    LPill(theme: t, label: item.priority.letter, role: priorityRole(item.priority), height: 18)
                     Text(item.title.uppercased())
                         .font(lfont(15)).strikethrough(item.done)
                         .foregroundColor(selected ? t("accent") : item.done ? t("dim") : t("text"))
@@ -86,9 +81,6 @@ struct TodoBacklogPane: View {
             .buttonStyle(PressDim())
         }
         .frame(height: TodoBacklogMetrics.rowHeight)
-        .background(alignment: .leading) {
-            if selected { RoundedRectangle(cornerRadius: 4).fill(t("lineDim").opacity(0.6)) }
-        }
         .background(GeometryReader { g in
             Color.clear.preference(key: TodoCascadeAnchor.self,
                                    value: selected ? g.frame(in: .named(TodoFlyoutRoot.space)).midY : nil)

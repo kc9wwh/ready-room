@@ -271,7 +271,7 @@ enum TalkEnd: Equatable {
         return true
     }
 
-    /// × on a finished card. Its folder stays.
+    /// CLEAR on a finished card. Its folder stays.
     func close(id: String) {
         guard let m = mission(id), !m.status.isLive else { return }
         missions.removeAll { $0.id == id }

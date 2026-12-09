@@ -39,6 +39,8 @@ final class TodoFlyoutState: ObservableObject, FlyoutAnimating {
     @Published var editor: TodoEditor?
     /// Whether the flyout has keyboard focus (and so floats above other windows).
     @Published var focused = false
+    /// Which field in the detail panel has focus, for its accent underline.
+    @Published var focusedField: String?
 
     // Layout, in the flyout window's own coordinates (top-left origin), already scaled.
     @Published var anchorY: CGFloat = 0

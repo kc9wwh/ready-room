@@ -328,15 +328,8 @@ struct TodoPanelFrame<Content: View>: View {
     }
 
     private var closeButton: some View {
-        Button(action: close) {
-            Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
-                .frame(width: LCARSSpec.capMinWidth)
-                .frame(maxHeight: .infinity)
-                .surface(theme, theme.hexValue("cap"), cap)
-                .contentShape(cap)
-        }
-        .buttonStyle(PressDim())
-        .help("Close (Esc)")
+        LEndCap(theme: theme, word: "CLOSE", edge: railTrailing ? .leading : .trailing, action: close)
+            .help("Close (Esc)")
     }
 
     private func bottomBar(_ railHex: String) -> some View {
@@ -376,32 +369,6 @@ struct TodoPanelFrame<Content: View>: View {
 
     /// The same backdrop the panel uses: glass, or the blur and tint from `layout`.
     private var backdrop: some View { PanelBackdrop(cfg: cfg, elbow: elbow, railOnRight: railTrailing) }
-}
-
-/// A small LCARS button pill.
-struct TodoPill: View {
-    let theme: Theme
-    let label: String
-    var hex: String? = nil
-    var on = false
-    var enabled = true
-    var width: CGFloat? = nil
-    let action: () -> Void
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 9)
-        Button(action: action) {
-            Text(label)
-                .font(lfont(13, 600)).tracking(0.8).lineLimit(1)
-                .padding(.horizontal, 8)
-                .frame(width: width, height: 19)
-                .surface(theme, on ? (hex ?? theme.hexValue("pillNow")) : theme.hexValue("pillAllDay"), shape, solid: on)
-                .contentShape(shape)
-                .opacity(enabled ? 1 : 0.4)
-        }
-        .buttonStyle(PressDim())
-        .disabled(!enabled)
-    }
 }
 
 /// A dim LCARS field label.

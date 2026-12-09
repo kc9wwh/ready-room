@@ -4,16 +4,19 @@ import SwiftUI
 // The side panel's MISSIONS section, one card per away mission with the newest at the bottom, and its SYS section,
 // which closes the panel with the bottom elbow and the stardate bar.
 
-/// Each status's chip color.
-func awayHex(_ status: AwayStatus, _ t: Theme) -> String {
+/// Each status's theme role.
+func awayRole(_ status: AwayStatus) -> String {
     switch status {
-    case .running: return t.hexValue("pillNext")
-    case .waiting: return t.hexValue("warn")
-    case .done, .ended: return t.hexValue("dim")
-    case .fault: return t.hexValue("alert")
-    case .queued, .interrupted: return t.hexValue("labelHi")
+    case .running: return "pillNext"
+    case .waiting: return "warn"
+    case .done, .ended: return "dim"
+    case .fault: return "alert"
+    case .queued, .interrupted: return "labelHi"
     }
 }
+
+/// Each status's chip color.
+func awayHex(_ status: AwayStatus, _ t: Theme) -> String { t.hexValue(awayRole(status)) }
 
 struct CommsMissionsSection: View {
     let theme: Theme
@@ -31,7 +34,7 @@ struct CommsMissionsSection: View {
                     Text(missions.headerLabel)
                         .font(lfont(12, 600)).tracking(1).foregroundColor(t("labelHi")).lineLimit(1)
                     Spacer(minLength: 4)
-                    TodoPill(theme: t, label: "MISSION LOGS", hex: t.hexValue("pillNext"), on: true) { onMissionLogs() }
+                    LPill(theme: t, label: "MISSION LOGS", role: "pillNext") { onMissionLogs() }
                         .fixedSize()
                         .help("Browse past mission debriefs")
                         .background(GeometryReader { geo in
@@ -53,7 +56,7 @@ struct CommsMissionsSection: View {
     }
 }
 
-/// One away mission in three rows: its chip, title and age (or × once finished); its description; and what it's
+/// One away mission in three rows: its chip, title and age (or CLEAR once finished); its description; and what it's
 /// doing, asking, or handing back.
 struct MissionCard: View {
     let theme: Theme
@@ -101,11 +104,7 @@ struct MissionCard: View {
     private var blinks: Bool { mission.wantsJosh }
 
     private func chip(_ t: Theme) -> some View {
-        let shape = UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10, bottomTrailingRadius: 4, topTrailingRadius: 4)
-        let label = Text(mission.status.code)
-            .font(lfont(12, 600)).tracking(1).lineLimit(1)
-            .frame(width: Self.codeWidth, height: 20)
-            .surface(t, awayHex(mission.status, t), shape, solid: true)
+        let label = LPill(theme: t, label: mission.status.code, role: awayRole(mission.status), width: Self.codeWidth)
         return Group {
             if blinks {
                 TimelineView(.periodic(from: .now, by: Self.blinkPeriod)) { ctx in
@@ -117,7 +116,7 @@ struct MissionCard: View {
         }
     }
 
-    /// The age while it's live, × once it's finished.
+    /// The age while it's live, CLEAR once it's finished.
     @ViewBuilder
     private func corner(_ t: Theme) -> some View {
         if mission.status.isLive {
@@ -125,12 +124,10 @@ struct MissionCard: View {
                 Text(age(ctx.date)).font(lfont(13)).tracking(0.8).foregroundColor(t("dim")).fixedSize()
             }
         } else {
-            Button {
+            LPill(theme: t, label: "CLEAR", role: "pill", lit: false, height: 18) {
                 missions.close(id: mission.id)
-            } label: {
-                Text("×").font(lfont(17, 600)).foregroundColor(t("dim")).frame(width: 20, height: 20).contentShape(Rectangle())
             }
-            .buttonStyle(PressDim())
+            .fixedSize()
             .help("Close this card. Its folder stays.")
         }
     }
@@ -159,8 +156,8 @@ struct MissionCard: View {
                     .font(lfont(13)).tracking(0.4).foregroundColor(t("warn"))
                     .lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
                     .help(question?.fullDetail ?? "")
-                TodoPill(theme: t, label: "APPROVE", hex: t.hexValue("warn"), on: true) { missions.approve(id: mission.id) }.fixedSize()
-                TodoPill(theme: t, label: "DENY", hex: t.hexValue("pill"), on: true) { missions.deny(id: mission.id) }.fixedSize()
+                LPill(theme: t, label: "APPROVE", role: "warn") { missions.approve(id: mission.id) }.fixedSize()
+                LPill(theme: t, label: "DENY", role: "pill") { missions.deny(id: mission.id) }.fixedSize()
             }
         case .done:
             results(t)
@@ -200,7 +197,7 @@ struct MissionCard: View {
     private func resultRow(_ t: Theme, links: [MissionLink], arrows: Bool) -> some View {
         HStack(spacing: 6) {
             ForEach(Array(links.enumerated()), id: \.offset) { _, link in
-                TodoPill(theme: t, label: arrows ? "\(link.shortLabel) ↗" : link.shortLabel, hex: t.hexValue("info"), on: true) { open(link) }
+                LPill(theme: t, label: arrows ? "\(link.shortLabel) ↗" : link.shortLabel, role: "info") { open(link) }
                     .fixedSize()
                     .help("\(link.label): \(link.target)")
             }
@@ -211,9 +208,8 @@ struct MissionCard: View {
 
     private func debriefPill(_ t: Theme) -> some View {
         let urgent = mission.flagsLeft > 0
-        return TodoPill(theme: t, label: AwayMission.debriefLabel,
-                        hex: urgent ? t.hexValue("alert") : (isDebriefOpen ? t.hexValue("pill") : nil),
-                        on: urgent || isDebriefOpen) {
+        return LPill(theme: t, label: AwayMission.debriefLabel,
+                     role: urgent ? "alert" : "pill", lit: urgent || isDebriefOpen) {
             if isDebriefOpen {
                 missions.acknowledge(id: mission.id)
                 debrief.close()
@@ -226,7 +222,7 @@ struct MissionCard: View {
     }
 
     private func resume(_ t: Theme) -> some View {
-        TodoPill(theme: t, label: "RESUME", hex: t.hexValue("pillNext"), on: true) { missions.resume(id: mission.id) }.fixedSize()
+        LPill(theme: t, label: "RESUME", role: "pillNext") { missions.resume(id: mission.id) }.fixedSize()
     }
 
     private func line(_ text: String, _ color: Color) -> some View {

@@ -57,7 +57,7 @@ final class TerminalFlyoutWindow {
             self.onPinChange?(pinned)
         }
         window.onCancel = { }
-        // Another flyout took the slot: shrink, never end the tabs. CLOSE ✕, the last ⌘W, exit or shutdown end them.
+        // Another flyout took the slot: shrink, never end the tabs. CLOSE, the last ⌘W, exit or shutdown end them.
         window.onDisplaced = { [weak self] in self?.minimize() }
         window.onBecomeKey = { [weak self] in
             self?.onFocusChange?(true)
@@ -131,7 +131,7 @@ final class TerminalFlyoutWindow {
         onMinimize?()
     }
 
-    /// CLOSE ✕: ends every tab and puts the pane away.
+    /// CLOSE: ends every tab and puts the pane away.
     func close() {
         guard shown || window.isOpen else {
             // The last shell exited while the panel was minimized; the owner must still learn,

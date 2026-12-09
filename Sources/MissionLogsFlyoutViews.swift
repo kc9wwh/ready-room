@@ -74,9 +74,9 @@ struct MissionLogList: View {
                     .padding(.bottom, 2)
                     .overlay(alignment: .bottom) { Rectangle().fill(t("lineDim")).frame(height: 2) }
                 if !state.query.isEmpty {
-                    TodoPill(theme: t, label: "CLEAR") { state.query = "" }
+                    LPill(theme: t, label: "CLEAR", lit: false) { state.query = "" }
                 }
-                TodoPill(theme: t, label: "↻", hex: t.hexValue("pillNext"), on: true) { state.reload() }
+                LPill(theme: t, label: "↻", role: "pillNext") { state.reload() }
                     .help("Scan the missions folder again")
             }
             Rectangle().fill(t("lineDim")).frame(height: 2)
@@ -99,7 +99,7 @@ struct MissionLogList: View {
         Button { state.select(log.id) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    logBadge(log.missionNumber.isEmpty ? "LOG" : log.missionNumber, t, t.hexValue("pillNext"))
+                    logBadge(log.missionNumber.isEmpty ? "LOG" : log.missionNumber, t, "pillNext")
                     Text(log.commander.isEmpty ? "AWAY TEAM" : log.commander.uppercased())
                         .font(lfont(11)).tracking(0.6).foregroundColor(t("labelHi")).lineLimit(1)
                     Spacer(minLength: 4)
@@ -146,9 +146,9 @@ struct MissionLogReader: View {
         let t = theme
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 5) {
-                TodoPill(theme: t, label: "◂ LOGS", hex: t.hexValue("pillNext"), on: true) { back() }
+                LPill(theme: t, label: "◂ LOGS", role: "pillNext") { back() }
                     .help("Back to the list (Esc)")
-                TodoPill(theme: t, label: "FINDER ↗", hex: t.hexValue("pill"), on: true) {
+                LPill(theme: t, label: "FINDER ↗", role: "pill") {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: log.path)])
                 }
                 .help(log.fileName)
@@ -168,8 +168,8 @@ struct MissionLogReader: View {
     private func metadata(_ t: Theme) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 5) {
-                logBadge(log.missionNumber.isEmpty ? "LOG" : log.missionNumber, t, t.hexValue("pillNext"))
-                logBadge(log.stardate.isEmpty ? "NO STARDATE" : "SD \(log.stardate)", t, t.hexValue("railAtmos"))
+                logBadge(log.missionNumber.isEmpty ? "LOG" : log.missionNumber, t, "pillNext")
+                logBadge(log.stardate.isEmpty ? "NO STARDATE" : "SD \(log.stardate)", t, "railAtmos")
                 Text(log.commander.isEmpty ? "AWAY TEAM" : log.commander.uppercased())
                     .font(lfont(12, 600)).tracking(0.8).foregroundColor(t("labelHi")).lineLimit(1)
                 Spacer(minLength: 0)
@@ -183,12 +183,9 @@ struct MissionLogReader: View {
     }
 }
 
-/// A small rounded LCARS status badge.
-func logBadge(_ text: String, _ t: Theme, _ hex: String) -> some View {
-    Text(text)
-        .font(lfont(11, 600)).tracking(0.7).lineLimit(1)
-        .padding(.horizontal, 7).frame(height: 18)
-        .surface(t, hex, RoundedRectangle(cornerRadius: 9))
+/// A small LCARS status badge.
+func logBadge(_ text: String, _ t: Theme, _ role: String) -> some View {
+    LPill(theme: t, label: text, role: role, height: 18)
         .fixedSize()
 }
 

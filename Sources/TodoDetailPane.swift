@@ -38,64 +38,67 @@ struct TodoDetailFields: View {
     var body: some View {
         let t = theme
         let d = editor.draft
+        let today = DayDate(Date())
         VStack(alignment: .leading, spacing: 7) {
-            TextField("TITLE", text: Binding(get: { editor.draft.title }, set: { v in editor.update { $0.title = v } }))
-                .textFieldStyle(.plain)
-                .font(lfont(18))
-                .foregroundColor(t("accent"))
-                .padding(.bottom, 2)
-                .overlay(alignment: .bottom) { Rectangle().fill(t("lineDim")).frame(height: 2) }
+            LField(theme: t, label: "TITLE",
+                   text: Binding(get: { editor.draft.title }, set: { v in editor.update { $0.title = v } }),
+                   focused: state.focusedField == "title",
+                   onFocus: { state.focusedField = $0 ? "title" : nil })
 
             HStack(spacing: 4) {
                 todoLabel("PRIORITY", t).frame(width: 58, alignment: .leading)
-                ForEach(TodoPriority.allCases, id: \.self) { p in
-                    TodoPill(theme: t, label: Self.priorityLabels[p] ?? "", hex: priorityHex(p, t), on: d.priority == p) {
+                LGroup(theme: t, items: TodoPriority.allCases.map { p in
+                    LGroupItem(Self.priorityLabels[p] ?? "", role: priorityRole(p)) {
                         editor.update { $0.priority = p }
                     }
-                }
+                }, selected: TodoPriority.allCases.firstIndex(of: d.priority))
             }
 
             HStack(spacing: 4) {
                 todoLabel("DUE", t).frame(width: 58, alignment: .leading)
-                let today = DayDate(Date())
-                TodoPill(theme: t, label: "TODAY", on: d.due == today) { editor.update { $0.due = today } }
-                TodoPill(theme: t, label: "TMRW", on: d.due == today.adding(days: 1)) { editor.update { $0.due = today.adding(days: 1) } }
-                TodoPill(theme: t, label: "+1 WK", on: d.due == today.adding(days: 7)) { editor.update { $0.due = today.adding(days: 7) } }
-                TodoPill(theme: t, label: "CLEAR", enabled: d.due != nil) { editor.update { $0.due = nil } }
+                LGroup(theme: t, items: [
+                    LGroupItem("TODAY") { editor.update { $0.due = today } },
+                    LGroupItem("TMRW") { editor.update { $0.due = today.adding(days: 1) } },
+                    LGroupItem("+1 WK") { editor.update { $0.due = today.adding(days: 7) } },
+                ], selected: quickIndex(d.due, today: today))
+                LPill(theme: t, label: "CLEAR", lit: false, enabled: d.due != nil) { editor.update { $0.due = nil } }
             }
             HStack(spacing: 6) {
                 Color.clear.frame(width: 58, height: 1)
-                DatePicker("", selection: Binding(get: { editor.draft.due?.date() ?? Date() },
-                                                  set: { v in editor.update { $0.due = DayDate(v) } }),
-                           displayedComponents: .date)
-                    .labelsHidden()
-                    .datePickerStyle(.field)
-                    .font(lfont(14))
-                    .opacity(d.due == nil ? 0.5 : 1)
+                LDateSegments(theme: t, date: Binding(get: { editor.draft.due?.date() },
+                                                     set: { v in editor.update { $0.due = v.map { DayDate($0) } } }))
                 if let (text, color) = dueText(d, now: Date(), t: t) {
                     Text(text).font(lfont(13, 600)).foregroundColor(color)
                 }
             }
 
-            todoLabel("NOTES", t)
-            TextEditor(text: Binding(get: { editor.draft.notes }, set: { v in editor.update { $0.notes = v } }))
-                .font(lfont(15))
-                .scrollContentBackground(.hidden)
-                .padding(4)
-                .background(RoundedRectangle(cornerRadius: 6).fill(t("lineDim").opacity(0.35)))
+            LField(theme: t, label: "NOTES",
+                   text: Binding(get: { editor.draft.notes }, set: { v in editor.update { $0.notes = v } }),
+                   multiline: true, focused: state.focusedField == "notes",
+                   onFocus: { state.focusedField = $0 ? "notes" : nil })
                 .frame(maxHeight: .infinity)
 
             HStack(spacing: 4) {
-                TodoPill(theme: t, label: d.pinned ? "UNPIN" : (editor.canPin ? "PIN" : "PINNED 5/5"),
-                         on: d.pinned, enabled: !d.done && editor.canPin) { editor.togglePin() }
-                TodoPill(theme: t, label: d.done ? "REOPEN" : "DONE", hex: t.hexValue("pillNext"), on: true,
-                         enabled: !editor.isNew) { editor.toggleDone() }
+                LPill(theme: t, label: d.pinned ? "UNPIN" : (editor.canPin ? "PIN" : "PINNED 5/5"),
+                      lit: d.pinned, enabled: !d.done && editor.canPin) { editor.togglePin() }
+                LPill(theme: t, label: d.done ? "REOPEN" : "DONE", role: "pillNext", enabled: !editor.isNew) {
+                    editor.toggleDone()
+                }
                 Spacer()
-                TodoPill(theme: t, label: editor.deleteArmed ? "CONFIRM" : "DELETE", hex: t.hexValue("alert"),
-                         on: editor.deleteArmed, enabled: !editor.isNew) {
+                LPill(theme: t, label: editor.deleteArmed ? "CONFIRM" : "DELETE", role: "alert",
+                      lit: editor.deleteArmed, enabled: !editor.isNew) {
                     if editor.delete() { state.back() }
                 }
             }
         }
+    }
+
+    /// Which of TODAY, TMRW or +1 WK the due date is, if any.
+    private func quickIndex(_ due: DayDate?, today: DayDate) -> Int? {
+        guard let due else { return nil }
+        if due == today { return 0 }
+        if due == today.adding(days: 1) { return 1 }
+        if due == today.adding(days: 7) { return 2 }
+        return nil
     }
 }

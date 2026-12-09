@@ -73,14 +73,8 @@ struct TerminalTabStrip: View {
                                 onSelect: { tabs.activate(tab.id) },
                                 onClose: { tabs.close(tab.id) })
             }
-            Button { tabs.openTab() } label: {
-                Text("+")
-                    .font(lfont(13, 600)).tracking(0.8)
-                    .frame(width: 22, height: 19)
-                    .surface(t, t.hexValue("pill"), RoundedRectangle(cornerRadius: 9))
-            }
-            .buttonStyle(PressDim())
-            .help("New tab (⌘T)")
+            LPill(theme: t, label: "+", role: "pill", height: 20, width: 24) { tabs.openTab() }
+                .help("New tab (⌘T)")
             Spacer(minLength: 0)
         }
         .frame(maxHeight: .infinity, alignment: .center)
@@ -116,7 +110,7 @@ struct TerminalTabPill: View {
             .help("Switch to this tab")
             if active {
                 Button(action: onClose) {
-                    Text("✕")
+                    Text("CLOSE")
                         .font(lfont(10, 600))
                         .padding(.trailing, 7)
                         .frame(height: 19)
@@ -161,7 +155,7 @@ struct TerminalGrow: ViewModifier {
     }
 }
 
-/// The terminal panel's LCARS frame: one composited shell (top bar with `CLOSE ✕`, right `TUI`/`ZSH` rail,
+/// The terminal panel's LCARS frame: one composited shell (top bar with `CLOSE`, right `TUI`/`ZSH` rail,
 /// sleek 20pt bottom bar, concave inner corners, and connector arm) casting a single unified shadow over the
 /// terminal display and its glass backdrop.
 struct TerminalPanelFrame<Content: View>: View {
@@ -267,16 +261,8 @@ struct TerminalPanelFrame<Content: View>: View {
 
     private func topBar(t: Theme, topHex: String) -> some View {
         HStack(spacing: 4) {
-            Button(action: { onClose?() }) {
-                Text("CLOSE ✕")
-                    .font(lfont(13, 600)).tracking(1).lineLimit(1).fixedSize()
-                    .padding(.leading, 12).padding(.trailing, 8)
-                    .frame(maxHeight: .infinity)
-                    .surface(t, t.hexValue("cap"), endCap)
-                    .contentShape(endCap)
-            }
-            .buttonStyle(PressDim())
-            .help("Close all tabs")
+            LEndCap(theme: t, word: "CLOSE", edge: .leading) { onClose?() }
+                .help("Close all tabs")
 
             if let onTogglePin {
                 Button(action: onTogglePin) {

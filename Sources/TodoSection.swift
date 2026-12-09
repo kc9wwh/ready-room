@@ -46,14 +46,17 @@ struct TodoSlot: View {
 }
 
 /// Theme role for a priority's pill.
-func priorityHex(_ p: TodoPriority, _ t: Theme) -> String {
+func priorityRole(_ p: TodoPriority) -> String {
     switch p {
-    case .high: return t.hexValue("alert")
-    case .medium: return t.hexValue("warn")
-    case .low: return t.hexValue("info")
-    case .none: return t.hexValue("pill")
+    case .high: return "alert"
+    case .medium: return "warn"
+    case .low: return "info"
+    case .none: return "pill"
     }
 }
+
+/// Theme role for a priority's pill, as its color.
+func priorityHex(_ p: TodoPriority, _ t: Theme) -> String { t.hexValue(priorityRole(p)) }
 
 /// "TODAY", or a short date colored by how close it is.
 func dueText(_ item: TodoItem, now: Date, t: Theme) -> (String, Color)? {
@@ -113,12 +116,12 @@ struct TodoRows: View {
     private func header(_ t: Theme) -> some View {
         let barOut = headerBarOut
         return HStack(spacing: 4) {
-            pill("＋", hex: t.hexValue(flyout.target == .new ? "pillNow" : "pillNext"), width: 40, left: true, t: t) {
+            LPill(theme: t, label: "＋", role: flyout.target == .new ? "pillNow" : "pillNext", width: 40) {
                 flyout.toggle(.new)
             }
             .help("New task")
             let backlogOpen = flyout.target == .backlog || { if case .backlogDetail = flyout.target { return true }; return false }()
-            pill("BACKLOG \(store.list.openCount)", hex: t.hexValue(backlogOpen ? "pillNow" : "pill"), right: true, t: t) {
+            LPill(theme: t, label: "BACKLOG \(store.list.openCount)", role: backlogOpen ? "pillNow" : "pill") {
                 flyout.toggle(.backlog)
             }
             .help("Every task")
@@ -133,11 +136,8 @@ struct TodoRows: View {
         let selected = flyout.target == .detail(item.id)
         return HStack(spacing: 8) {
             Button { complete(item) } label: {
-                Text(item.priority.letter)
-                    .font(lfont(14, 600))
-                    .frame(width: 34, height: 21)
-                    .surface(t, priorityHex(item.priority, t), leftPill)
-                    .contentShape(leftPill)
+                LPill(theme: t, label: item.priority.letter, role: priorityRole(item.priority), height: 21)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(PressDim())
             .help("Mark done")
@@ -167,7 +167,7 @@ struct TodoRows: View {
     private func emptyRow(_ t: Theme) -> some View {
         Button { flyout.open(.new) } label: {
             HStack(spacing: 8) {
-                Color.clear.frame(width: 34, height: 21).surface(t, t.hexValue("pillAllDay"), leftPill)
+                LPill(theme: t, label: "", role: "pillAllDay", lit: false, height: 21, width: 34)
                 Text("·").font(lfont(16)).foregroundColor(t("dim"))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -176,25 +176,6 @@ struct TodoRows: View {
         }
         .buttonStyle(PressDim())
         .help("New task")
-    }
-
-    private var leftPill: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(topLeadingRadius: 11, bottomLeadingRadius: 11, bottomTrailingRadius: 4, topTrailingRadius: 4)
-    }
-
-    private func pill(_ label: String, hex: String, width: CGFloat? = nil, left: Bool = false, right: Bool = false,
-                      t: Theme, action: @escaping () -> Void) -> some View {
-        let shape = UnevenRoundedRectangle(topLeadingRadius: left ? 11 : 3, bottomLeadingRadius: left ? 11 : 3,
-                                           bottomTrailingRadius: right ? 11 : 3, topTrailingRadius: right ? 11 : 3)
-        return Button(action: action) {
-            Text(label)
-                .font(lfont(13, 600)).tracking(0.8).lineLimit(1)
-                .padding(.horizontal, 10)
-                .frame(width: width, height: 21)
-                .surface(t, hex, shape)
-                .contentShape(shape)
-        }
-        .buttonStyle(PressDim())
     }
 
     private func complete(_ item: TodoItem) {

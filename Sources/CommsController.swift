@@ -409,7 +409,7 @@ final class CommsController {
         syncQuickTerminals()
     }
 
-    /// The pane is made once and kept until its last tab ends: CLOSE ✕, ⌘W on the last tab, exit, or shutdown.
+    /// The pane is made once and kept until its last tab ends: CLOSE, ⌘W on the last tab, exit, or shutdown.
     private func makeTerminalFlyout() -> TerminalFlyoutWindow {
         let flyout = TerminalFlyoutWindow(model: app)
         flyout.onFocusChange = { [weak self] _ in self?.applyFloat() }

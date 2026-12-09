@@ -81,7 +81,7 @@ final class TerminalTabsModel: ObservableObject {
         if let tab = tabs.first(where: { $0.id == id }) { onActiveChange?(tab.session) }
     }
 
-    /// A tab's ✕: ends its shell. The exit path removes the tab.
+    /// A tab's CLOSE: ends its shell. The exit path removes the tab.
     func close(_ id: Int) {
         guard let tab = tabs.first(where: { $0.id == id }) else { return }
         if tab.session.isRunning {
@@ -97,7 +97,7 @@ final class TerminalTabsModel: ObservableObject {
         close(activeID)
     }
 
-    /// CLOSE ✕ in the frame: the pane goes away, not just its tabs.
+    /// CLOSE in the frame: the pane goes away, not just its tabs.
     func closePane() {
         flyout?.close()
     }
@@ -126,7 +126,7 @@ final class TerminalTabsModel: ObservableObject {
         activate(tabs[next].id)
     }
 
-    /// A shell ended (✕, ⌘W, exit, or shutdown): drop its tab and hand over to the neighbor.
+    /// A shell ended (CLOSE, ⌘W, exit, or shutdown): drop its tab and hand over to the neighbor.
     private func ended(_ id: Int) {
         guard tabs.contains(where: { $0.id == id }) else { return }
         let wasActive = activeID == id
