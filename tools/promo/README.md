@@ -12,4 +12,4 @@ Writes `panel.png` (720×2480) and `header.png` (2560×1280, 2:1 for a repo head
 
 It draws through an offscreen window rather than `ImageRenderer`, which can't draw the detail panel's text fields.
 
-Add `variants` after the output folder to also write `panel-outline.png` (the outline theme) and `panel-paused.png` (Spotify paused), for checking the column's elbows and the paused spectrum.
+Add `variants` after the output folder to also write `panel-outline.png` (the outline theme) and `panel-paused.png` (Spotify paused), for checking the column's elbows and the paused spectrum, and `backlog.png` and `backlog-outline.png` (2444×2480): the TASKS backlog flyout open from the column, with the top task's detail beside it.
