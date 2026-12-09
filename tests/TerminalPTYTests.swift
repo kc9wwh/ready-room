@@ -9,6 +9,7 @@ let terminalPTYTests: [(String, () throws -> Void)] = [
     ("testNaturalExitCallback", testNaturalExitCallback),
     ("testRepeatedCloseIsSafe", testRepeatedCloseIsSafe),
     ("testChildIsReaped", testChildIsReaped),
+    ("testWorkingDirectoryFollowsTheChild", testWorkingDirectoryFollowsTheChild),
 ]
 
 private final class PTYBox<T>: @unchecked Sendable {
@@ -46,6 +47,19 @@ func testEchoOutput() {
     check(ok, "timed out")
     let text = String(decoding: output.value, as: UTF8.self)
     check(text.contains("pty-ok"), "output missing pty-ok: \(text)")
+}
+
+/// The top bar shows the shell's working directory, read from the child process itself.
+func testWorkingDirectoryFollowsTheChild() {
+    let own = PTYProcess.workingDirectory(of: getpid())
+    check(own == FileManager.default.currentDirectoryPath, "our own cwd reads back: \(own ?? "nil")")
+    check(PTYProcess.workingDirectory(of: -1) == nil, "no process, no directory")
+    let pty = PTYProcess()
+    check(pty.workingDirectory == nil, "nothing started, nothing to read")
+    try? pty.start(argv: ["/bin/sleep", "2"], cwd: "/usr", env: [:], cols: 80, rows: 24)
+    let ok = waitFor(timeout: 2) { pty.workingDirectory == "/usr" }
+    check(ok, "the child's cwd reads back: \(pty.workingDirectory ?? "nil")")
+    pty.close()
 }
 
 func testArgumentsAndCwd() {

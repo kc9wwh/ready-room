@@ -42,6 +42,23 @@ final class PTYProcess: @unchecked Sendable {
         queue.async { [weak self] in self?.closeNow() }
     }
 
+    /// The child's working directory, for the top bar; nil before start or once it's gone.
+    var workingDirectory: String? {
+        childPID > 0 ? Self.workingDirectory(of: childPID) : nil
+    }
+
+    /// A process's working directory, read from the kernel, so it follows `cd` without shell integration.
+    static func workingDirectory(of pid: pid_t) -> String? {
+        guard pid > 0 else { return nil }
+        var info = proc_vnodepathinfo()
+        let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
+        let path = withUnsafeBytes(of: &info.pvi_cdir.vip_path) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        return path.isEmpty ? nil : path
+    }
+
     /// Start a new process in a PTY. Throws if forkpty or execve fails.
     func start(argv: [String], cwd: String, env: [String: String], cols: UInt16, rows: UInt16) throws {
         guard !argv.isEmpty else { throw PTYError.noExecutable }

@@ -44,6 +44,9 @@ final class TerminalEmulator: @unchecked Sendable {
         pty.close()
     }
 
+    /// The child's working directory, for the top bar.
+    var workingDirectory: String? { pty.workingDirectory }
+
     func setOnClose(_ closure: @escaping () -> Void) {
         onClose = closure
     }

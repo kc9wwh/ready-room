@@ -74,7 +74,7 @@ final class TerminalFlyoutWindow {
         }
         shown = true
         retainedUntilClosed = nil
-        if tabs.isEmpty { tabs.openTab() }
+        if tabs.isEmpty { tabs.launchNext() }
         // A shell that failed to start closed the pane again: keep the window away so the next click retries.
         guard shown else { return }
         window.open(focus: true) { [weak self] in
@@ -172,16 +172,16 @@ final class TerminalFlyoutWindow {
         let s = CGFloat(model.cfg.scale)
         let win = window.coverLeft(of: commsPanel, on: screen)
         let columnMaxX = screen.frame.minX + CGFloat(model.cfg.left) + CGFloat(model.cfg.width) * s
-        let panel = TerminalGeometry.terminalPanel(commsPanel: commsPanel, visible: screen.visibleFrame, scale: s,
-                                                   anchorY: tuiAnchorY, columnMaxX: columnMaxX)
         let inset = PanelBackdrop.inset(model.cfg)
+        let panel = TerminalGeometry.terminalPanel(commsPanel: commsPanel, visible: screen.visibleFrame, scale: s,
+                                                   anchorY: tuiAnchorY, columnMaxX: columnMaxX, inset: inset)
         let placement = TerminalGeometry.connectorPlacement(panelScreenRect: panel, windowFrame: win,
                                                             anchorY: tuiAnchorY, scale: s, inset: inset)
         state.scale = s
         state.anchorY = placement.barY
         state.panelRect = placement.panel
-        let viewport = TerminalGeometry.viewportRect(in: state.panelRect, rail: CGFloat(model.cfg.railWidth),
-                                                     inset: PanelBackdrop.inset(model.cfg), scale: s)
+        let viewport = TerminalGeometry.viewportRect(in: state.panelRect, rail: TerminalRailLayout.rail,
+                                                     inset: inset, scale: s)
         tabs.setViewport(size: viewport.size, screenScale: screen.backingScaleFactor)
         // Every tab gets the new grid, not just the visible one: a hidden TUI reflows while it waits.
         for tab in tabs.tabs {

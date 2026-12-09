@@ -10,6 +10,7 @@ let terminalParserTests: [(String, () throws -> Void)] = [
     ("testSplitOSC", testParserSplitOSC),
     ("testOSCTitles", testParserOSCTitles),
     ("testOSCTitleSplitAndST", testParserOSCTitleSplitAndST),
+    ("testOSC133ExitStatus", testParserOSC133ExitStatus),
     ("testScrollRegion", testParserScrollRegion),
     ("testAlternateScreen", testParserAlternateScreen),
     ("testCursorVisibility", testParserCursorVisibility),
@@ -100,6 +101,20 @@ func testParserOSCTitles() {
     check(other.title == "", "other OSC commands don't rename the tab: \(other.title)")
     let noisy = parse("\u{001B}]2;  hi\u{0001} there  \u{0007}")
     check(noisy.title == "hi there", "control characters are stripped and the title trimmed: \(noisy.title)")
+}
+
+/// Shell integration's OSC 133;D reports the last command's exit, for the bottom bar. Other marks don't.
+func testParserOSC133ExitStatus() {
+    check(parse("x").lastExitStatus == nil, "no report, no status")
+    let ok = parse("\u{001B}]133;D;0\u{0007}")
+    check(ok.lastExitStatus == 0, "D;0 is a clean exit: \(String(describing: ok.lastExitStatus))")
+    let failed = parse("\u{001B}]133;D;0\u{0007}\u{001B}]133;D;127\u{001B}\\")
+    check(failed.lastExitStatus == 127, "the newest report wins, ST-terminated too")
+    let marks = parse("\u{001B}]133;D;2\u{0007}\u{001B}]133;A\u{0007}\u{001B}]133;B\u{0007}")
+    check(marks.lastExitStatus == 2, "prompt marks keep the last status")
+    check(marks.title == "", "133 never renames the tab")
+    let bare = parse("\u{001B}]133;D\u{0007}")
+    check(bare.lastExitStatus == nil, "D without a code reports nothing")
 }
 
 func testParserOSCTitleSplitAndST() {

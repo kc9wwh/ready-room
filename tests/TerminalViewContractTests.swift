@@ -5,8 +5,8 @@ let terminalViewContractTests: [(String, () throws -> Void)] = [
     ("testTerminalDrawingSharesNerdFont", testTerminalDrawingSharesNerdFont),
     ("testTerminalCellSizeSnapsToPixels", testTerminalCellSizeSnapsToPixels),
     ("testTerminalDrawingUsesPixelSnappedCells", testTerminalDrawingUsesPixelSnappedCells),
-    ("testTerminalFrameUsesDebriefDesign", testTerminalFrameUsesDebriefDesign),
-    ("testTerminalPanelInsetsMatchDebriefSections", testTerminalPanelInsetsMatchDebriefSections),
+    ("testTerminalFrameUsesR2Shell", testTerminalFrameUsesR2Shell),
+    ("testTerminalPanelInsetsClearTheFrame", testTerminalPanelInsetsClearTheFrame),
     ("testTerminalGridSizingMatchesSnappedCells", testTerminalGridSizingMatchesSnappedCells),
     ("testTerminalViewIsUnscaledAndCrisp", testTerminalViewIsUnscaledAndCrisp),
     ("testTerminalDrawsOnGlass", testTerminalDrawsOnGlass),
@@ -14,7 +14,7 @@ let terminalViewContractTests: [(String, () throws -> Void)] = [
     ("testTerminalFocusTakesKeyWindowAndFirstResponder", testTerminalFocusTakesKeyWindowAndFirstResponder),
     ("testInstallScriptHandsOffInsideTUI", testInstallScriptHandsOffInsideTUI),
     ("testTuiButtonMinimizesWhileOpen", testTuiButtonMinimizesWhileOpen),
-    ("testTerminalFrameHasTabStrip", testTerminalFrameHasTabStrip),
+    ("testTerminalRailHasSessionTabs", testTerminalRailHasSessionTabs),
     ("testMinimizeKeepsTheSession", testMinimizeKeepsTheSession),
     ("testTerminalKeysAndPasteAreWired", testTerminalKeysAndPasteAreWired),
     ("testTerminalSelectionIsWired", testTerminalSelectionIsWired),
@@ -65,33 +65,41 @@ func testTerminalDrawingUsesPixelSnappedCells() throws {
     check(offline.contains("TerminalSession.cellSize(for:"), "offline drawing shares the snapped cell size")
 }
 
-/// The terminal panel uses a clean LCARS shell like the other flyouts: unified Raised shadow, a CLOSE cap,
-/// sleek bottom bar without a bottom-left cap, and no solid slab behind the top bar or terminal content.
-func testTerminalFrameUsesDebriefDesign() throws {
-    let frame = try String(contentsOfFile: "Sources/TerminalFlyoutViews.swift", encoding: .utf8)
-    check(frame.contains("LCARSMetrics.elbow"), "the glass is cut to the same elbows as the other right-rail panels")
-    check(frame.contains("legacyRadius: 40"), "the non-glass backdrop matches the other pop-outs")
-    check(frame.contains("cfg.railWidth"), "the rail follows the configured width")
-    check(frame.contains("word: \"CLOSE\"") && !frame.contains("HIDE"), "the close cap is the word CLOSE")
-    check(frame.contains("compositingGroup().modifier(Raised())"), "shell pieces share one unified shadow")
-    check(!frame.contains("Color.clear.surface(t, logHex)"), "no solid slab behind the top bar and CLOSE cap")
-    check(!frame.contains(".modifier(Halo())"), "no drop-shadow Halo on terminal text")
-    check(!frame.contains("RSection(theme:"), "terminal uses its own clean LCARS shell without a bottom-left end cap")
-    check(frame.contains(".padding(.leading, LCARSMetrics.capRadius)"),
-          "black TUI and glass inset past the curved cap tips so caps extend cleanly")
+/// The terminal's views, split across files: the flyout root, its R2 frame and the session rail.
+private func terminalFrameSource() throws -> String {
+    try ["TerminalFlyoutViews", "TerminalFrameViews", "TerminalRailViews"]
+        .map { try String(contentsOfFile: "Sources/\($0).swift", encoding: .utf8) }
+        .joined(separator: "\n")
 }
 
-func testTerminalPanelInsetsMatchDebriefSections() {
-    let rail = LCARSSpec.railColumn
+/// The terminal panel is an R2 frame on a 40 right rail: each elbow ONE mirrored path in one color, a CLOSE
+/// cap, one unified Raised shadow, and darker glass behind the grid. No slabs, no xmarks, no InnerCorner.
+func testTerminalFrameUsesR2Shell() throws {
+    let frame = try terminalFrameSource()
+    check(frame.contains("LElbowView(") && frame.contains("mirrored: true"), "elbows are LElbowView, mirrored right")
+    check(!frame.contains("InnerCorner("), "no rail rect + bar rect + InnerCorner elbows")
+    check(frame.contains("TerminalRailLayout.rail"), "the rail is the 40-pt flyout rail")
+    check(frame.contains("LCARSSpec.outerElbow(rail: TerminalRailLayout.rail)"),
+          "the glass is cut to the flyout rail's own elbows")
+    check(frame.contains("legacyRadius: 40"), "the non-glass backdrop matches the other pop-outs")
+    check(frame.contains("word: \"CLOSE\"") && !frame.contains("HIDE"), "the close cap is the word CLOSE")
+    check(!frame.contains("xmark") && !frame.contains("✕"), "no xmark icons")
+    check(frame.contains("compositingGroup().modifier(Raised())"), "shell pieces share one unified shadow")
+    check(!frame.contains(".modifier(Halo())"), "no drop-shadow Halo on terminal text")
+    check(!frame.contains("RSection(theme:"), "terminal uses its own LCARS shell")
+    check(frame.contains(".padding(.leading, LCARSMetrics.capRadius)"),
+          "black TUI and glass inset past the curved cap tips so caps extend cleanly")
+    check(frame.contains("TerminalMetrics.gridShade"), "darker glass behind the grid keeps text readable")
+}
+
+func testTerminalPanelInsetsClearTheFrame() {
+    let rail = TerminalRailLayout.rail
+    check(rail == LCARSSpec.railFlyout, "the terminal is a flyout: 40 rail")
     let insets = TerminalMetrics.contentInsets(rail: rail)
-    check(insets.top == LCARSSpec.bar + 8 + TerminalMetrics.tabStripHeight,
-          "grid starts below the top bar, the tab strip and 8pt padding")
+    check(insets.top == LCARSSpec.bar + 12, "grid starts 12 below the top bar")
     check(insets.left == LCARSSpec.capRadius + 8, "grid starts past the cap curve plus 8pt padding")
-    check(insets.bottom == LCARSSpec.bar + 8, "grid ends above the bottom bar plus 8pt padding")
-    check(insets.right == rail + 14, "grid stops at the configured rail plus 14pt trailing padding")
-    check(TerminalMetrics.bottomRailHeight == LCARSSpec.innerCorner + LCARSSpec.bar,
-          "bottom rail fits the outer elbow and inner corner")
-    check(TerminalMetrics.sectionSpacing == LCARSSpec.panelGap, "rail segments separate by the panel gap")
+    check(insets.bottom == LCARSSpec.bar + 14, "grid ends 14 above the bottom bar")
+    check(insets.right == LCARSElbow.armEnd(rail: rail) + 18, "grid stops short of the elbows' arms")
 }
 
 func testTerminalGridSizingMatchesSnappedCells() throws {
@@ -102,7 +110,7 @@ func testTerminalGridSizingMatchesSnappedCells() throws {
 }
 
 func testTerminalViewIsUnscaledAndCrisp() throws {
-    let flyoutViews = try String(contentsOfFile: "Sources/TerminalFlyoutViews.swift", encoding: .utf8)
+    let flyoutViews = try terminalFrameSource()
     let live = try String(contentsOfFile: "Sources/TerminalView.swift", encoding: .utf8)
     check(flyoutViews.contains("TerminalGeometry.viewportRect("), "TerminalView is positioned in unscaled viewport coords")
     check(live.contains("override var isOpaque: Bool { false }"), "TerminalKeyView lets the glass underlay show through")
@@ -117,7 +125,7 @@ func testTerminalViewIsUnscaledAndCrisp() throws {
 func testTerminalDrawsOnGlass() throws {
     let live = try String(contentsOfFile: "Sources/TerminalView.swift", encoding: .utf8)
     let offline = try String(contentsOfFile: "Sources/TerminalOfflineRenderer.swift", encoding: .utf8)
-    let frame = try String(contentsOfFile: "Sources/TerminalFlyoutViews.swift", encoding: .utf8)
+    let frame = try terminalFrameSource()
 
     let viewport = live.slice(from: "if overGlass", to: "// Pass 1:")
     check(viewport?.contains("context.clear(bounds)") == true,
@@ -203,19 +211,20 @@ func testTuiButtonMinimizesWhileOpen() throws {
           "one pane, not one flyout per launcher")
 }
 
-/// The pane carries a tab strip under its top bar: a pill per shell, the active one lit and closable.
-func testTerminalFrameHasTabStrip() throws {
-    let frame = try String(contentsOfFile: "Sources/TerminalFlyoutViews.swift", encoding: .utf8)
-    check(frame.contains("var title = \"TERMINAL\"") && frame.contains("var railCode = \"ZSH\""),
-          "the frame keeps the plain terminal's name")
-    check(frame.contains("Text(title)") && frame.contains("Text(railCode)"),
-          "the top bar and rail draw those labels")
-    check(frame.contains("TerminalTabStrip("), "the pane draws its tab strip")
-    check(frame.contains("TerminalTabPill("), "each tab is a pill")
-    check(frame.contains("session.title") && frame.contains("TERMINAL \\(number)"),
-          "a tab shows the shell's OSC title, else its number")
+/// Session tabs are rail panels down the right rail, one per launcher, with a + for the next idle one. The
+/// lowest panel takes the QUICK pill's color and receives the bridge. Bars read title · cwd and status · size.
+func testTerminalRailHasSessionTabs() throws {
+    let frame = try terminalFrameSource()
+    check(!frame.contains("TerminalTabStrip(") && !frame.contains("TerminalTabPill("), "no tab strip over the grid")
+    check(frame.contains("tabs.railItems"), "the rail lists the pane's tabs")
+    check(frame.contains("tabs.activate(") && frame.contains("tabs.launchNext()"),
+          "a panel switches sessions and the + starts the next idle launcher")
+    check(frame.contains("onNewTab: { tabs.launchNext() }"), "⌘T is the same path as the +")
     check(frame.contains("onClose: { tabs.closePane() }"), "CLOSE asks the pane to close, not just the tabs")
     check(frame.contains("onClose: { tabs.closeActive() }"), "the terminal's close (⌘W) ends only the active tab")
+    check(frame.contains("TerminalMetrics.quickRole"), "the lowest panel and the bridge share the QUICK pill's color")
+    check(frame.contains("TerminalBarText.title(") && frame.contains("TerminalBarText.status(")
+          && frame.contains("TerminalBarText.size("), "the bars read title · cwd and status · size")
 }
 
 func testMinimizeKeepsTheSession() throws {

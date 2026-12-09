@@ -7,6 +7,9 @@ let quickTerminalTests: [(String, () throws -> Void)] = [
     ("testEndedResets", testEndedResets),
     ("testTabCountMirrorsPane", testTabCountMirrorsPane),
     ("testFloatFollowsFocusAndPin", testFloatFollowsFocusAndPin),
+    ("testBottomBarSizeReadout", testBottomBarSizeReadout),
+    ("testBottomBarStatus", testBottomBarStatus),
+    ("testTopBarTitleAndCwd", testTopBarTitleAndCwd),
 ]
 
 func testFirstTapStarts() {
@@ -63,4 +66,29 @@ func testFloatFollowsFocusAndPin() {
     check(focused.focused && !focused.pinned, "focus alone counts")
     let pinned = QuickTerminalFloat.from(focused: false, open: true, pinned: true)
     check(!pinned.focused && pinned.pinned, "open and pinned counts without focus")
+}
+
+func testBottomBarSizeReadout() {
+    check(TerminalBarText.size(cols: 120, rows: 27, shell: "zsh") == "120 × 27 · ZSH · UTF-8",
+          "the size segment reads <cols> × <rows> · <shell> · UTF-8")
+    check(TerminalBarText.size(cols: 89, rows: 32, shell: "/bin/zsh") == "89 × 32 · ZSH · UTF-8",
+          "a shell path shows its name")
+}
+
+func testBottomBarStatus() {
+    check(TerminalBarText.status(title: "gitops dry run", exit: 0, idle: "ZSH") == "GITOPS DRY RUN · EXIT 0",
+          "the last command and its exit")
+    check(TerminalBarText.status(title: "", exit: nil, idle: "ZSH") == "ZSH", "idle shows the shell's name")
+    check(TerminalBarText.status(title: "  ", exit: 2, idle: "ZSH") == "ZSH · EXIT 2", "an exit without a title")
+    check(TerminalBarText.status(title: "claude", exit: nil, idle: "CLAUDE") == "CLAUDE", "a title alone")
+}
+
+func testTopBarTitleAndCwd() {
+    check(TerminalBarText.title("TERMINAL", cwd: "/Users/josh/repos/it-and-security", home: "/Users/josh")
+          == "TERMINAL · ~/REPOS/IT-AND-SECURITY", "home shortens to ~")
+    check(TerminalBarText.title("CLAUDE", cwd: "/Users/josh", home: "/Users/josh") == "CLAUDE · ~", "home itself")
+    check(TerminalBarText.title("TERMINAL", cwd: "/tmp", home: "/Users/josh") == "TERMINAL · /TMP", "outside home")
+    check(TerminalBarText.title("TERMINAL", cwd: "/Users/joshua", home: "/Users/josh") == "TERMINAL · /USERS/JOSHUA",
+          "a sibling that only starts like home stays whole")
+    check(TerminalBarText.title("TERMINAL", cwd: nil, home: "/Users/josh") == "TERMINAL", "no cwd yet, the title alone")
 }

@@ -69,8 +69,10 @@ final class TerminalScreen {
     var bracketedPaste = false
     var autoWrap = true
     var sgrMouseEncoding = false
-    /// The window title the running program set with OSC 0/2, for the tab strip.
+    /// The window title the running program set with OSC 0/2, for the bottom bar.
     private(set) var title = ""
+    /// The last command's exit status, when the shell reports it with OSC 133;D.
+    private(set) var lastExitStatus: Int?
 
     var usingAlternateScreen: Bool { altCells != nil }
     var mouseReporting: Bool { !mouseModes.isEmpty }
@@ -481,9 +483,14 @@ final class TerminalScreen {
 
     // MARK: - Resize
 
-    /// OSC 0/2: the running program names its window. The tab strip shows it when it's set.
+    /// OSC 0/2: the running program names its window. The bottom bar shows it when it's set.
     func setTitle(_ next: String) {
         title = next
+    }
+
+    /// OSC 133;D: shell integration reported the last command's exit status.
+    func setLastExitStatus(_ code: Int) {
+        lastExitStatus = code
     }
 
     func resize(cols newCols: Int, rows newRows: Int) {
