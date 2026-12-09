@@ -6,10 +6,11 @@ import SwiftUI
 
 /// Demo tasks, written to a scratch file so the render never reads or writes your real tasks.json.
 func demoTasksFile() -> TodoFile {
-    func task(_ n: Int, _ title: String, _ priority: String, _ due: String?, pinned: Bool, notes: String = "") -> [String: Any] {
+    func task(_ n: Int, _ title: String, _ priority: String, _ due: String?, pinned: Bool, notes: String = "",
+              done: Bool = false) -> [String: Any] {
         ["id": String(format: "%08X-3B4D-4E5F-8A7B-1C2D3E4F5A6B", 0x7C1E0000 + n * 0x1111), "title": title, "notes": notes,
-         "priority": priority, "due": due ?? NSNull(), "pinned": pinned, "done": false,
-         "created": "2026-12-0\(1 + n % 3)T15:00:00Z", "completed": NSNull()]
+         "priority": priority, "due": due ?? NSNull(), "pinned": pinned, "done": done,
+         "created": "2026-12-0\(1 + n % 3)T15:00:00Z", "completed": done ? "2026-12-03T15:00:00Z" : NSNull()]
     }
     let tasks = [
         task(0, "Send Acme renewal proposal", "high", "2026-12-04", pinned: true,
@@ -20,6 +21,8 @@ func demoTasksFile() -> TodoFile {
         task(4, "Renew passport", "none", nil, pinned: true),
         task(5, "Clean up old feature flags", "low", nil, pinned: false),
         task(6, "Read the release retro notes", "none", "2026-12-11", pinned: false),
+        task(7, "File umbrella bug report", "high", "2026-12-02", pinned: false, done: true),
+        task(8, "Prep Initech QBR", "medium", "2026-12-01", pinned: false, done: true),
     ]
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("ready-room-promo-\(getpid())/tasks.json")
     try! FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -131,13 +134,21 @@ struct DemoPanel: View {
     let flyout: TodoFlyoutState
     var height: CGFloat
     var showDetail = false
+    /// The whole TASKS flyout as `flyout` lays it out: the backlog, and a task beside it.
+    var showBacklog = false
 
     static let panelWidth: CGFloat = 360
     static var width: CGFloat { panelWidth + FlyoutWindow.connector + TodoGeometry.detailSize.width }
+    static var backlogWidth: CGFloat {
+        panelWidth + 2 * FlyoutWindow.connector + TodoGeometry.backlogWidth + TodoGeometry.detailSize.width + 16
+    }
 
     var body: some View {
         RootView(model: model)
             .frame(width: Self.panelWidth, height: height, alignment: .top)
+            .onPreferenceChange(TodoSlotFrame.self) { slot in
+                if showBacklog, let slot { placeBacklog(slot) }
+            }
             .overlayPreferenceValue(TodoSlotFrame.self, alignment: .topLeading) { slot in
                 ZStack(alignment: .topLeading) {
                     Color.clear
@@ -146,6 +157,14 @@ struct DemoPanel: View {
                             .frame(width: slot.width, height: slot.height)
                             .offset(x: slot.minX, y: slot.minY)
                         if showDetail { detail(slot) }
+                        if showBacklog {
+                            ZStack(alignment: .topLeading) {
+                                TodoFlyoutRoot(model: model, store: model.todos, state: flyout)
+                                DemoCascade(model: model, height: height, flyout: flyout)
+                            }
+                            .frame(width: Self.backlogWidth - slot.maxX, height: height)
+                            .offset(x: slot.maxX)
+                        }
                     }
                 }
             }
@@ -154,7 +173,20 @@ struct DemoPanel: View {
                     AudioControls(model: model).offset(x: frame.minX, y: frame.minY)
                 }
             }
-            .frame(width: showDetail ? Self.width : Self.panelWidth, height: height, alignment: .topLeading)
+            .frame(width: showBacklog ? Self.backlogWidth : showDetail ? Self.width : Self.panelWidth,
+                   height: height, alignment: .topLeading)
+    }
+
+    /// What TodoFlyoutWindow.relayout does on screen: the backlog sits on the TASKS header's bottom edge
+    /// and grows up, its bridge at the header's middle. Flyout coordinates start at the rows' right edge.
+    private func placeBacklog(_ slot: CGRect) {
+        let rows = model.todos.list.backlog(flyout.filter, sort: flyout.sort, ascending: flyout.ascending)
+        let h = TodoBacklogLayout.height(rows)
+        let bottom = slot.minY + TodoMetrics.headerHeight + 6
+        flyout.scale = 1
+        flyout.anchorY = slot.minY + TodoMetrics.headerHeight / 2
+        flyout.panelRect = CGRect(x: FlyoutWindow.connector, y: max(0, bottom - h), width: TodoGeometry.backlogWidth,
+                                  height: min(h, bottom))
     }
 
     private func detail(_ slot: CGRect) -> some View {
@@ -170,6 +202,29 @@ struct DemoPanel: View {
     }
 }
 
+/// The task opened beside the backlog, where TodoFlyoutRoot puts it. The flyout itself brings it in with a
+/// transition, which an offscreen window never finishes, so the render draws it here instead and the
+/// flyout draws only the backlog (`drawn` is `.backlog` while `target` is the task).
+struct DemoCascade: View {
+    let model: Model
+    let height: CGFloat
+    @ObservedObject var flyout: TodoFlyoutState
+
+    var body: some View {
+        let r = flyout.panelRect
+        let size = TodoGeometry.detailSize
+        let rowY = flyout.cascadeY ?? r.midY
+        let rect = TodoGeometry.detailRect(anchorY: rowY, x: r.maxX + FlyoutWindow.connector, size: size,
+                                           bounds: CGRect(x: 0, y: 0, width: .greatestFiniteMagnitude, height: height))
+        let lead = rect.minX - r.maxX + TodoBacklogLayout.connectorOverlap
+        TodoDetailPane(model: model, store: model.todos, state: flyout, cascade: true,
+                       arm: TodoArm(y: rowY - rect.minY, length: lead))
+            .frame(width: rect.width, height: rect.height)
+            .offset(x: rect.minX, y: rect.minY)
+            .environment(\.colorScheme, .dark)
+    }
+}
+
 /// The flyout as it looks with the top task open.
 @MainActor
 func demoFlyout(_ m: Model) -> TodoFlyoutState {
@@ -179,6 +234,17 @@ func demoFlyout(_ m: Model) -> TodoFlyoutState {
         f.drawn = .detail(top.id)
         f.phase = .open
         f.editor = TodoEditor(store: m.todos, item: top)
+    }
+    return f
+}
+
+/// The backlog open from the TASKS header, with the top task opened beside it.
+@MainActor
+func demoBacklogFlyout(_ m: Model) -> TodoFlyoutState {
+    let f = demoFlyout(m)
+    if let top = m.todos.list.panel.first {
+        f.target = .backlogDetail(top.id)
+        f.drawn = .backlog
     }
     return f
 }
@@ -231,7 +297,7 @@ struct Banner: View {
 /// Draws through a real (offscreen, never shown) window rather than ImageRenderer, which can't draw the
 /// AppKit-backed text fields and date picker in a task's detail panel.
 @MainActor
-func render(_ view: some View, width: CGFloat, height: CGFloat, scale: CGFloat, to path: String) {
+func render(_ view: some View, width: CGFloat, height: CGFloat, scale: CGFloat, to path: String, settle: Int = 3) {
     let size = CGSize(width: width, height: height)
     let host = NSHostingView(rootView: view.frame(width: width, height: height))
     host.frame = CGRect(origin: .zero, size: size)
@@ -241,7 +307,8 @@ func render(_ view: some View, width: CGFloat, height: CGFloat, scale: CGFloat, 
     window.appearance = NSAppearance(named: .darkAqua)
     window.contentView = host
     // Let layout settle: the TASKS rows and audio buttons are placed from preferences the first pass reports.
-    for _ in 0..<3 {
+    // The flyout animates into place, so its renders wait longer (`settle` tenths of a second).
+    for _ in 0..<settle {
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
     }
@@ -278,5 +345,17 @@ MainActor.assumeIsolated {
         }
         render(DemoPanel(model: paused, flyout: TodoFlyoutState(), height: 1240), width: 360, height: 1240, scale: 2,
                to: out + "/panel-paused.png")
+        // The backlog with its top task beside it, in titan and in the outline theme.
+        for (name, theme) in [("backlog", "titan"), ("backlog-outline", "outline")] {
+            let b = demoModel()
+            b.cfg.theme = theme
+            // Twice: the first pass places the flyout from the TASKS rows; the second draws it already placed,
+            // so nothing in it is left partway through an animation.
+            let f = demoBacklogFlyout(b)
+            for _ in 0..<2 {
+                render(DemoPanel(model: b, flyout: f, height: 1240, showBacklog: true),
+                       width: DemoPanel.backlogWidth, height: 1240, scale: 2, to: out + "/\(name).png", settle: 6)
+            }
+        }
     }
 }
