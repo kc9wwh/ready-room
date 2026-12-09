@@ -94,15 +94,18 @@ struct LGroupItem {
     var alwaysLit: Bool
     /// A fixed segment width; nil hugs the label.
     var width: CGFloat?
+    /// A glyph font for a symbol label such as "+", which Antonio draws too small.
+    var font: Font?
     let action: () -> Void
 
     init(_ label: String, role: String = "accent", enabled: Bool = true, alwaysLit: Bool = false,
-         width: CGFloat? = nil, action: @escaping () -> Void) {
+         width: CGFloat? = nil, font: Font? = nil, action: @escaping () -> Void) {
         self.label = label
         self.role = role
         self.enabled = enabled
         self.alwaysLit = alwaysLit
         self.width = width
+        self.font = font
         self.action = action
     }
 }
@@ -123,8 +126,8 @@ struct LGroup: View {
                 let fill = theme.hexValue(lit ? item.role : unlitRole)
                 Button(action: item.action) {
                     Text(item.label.uppercased())
-                        .font(lfont(13, 700)).tracking(0.78).lineLimit(1)
-                        .padding(.horizontal, 8)
+                        .font(item.font ?? lfont(13, 700)).tracking(item.font == nil ? 0.78 : 0).lineLimit(1)
+                        .padding(.horizontal, item.font == nil ? 8 : 0)
                         .frame(width: item.width, height: height)
                         .lcarsFill(theme, fill, lit: lit,
                                    LSegmentShape(first: i == 0, last: i == items.count - 1, radius: height / 2))
@@ -140,19 +143,6 @@ struct LGroup: View {
 
 // MARK: - Bar segments and end cap
 
-struct LBarSegment {
-    let text: String
-    let role: String
-    /// A fixed width; nil takes an equal share of what's left.
-    var width: CGFloat? = nil
-
-    init(_ text: String, role: String, width: CGFloat? = nil) {
-        self.text = text
-        self.role = role
-        self.width = width
-    }
-}
-
 /// A bar split into colored segments 8 apart, its outer ends half-round. Text is bold 13, right-aligned
 /// in its segment, in the ink the luminance rule picks.
 struct LBarSegments: View {
@@ -166,9 +156,9 @@ struct LBarSegments: View {
     var body: some View {
         HStack(spacing: LCARSSpec.segmentGap) {
             ForEach(Array(segments.enumerated()), id: \.offset) { i, segment in
-                let fill = theme.hexValue(segment.role)
+                let fill = segment.hex ?? theme.hexValue(segment.role)
                 Text(segment.text.uppercased())
-                    .font(lfont(13, 700)).tracking(0.78).lineLimit(1)
+                    .font(lfont(13, 700)).tracking(0.78).lineLimit(1).minimumScaleFactor(0.8)
                     .padding(.horizontal, 10)
                     .frame(height: height)
                     .frame(width: segment.width, alignment: .trailing)

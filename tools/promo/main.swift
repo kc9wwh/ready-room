@@ -265,4 +265,18 @@ MainActor.assumeIsolated {
     let m = demoModel()
     render(DemoPanel(model: m, flyout: TodoFlyoutState(), height: 1240), width: 360, height: 1240, scale: 2, to: out + "/panel.png")
     render(Banner(model: m, flyout: demoFlyout(m)), width: 1280, height: 640, scale: 2, to: out + "/header.png")
+    // `build/promo <fonts> <out> variants` also checks the column in the outline theme and with Spotify paused.
+    if CommandLine.arguments.count > 3 && CommandLine.arguments[3] == "variants" {
+        let outline = demoModel()
+        outline.cfg.theme = "outline"
+        render(DemoPanel(model: outline, flyout: TodoFlyoutState(), height: 1240), width: 360, height: 1240, scale: 2,
+               to: out + "/panel-outline.png")
+        let paused = demoModel()
+        if let s = paused.spotify {
+            paused.spotify = SpotifyTrack(state: .paused, title: s.title, artist: s.artist, album: s.album,
+                                          length: s.length, position: s.position, readAt: s.readAt)
+        }
+        render(DemoPanel(model: paused, flyout: TodoFlyoutState(), height: 1240), width: 360, height: 1240, scale: 2,
+               to: out + "/panel-paused.png")
+    }
 }

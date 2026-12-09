@@ -11,7 +11,7 @@ swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name TodoT
   Sources/HoldToTalk.swift Sources/DaxSession.swift Sources/SpeechText.swift Sources/SentenceStream.swift Sources/WAV.swift Sources/AudioResample.swift Sources/OutputLatency.swift Sources/MLXAudio.swift Sources/SpeechWarmup.swift \
   Sources/CommsMission.swift Sources/CommsModel.swift Sources/CommsVoice.swift Sources/VizSignal.swift Sources/CommsSidePanelGeometry.swift Sources/MissionLogsGeometry.swift Sources/CommsSidePanelFloat.swift Sources/OverlayLevel.swift Sources/DaxPanelModels.swift Sources/DaxPanelModel.swift \
   Sources/Weather.swift Sources/Config.swift Sources/GlassStyle.swift Sources/DaxBriefing.swift Sources/Media.swift Sources/MediaDuck.swift Sources/PlexClient.swift \
-  Sources/LCARSSpec.swift \
+  Sources/LCARSSpec.swift Sources/LCARSElbow.swift \
   Sources/LCARSKitLogic.swift \
   Sources/ColumnChrome.swift \
   Sources/ThemePalettes.swift \

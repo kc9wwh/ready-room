@@ -94,8 +94,8 @@ struct Pulse: ViewModifier {
 // MARK: - Frame section: the R2 rail, bars and content
 
 /// One block of the column: a rail panel on the left, its content on the right, and optionally the bar
-/// that opens or closes the frame. The rail carries the frame's outer elbow on the first and last
-/// sections; each bar carries the inner corner where it meets the rail.
+/// that opens or closes the frame. The rail, its elbows and their arms are one LElbowShape in one color;
+/// a bar's first segment starts where the arm ends and takes the same color.
 struct LSection<Content: View>: View {
     let theme: Theme
     var railWidth: CGFloat = LCARSSpec.railColumn
@@ -110,9 +110,9 @@ struct LSection<Content: View>: View {
     var topSegments: [LBarSegment] = []
     /// The bar below the body, if this section closes its frame.
     var bottomSegments: [LBarSegment] = []
-    /// Round the rail's outer top corner (the first section of a frame).
+    /// The frame's outer top end: an elbow when there is a top bar, otherwise a small corner.
     var outerTop = false
-    /// Round the rail's outer bottom corner (the last section of a frame).
+    /// The frame's outer bottom end: an elbow when there is a bottom bar, otherwise a small corner.
     var outerBottom = false
     /// Content meets the rail and bar flush (MEDIA's VIDEO view).
     var flush = false
@@ -137,14 +137,25 @@ struct LSection<Content: View>: View {
                 if !bottomSegments.isEmpty { bar(bottomSegments) }
             }
         }
+        .background(alignment: .topLeading) {
+            LElbowView(theme: theme, hex: railHex, rail: railWidth, top: topEnd, bottom: bottomEnd)
+                .frame(width: LCARSElbow.armEnd(rail: railWidth))
+                .modifier(Pulse(active: pulse, low: 0.55))
+        }
         .frame(minHeight: minHeight)
     }
 
-    /// The full-height rail block: the outer elbow at the frame's edge, the code and label inset from
-    /// the bar.
+    private var topEnd: LCARSElbow.End {
+        !topSegments.isEmpty ? .elbow : outerTop ? .corner(LCARSElbow.panelCorner) : .square
+    }
+
+    private var bottomEnd: LCARSElbow.End {
+        !bottomSegments.isEmpty ? .elbow : outerBottom ? .corner(LCARSElbow.panelCorner) : .square
+    }
+
+    /// The rail's code and label (or its tabs), inset from the bars. The elbow behind draws the fill.
     private var rail: some View {
         ZStack(alignment: .topLeading) {
-            Color.clear.lcarsFill(theme, railHex, lit: !theme.outline, outerShape)
             VStack(spacing: LCARSSpec.panelGap) {
                 if let sub, outerBottom { subBlock(sub) }
                 railPanel
@@ -156,16 +167,10 @@ struct LSection<Content: View>: View {
         }
     }
 
-    private var outerShape: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(topLeadingRadius: outerTop ? elbow : 0,
-                               bottomLeadingRadius: outerBottom ? elbow : 0,
-                               bottomTrailingRadius: 0, topTrailingRadius: 0)
-    }
-
     @ViewBuilder
     private var railPanel: some View {
         if tabs.isEmpty {
-            LRailPanel(theme: theme, code: code, label: label, fillHex: railHex, shape: AnyShape(outerShape))
+            LRailPanel(theme: theme, code: code, label: label, fillHex: railHex, filled: false)
                 .modifier(Pulse(active: pulse, low: 0.55))
         } else {
             // The tabs are the rail panels; there is no separate section label above them.
@@ -174,7 +179,7 @@ struct LSection<Content: View>: View {
                     LRailPanel(theme: theme, code: tab.code, label: tab.label,
                                role: tab.active ? tab.activeHex : "railAtmos",
                                minHeight: MediaSection.tabHeight, solid: tab.active,
-                               shape: i == 0 ? AnyShape(outerTopShape) : AnyShape(Rectangle()))
+                               shape: i == 0 && topEnd == .elbow ? AnyShape(outerTopShape) : AnyShape(Rectangle()))
                         .frame(height: MediaSection.tabHeight)
                 }
             }
@@ -187,7 +192,7 @@ struct LSection<Content: View>: View {
     }
 
     private var outerTopShape: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(topLeadingRadius: outerTop ? elbow : 0, bottomLeadingRadius: 0,
+        UnevenRoundedRectangle(topLeadingRadius: max(0, elbow - LCARSSpec.bar), bottomLeadingRadius: 0,
                                bottomTrailingRadius: 0, topTrailingRadius: 0)
     }
 
@@ -207,24 +212,15 @@ struct LSection<Content: View>: View {
             .padding(.trailing, flush ? 0 : 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .modifier(Halo())
-            .overlay(alignment: .topLeading) {
-                if !topSegments.isEmpty && !theme.outline {
-                    InnerCorner(top: true).fill(Color(hex: theme.hexValue(topSegments[0].role)))
-                        .frame(width: LCARSSpec.innerCorner, height: LCARSSpec.innerCorner)
-                }
-            }
-            .overlay(alignment: .bottomLeading) {
-                if !bottomSegments.isEmpty && !theme.outline {
-                    InnerCorner(top: false).fill(Color(hex: theme.hexValue(bottomSegments[0].role)))
-                        .frame(width: LCARSSpec.innerCorner, height: LCARSSpec.innerCorner)
-                }
-            }
     }
 
+    /// The bar starts flush at the elbow's arm end, its first segment in the elbow's color.
     private func bar(_ segments: [LBarSegment]) -> some View {
         LBarSegments(theme: theme,
-                     segments: segments + [LBarSegment("", role: "cap", width: LCARSSpec.capMinWidth)],
+                     segments: LCARSFrameBar.resolve(segments, elbowHex: railHex)
+                        + [LBarSegment("", role: "cap", width: LCARSSpec.capMinWidth)],
                      leadingCap: false, trailingCap: true)
+            .padding(.leading, LCARSFrameBar.leadingInset)
             .frame(height: LCARSSpec.bar)
             .modifier(Pulse(active: pulse, low: 0.55))
     }
@@ -276,27 +272,17 @@ struct RootView: View {
         ].compactMap { $0 }
         let firstMain = enabled.first ?? 4
         let lastMain = enabled.last ?? 4
-        let stardateBar = "STARDATE \(stardate(model.now))"
-        let bottomBar = [
-            LBarSegment(stardateBar, role: "railAgenda"),
-            LBarSegment("READY ROOM", role: "cap", width: 96),
-        ]
-        let mainTopBar = [
-            LBarSegment("LOCAL SENSORS", role: "railAgenda"),
-            LBarSegment("", role: "accent", width: 24),
-            LBarSegment("", role: "cap", width: 44),
-            LBarSegment("", role: "railAgenda", width: 44),
-        ]
+        let bottomBar = ColumnChrome.bottomBar(stardate: stardate(model.now))
+        let mainTopBar = ColumnChrome.mainTopBar()
 
         VStack(spacing: LCARSSpec.panelGap) {
             // 01: the chrono's top frame, its elbow curving down into the condition bar.
             LSection(theme: t, railWidth: rw, railHex: alertHex ?? t.hexValue("railTop"),
                      code: "01-0422", label: "01",
-                     bottomSegments: [
-                        LBarSegment(isRed ? "RED ALERT" : alertHex != nil ? "CONDITION AMBER" : "OPERATIONS",
-                                    role: isRed ? "alert" : alertHex != nil ? "warn" : "railTop"),
-                        LBarSegment(cfg.registry, role: "railCore", width: 96),
-                     ],
+                     bottomSegments: ColumnChrome.conditionBar(
+                        condition: isRed ? "RED ALERT" : alertHex != nil ? "CONDITION AMBER" : "OPERATIONS",
+                        conditionRole: isRed ? "alert" : alertHex != nil ? "warn" : "railTop",
+                        registry: cfg.registry),
                      outerTop: true, pulse: isRed) {
                 ChronoPanel(model: model)
             }
@@ -378,7 +364,7 @@ struct RootView: View {
                     let tabs = MediaSection.tabs(media: cfg.media).map { tab in
                         RailTab(label: tab.label, active: tab == lit,
                                 activeHex: tab == .deck ? "pillNext" : "accent",
-                                code: tab == .audio ? "08-0405" : nil)
+                                code: MediaSection.code(tab))
                     }
                     LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAtmos"),
                              topSegments: firstMain == 6 ? mainTopBar : [],
@@ -452,7 +438,10 @@ struct ChronoPanel: View {
             } else {
                 Text("NO SCHEDULED ENGAGEMENTS").font(lfont(14)).foregroundColor(t("dim")).lineLimit(1)
             }
-            LCascade(theme: t, rows: cascade(now: now, week: week), alignment: .trailing)
+            LCascade(theme: t, rows: cascade(now: now, week: week), alignment: .trailing,
+                     cellWidth: ColumnChrome.cascadeBlockWidth / CGFloat(ColumnChrome.cascadeWidth))
+                .frame(width: ColumnChrome.cascadeBlockWidth)
+                .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.top, 4)
         }
     }
@@ -519,12 +508,10 @@ struct AtmosPanel: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .center, spacing: 10) {
-                    HStack(alignment: .top, spacing: 1) {
-                        Text(temp.map { "\(Int($0.rounded()))" } ?? "–")
-                            .font(lfont(54)).foregroundColor(t("numeral"))
-                        Text("°").font(lfont(20)).foregroundColor(t("info"))
-                    }
-                    .fixedSize()
+                    // One string, as the mock draws it: the degree sign in the numeral's own font and size.
+                    Text(temp.map { "\(Int($0.rounded()))°" } ?? "–")
+                        .font(lfont(54)).foregroundColor(t("numeral"))
+                        .fixedSize()
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 8) {
                             Text((f?.code.flatMap { Weather.wmo[$0] } ?? "–").uppercased()).font(lfont(18))
