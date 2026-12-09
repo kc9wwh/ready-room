@@ -53,7 +53,7 @@ struct MissionLogsPane: View {
             let number = log.missionNumber.isEmpty ? "LOG" : log.missionNumber
             return "\(number) · STARDATE \(log.stardate.isEmpty ? "UNKNOWN" : log.stardate)"
         }
-        return "\(state.filtered.count) OF \(state.logs.count) LOGS"
+        return CommsSidePanelChrome.missionLogsFooter(total: state.logs.count, shown: state.filtered.count)
     }
 }
 
@@ -65,29 +65,28 @@ struct MissionLogList: View {
 
     var body: some View {
         let t = theme
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
-                TextField("SEARCH LOGS…", text: $state.query)
-                    .textFieldStyle(.plain)
-                    .font(lfont(15))
-                    .foregroundColor(t("accent"))
-                    .padding(.bottom, 2)
-                    .overlay(alignment: .bottom) { Rectangle().fill(t("lineDim")).frame(height: 2) }
-                if !state.query.isEmpty {
-                    LPill(theme: t, label: "CLEAR", lit: false) { state.query = "" }
-                }
-                LPill(theme: t, label: "↻", role: "pillNext") { state.reload() }
-                    .help("Scan the missions folder again")
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                LField(theme: t, label: "SEARCH", text: $state.query, focused: state.searching,
+                       onFocus: { state.searching = $0 })
+                    .frame(height: 22)
+                LGroup(theme: t, items: searchButtons, height: 22)
+                    .fixedSize()
+                    .help("CLEAR empties the search; ↻ scans the missions folder again")
             }
-            Rectangle().fill(t("lineDim")).frame(height: 2)
+            LRule(theme: t)
             if state.logs.isEmpty {
                 empty("NO MISSION LOGS", note: "Debriefs appear here once away teams write them.")
             } else if state.filtered.isEmpty {
                 empty("NO MATCHES", note: "Nothing matches “\(state.query)”.")
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        ForEach(state.filtered) { log in row(log, t) }
+                    // Rows split by rules, not boxed.
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(state.filtered.enumerated()), id: \.element.id) { i, log in
+                            if i > 0 { LRule(theme: t) }
+                            row(log, t)
+                        }
                     }
                     .padding(.vertical, 1)
                 }
@@ -95,30 +94,42 @@ struct MissionLogList: View {
         }
     }
 
+    private var searchButtons: [LGroupItem] {
+        var items: [LGroupItem] = []
+        if !state.query.isEmpty {
+            items.append(LGroupItem("CLEAR", role: "pill", alwaysLit: true) { state.query = "" })
+        }
+        items.append(LGroupItem("↻", role: "pillNext", alwaysLit: true, width: 30, font: .system(size: 13, weight: .bold)) {
+            state.reload()
+        })
+        return items
+    }
+
     private func row(_ log: MissionLog, _ t: Theme) -> some View {
         Button { state.select(log.id) } label: {
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     logBadge(log.missionNumber.isEmpty ? "LOG" : log.missionNumber, t, "pillNext")
-                    Text(log.commander.isEmpty ? "AWAY TEAM" : log.commander.uppercased())
-                        .font(lfont(11)).tracking(0.6).foregroundColor(t("labelHi")).lineLimit(1)
-                    Spacer(minLength: 4)
+                    Text(log.title.uppercased())
+                        .font(lfont(14)).tracking(0.7).foregroundColor(t("text"))
+                        .lineLimit(1).truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     Text(log.stardate.isEmpty ? "NO STARDATE" : log.stardate)
-                        .font(lfont(11)).tracking(0.6).foregroundColor(t("dim")).fixedSize()
+                        .font(lfont(12)).tracking(0.8).foregroundColor(t("labelHi")).fixedSize()
                 }
-                Text(log.title.uppercased())
-                    .font(lfont(14, 600)).tracking(0.4).foregroundColor(t("text"))
-                    .lineLimit(1).truncationMode(.tail)
-                if !log.summary.isEmpty {
-                    Text(log.summary)
-                        .font(lfont(12)).foregroundColor(t("dim"))
-                        .lineLimit(2).truncationMode(.tail)
-                        .fixedSize(horizontal: false, vertical: true)
+                Group {
+                    Text(log.commander.isEmpty ? "AWAY TEAM" : log.commander.uppercased())
+                        .font(lfont(12)).tracking(0.96).foregroundColor(t("labelHi")).lineLimit(1)
+                    if !log.summary.isEmpty {
+                        Text(log.summary)
+                            .font(lfont(13)).foregroundColor(t("labelHi"))
+                            .lineLimit(2).truncationMode(.tail)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .padding(.leading, MissionCard.codeWidth + MissionCard.gap)
             }
-            .padding(.vertical, 4).padding(.horizontal, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(t("lineDim").opacity(0.3)))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressDim())
@@ -145,17 +156,19 @@ struct MissionLogReader: View {
     var body: some View {
         let t = theme
         VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 5) {
-                LPill(theme: t, label: "◂ LOGS", role: "pillNext") { back() }
-                    .help("Back to the list (Esc)")
-                LPill(theme: t, label: "FINDER ↗", role: "pill") {
-                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: log.path)])
-                }
-                .help(log.fileName)
+            HStack(spacing: 0) {
+                LGroup(theme: t, items: [
+                    LGroupItem("◂ LOGS", role: "pillNext", alwaysLit: true) { back() },
+                    LGroupItem("FINDER", role: "pill", alwaysLit: true) {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: log.path)])
+                    },
+                ], height: 22)
+                .fixedSize()
+                .help("◂ LOGS goes back to the list (Esc); FINDER shows \(log.fileName)")
                 Spacer(minLength: 0)
             }
             metadata(t)
-            Rectangle().fill(t("lineDim")).frame(height: 2)
+            LRule(theme: t)
             ScrollView(.vertical, showsIndicators: false) {
                 MissionLogBody(theme: t, text: log.body)
                     .textSelection(.enabled)
@@ -176,7 +189,7 @@ struct MissionLogReader: View {
             }
             if !log.summary.isEmpty {
                 Text(log.summary)
-                    .font(lfont(13)).foregroundColor(t("dim"))
+                    .font(lfont(13)).foregroundColor(t("labelHi"))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -185,7 +198,7 @@ struct MissionLogReader: View {
 
 /// A small LCARS status badge.
 func logBadge(_ text: String, _ t: Theme, _ role: String) -> some View {
-    LPill(theme: t, label: text, role: role, height: 18)
+    LPill(theme: t, label: text, role: role, height: 20)
         .fixedSize()
 }
 
@@ -212,7 +225,7 @@ struct MissionLogBody: View {
         switch block {
         case .heading(let level, let text):
             Text(text.uppercased())
-                .font(lfont(level <= 2 ? 18 : 15, 600)).tracking(level <= 2 ? 1.2 : 0.8)
+                .font(lfont(level <= 2 ? 18 : 15)).tracking(level <= 2 ? 1.2 : 0.8)
                 .foregroundColor(theme(level <= 2 ? "accent" : "info"))
                 .padding(.top, 3)
                 .fixedSize(horizontal: false, vertical: true)
@@ -231,15 +244,21 @@ struct MissionLogBody: View {
             }
             .fixedSize(horizontal: false, vertical: true)
         case .code(let text):
+            // A dark inset with a railCore underline, like a field: no rounded box.
             Text(text)
                 .font(.system(size: 12, design: .monospaced))
                 .foregroundColor(theme("info"))
-                .padding(6)
+                .padding(.horizontal, 6).padding(.top, 6).padding(.bottom, 9)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 6).fill(theme("lineDim").opacity(0.35)))
+                .background(alignment: .bottom) {
+                    ZStack(alignment: .bottom) {
+                        Rectangle().fill(Color.black.opacity(0.5))
+                        Rectangle().fill(theme("railCore")).frame(height: 3)
+                    }
+                }
                 .fixedSize(horizontal: false, vertical: true)
         case .rule:
-            Rectangle().fill(theme("lineDim")).frame(height: 2)
+            LRule(theme: theme)
         case .table(let headers, let rows):
             table(headers, rows)
         case .paragraph(let text):
@@ -248,18 +267,18 @@ struct MissionLogBody: View {
         }
     }
 
-    /// A bordered grid: an accent header row and alternating body rows, each column sharing the width evenly.
+    /// A flat grid: an accent header row over a 2-pt rule, then body rows split by 1-pt rules, each column
+    /// sharing the width evenly. No border, no rounded corners.
     private func table(_ headers: [String], _ rows: [[String]]) -> some View {
         VStack(spacing: 0) {
             tableRow(headers, header: true)
+            Rectangle().fill(theme("railCore")).frame(height: 2)
             ForEach(Array(rows.enumerated()), id: \.offset) { index, cells in
-                Rectangle().fill(theme("lineDim")).frame(height: 1)
+                if index > 0 { Rectangle().fill(theme("lineDim")).frame(height: 1) }
                 tableRow(cells, header: false)
-                    .background(index.isMultiple(of: 2) ? Color.clear : theme("lineDim").opacity(0.12))
             }
+            Rectangle().fill(theme("lineDim")).frame(height: 1)
         }
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(theme("lineDim"), lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 6))
         .padding(.vertical, 2)
     }
 
@@ -274,9 +293,8 @@ struct MissionLogBody: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.vertical, 5).padding(.horizontal, 7)
+        .padding(.vertical, 5).padding(.horizontal, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(header ? theme("lineDim").opacity(0.35) : Color.clear)
     }
 
     /// Markdown's inline styling where it reads, plain text where it doesn't.

@@ -27,11 +27,13 @@ let allTests: [(String, () throws -> Void)] = modelTests + geometryTests + fileT
     + lcarsElbowTests
     + lcarsKitTests
     + columnChromeTests
+    + commsSidePanelChromeTests
     + themePalettesTests
     + weatherTests
     + terminalTabsTests
     + quickTerminalTests
     + todoFlyoutLogicTests
+    + debriefChromeTests
 
 for (name, body) in allTests { run(name, body) }
 

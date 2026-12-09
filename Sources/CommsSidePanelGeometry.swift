@@ -40,11 +40,14 @@ enum CommsSidePanelMetrics {
 enum CommsSidePanelLayout {
     /// Returns section heights in [header, voice, missions, log, quick, sys] order.
     /// Fixed sections are header, voice, quick, sys; the remaining vertical space is split between
-    /// MISSIONS (up to its natural height) and LOG (at least `logMinimum`).
-    static func heights(boundsHeight: CGFloat, natural: [CGFloat], spacing: CGFloat, logMinimum: CGFloat) -> [CGFloat] {
+    /// MISSIONS (up to its natural height) and LOG (at least `logMinimum`). `divider` is the gap between the
+    /// header's top frame and the main frame (`spacing` when nil); the other four gaps are `spacing`.
+    static func heights(boundsHeight: CGFloat, natural: [CGFloat], spacing: CGFloat, logMinimum: CGFloat,
+                        divider: CGFloat? = nil) -> [CGFloat] {
         guard natural.count == CommsSidePanelMetrics.sections else { return natural }
         let header = natural[0], voice = natural[1], quick = natural[4], sys = natural[5]
-        let rest = max(0, boundsHeight - header - voice - quick - sys - spacing * 5)
+        let gaps = spacing * 4 + (divider ?? spacing)
+        let rest = max(0, boundsHeight - header - voice - quick - sys - gaps)
         let missions = min(natural[2], max(0, rest - logMinimum))
         let log = rest - missions
         return [header, voice, missions, log, quick, sys]
