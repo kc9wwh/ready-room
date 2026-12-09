@@ -66,10 +66,10 @@ func testTerminalDrawingUsesPixelSnappedCells() throws {
 }
 
 /// The terminal panel uses a clean LCARS shell like the other flyouts: unified Raised shadow, CLOSE ✕ cap,
-/// sleek 20pt bottom bar without a bottom-left cap, and no solid slab behind the top bar or terminal content.
+/// sleek bottom bar without a bottom-left cap, and no solid slab behind the top bar or terminal content.
 func testTerminalFrameUsesDebriefDesign() throws {
     let frame = try String(contentsOfFile: "Sources/TerminalFlyoutViews.swift", encoding: .utf8)
-    check(frame.contains("LCARSMetrics.elbow"), "the glass is cut to the same 38pt elbows as the other right-rail panels")
+    check(frame.contains("LCARSMetrics.elbow"), "the glass is cut to the same elbows as the other right-rail panels")
     check(frame.contains("legacyRadius: 40"), "the non-glass backdrop matches the other pop-outs")
     check(frame.contains("cfg.railWidth"), "the rail follows the configured width")
     check(frame.contains("CLOSE ✕") && !frame.contains("HIDE ✕"), "the close cap is renamed CLOSE ✕")
@@ -78,17 +78,20 @@ func testTerminalFrameUsesDebriefDesign() throws {
     check(!frame.contains(".modifier(Halo())"), "no drop-shadow Halo on terminal text")
     check(!frame.contains("RSection(theme:"), "terminal uses its own clean LCARS shell without a bottom-left end cap")
     check(frame.contains(".padding(.leading, LCARSMetrics.capRadius)"),
-          "black TUI and glass inset past the 10pt curved cap tips so caps extend cleanly")
+          "black TUI and glass inset past the curved cap tips so caps extend cleanly")
 }
 
 func testTerminalPanelInsetsMatchDebriefSections() {
-    let insets = TerminalMetrics.contentInsets(rail: 64)
-    check(insets.top == 28 + TerminalMetrics.tabStripHeight, "grid starts below the 20pt top bar, the tab strip and 8pt padding")
-    check(insets.left == 18, "grid starts past the 10pt cap curve plus 8pt padding")
-    check(insets.bottom == 28, "grid ends above the 20pt bottom bar plus 8pt padding")
-    check(insets.right == 64 + 14, "grid stops at the configured rail plus 14pt trailing padding")
-    check(TerminalMetrics.bottomRailHeight == 42, "bottom rail fits the 38pt elbow and 22pt inner corner")
-    check(TerminalMetrics.sectionSpacing == 4, "rail segments separate by 4pt")
+    let rail = LCARSSpec.railColumn
+    let insets = TerminalMetrics.contentInsets(rail: rail)
+    check(insets.top == LCARSSpec.bar + 8 + TerminalMetrics.tabStripHeight,
+          "grid starts below the top bar, the tab strip and 8pt padding")
+    check(insets.left == LCARSSpec.capRadius + 8, "grid starts past the cap curve plus 8pt padding")
+    check(insets.bottom == LCARSSpec.bar + 8, "grid ends above the bottom bar plus 8pt padding")
+    check(insets.right == rail + 14, "grid stops at the configured rail plus 14pt trailing padding")
+    check(TerminalMetrics.bottomRailHeight == LCARSSpec.innerCorner + LCARSSpec.bar,
+          "bottom rail fits the outer elbow and inner corner")
+    check(TerminalMetrics.sectionSpacing == LCARSSpec.panelGap, "rail segments separate by the panel gap")
 }
 
 func testTerminalGridSizingMatchesSnappedCells() throws {

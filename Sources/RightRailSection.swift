@@ -21,7 +21,7 @@ struct RSection<Content: View>: View {
     var barCaps: [RSectionCap] = []
     @ViewBuilder let content: Content
 
-    private var elbow: CGFloat { 38 }
+    private var elbow: CGFloat { LCARSSpec.outerElbow(rail: LCARSSpec.railColumn) }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -50,7 +50,7 @@ struct RSection<Content: View>: View {
     /// InnerCorner flipped left to right, for a bar that meets the rail on its right.
     private func innerCorner(top: Bool) -> some View {
         InnerCorner(top: top).fill(Color(hex: railHex))
-            .frame(width: 22, height: 22)
+            .frame(width: LCARSSpec.innerCorner, height: LCARSSpec.innerCorner)
             .scaleEffect(x: -1, y: 1)
     }
 
@@ -68,7 +68,7 @@ struct RSection<Content: View>: View {
     private var bar: some View {
         HStack(spacing: 4) {
             if barCaps.isEmpty {
-                Color.clear.frame(width: 26).surface(theme, theme.hexValue("cap"), endCap)
+                Color.clear.frame(width: LCARSSpec.capMinWidth).surface(theme, theme.hexValue("cap"), endCap)
             }
             ForEach(Array(barCaps.enumerated()), id: \.offset) { i, cap in
                 capButton(cap, first: i == 0)
@@ -79,7 +79,7 @@ struct RSection<Content: View>: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 .surface(theme, railHex)
         }
-        .frame(height: 20)
+        .frame(height: LCARSSpec.bar)
     }
 
     /// The first cap is the bar's rounded end in `cap`; the ones after it are square, in `pillNext`.
@@ -97,6 +97,7 @@ struct RSection<Content: View>: View {
     }
 
     private var endCap: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10, bottomTrailingRadius: 0, topTrailingRadius: 0)
+        UnevenRoundedRectangle(topLeadingRadius: LCARSSpec.capRadius, bottomLeadingRadius: LCARSSpec.capRadius,
+                               bottomTrailingRadius: 0, topTrailingRadius: 0)
     }
 }

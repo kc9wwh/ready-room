@@ -89,9 +89,9 @@ extension OverlayLevel {
 @MainActor
 final class FlyoutWindow: NSObject, NSWindowDelegate {
     /// Gap between the column and a flyout's panel, bridged by the connector bar (unscaled points).
-    static let connector: CGFloat = 26
+    static let connector = LCARSSpec.bridgeGap
     /// Height of the connector bar (unscaled points).
-    static let barHeight: CGFloat = 14
+    static let barHeight = LCARSSpec.bridgeHeight
     static let barDuration = 0.12
     static let growDuration = 0.3
     static let shrinkDuration = 0.22

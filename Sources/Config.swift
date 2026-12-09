@@ -20,7 +20,7 @@ struct AppConfig {
     var left: Double = 14
     var bottom: Double = 14
     var width: Double = 360
-    var railWidth: Double = 64
+    var railWidth = Double(LCARSSpec.railColumn)
     var scale: Double = 1
     var backdropOpacity: Double = 0
     var backdropBlur: Double = 0

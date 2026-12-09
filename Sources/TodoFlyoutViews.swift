@@ -162,9 +162,9 @@ struct TodoPanelFrame<Content: View>: View {
 
     @Environment(\.glassLayer) private var layer
 
-    private let rail: CGFloat = 26
-    private let elbow: CGFloat = 28
-    private let bar: CGFloat = 20
+    private let rail = LCARSSpec.railFlyout
+    private let elbow = LCARSSpec.outerElbow(rail: LCARSSpec.railFlyout)
+    private let bar = LCARSSpec.bar
 
     @ViewBuilder
     var body: some View {
@@ -257,7 +257,7 @@ struct TodoPanelFrame<Content: View>: View {
     @ViewBuilder
     private func innerCorner(top: Bool, _ railHex: String) -> some View {
         if !theme.outline {
-            InnerCorner(top: top).fill(Color(hex: railHex)).frame(width: 18, height: 18)
+            InnerCorner(top: top).fill(Color(hex: railHex)).frame(width: LCARSSpec.innerCorner, height: LCARSSpec.innerCorner)
                 .scaleEffect(x: railTrailing ? -1 : 1, y: 1)
         }
     }
@@ -330,7 +330,7 @@ struct TodoPanelFrame<Content: View>: View {
     private var closeButton: some View {
         Button(action: close) {
             Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
-                .frame(width: 30)
+                .frame(width: LCARSSpec.capMinWidth)
                 .frame(maxHeight: .infinity)
                 .surface(theme, theme.hexValue("cap"), cap)
                 .contentShape(cap)
@@ -342,11 +342,11 @@ struct TodoPanelFrame<Content: View>: View {
     private func bottomBar(_ railHex: String) -> some View {
         HStack(spacing: 4) {
             if railTrailing {
-                Color.clear.frame(width: 30).surface(theme, theme.hexValue("cap"), cap)
+                Color.clear.frame(width: LCARSSpec.capMinWidth).surface(theme, theme.hexValue("cap"), cap)
                 footerBar(railHex)
             } else {
                 footerBar(railHex)
-                Color.clear.frame(width: 30).surface(theme, theme.hexValue("cap"), cap)
+                Color.clear.frame(width: LCARSSpec.capMinWidth).surface(theme, theme.hexValue("cap"), cap)
             }
         }
         .frame(height: bar)
@@ -364,13 +364,14 @@ struct TodoPanelFrame<Content: View>: View {
     /// The cap at the far end of a bar: rounded right, or left when the rail is on the right.
     private var cap: UnevenRoundedRectangle {
         railTrailing
-            ? UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10,
+            ? UnevenRoundedRectangle(topLeadingRadius: LCARSSpec.capRadius, bottomLeadingRadius: LCARSSpec.capRadius,
                                      bottomTrailingRadius: 0, topTrailingRadius: 0)
             : endCap
     }
 
     private var endCap: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0, bottomTrailingRadius: 10, topTrailingRadius: 10)
+        UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0,
+                               bottomTrailingRadius: LCARSSpec.capRadius, topTrailingRadius: LCARSSpec.capRadius)
     }
 
     /// The same backdrop the panel uses: glass, or the blur and tint from `layout`.

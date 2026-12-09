@@ -120,10 +120,10 @@ struct CommsSidePanelRoot: View {
     }
 }
 
-/// The six sections top to bottom, 4 pt apart: the header, VOICE, QUICK and SYS at their own heights,
+/// The six sections top to bottom, 5 pt apart: the header, VOICE, QUICK and SYS at their own heights,
 /// MISSIONS at its own height so long as LOG keeps its minimum, and LOG whatever is left.
 struct CommsSidePanelStack: Layout {
-    static let spacing: CGFloat = 4
+    static let spacing = LCARSSpec.panelGap
     static let logMinimum: CGFloat = 120
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

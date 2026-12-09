@@ -133,10 +133,10 @@ struct LSection<Content: View>: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .modifier(Halo())
                     .overlay(alignment: .topLeading) {
-                        if top && !theme.outline { InnerCorner(top: true).fill(Color(hex: barHex ?? railHex)).frame(width: 22, height: 22) }
+                        if top && !theme.outline { InnerCorner(top: true).fill(Color(hex: barHex ?? railHex)).frame(width: LCARSSpec.innerCorner, height: LCARSSpec.innerCorner) }
                     }
                     .overlay(alignment: .bottomLeading) {
-                        if bottom && !theme.outline { InnerCorner(top: false).fill(Color(hex: barHex ?? railHex)).frame(width: 22, height: 22) }
+                        if bottom && !theme.outline { InnerCorner(top: false).fill(Color(hex: barHex ?? railHex)).frame(width: LCARSSpec.innerCorner, height: LCARSSpec.innerCorner) }
                     }
                 if bottom { bar(text: barText, right: barRight) }
             }
@@ -146,7 +146,7 @@ struct LSection<Content: View>: View {
     }
 
     private var rail: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: LCARSSpec.panelGap) {
             if let sub, bottom { subBlock(sub) }
             if tabs.isEmpty { codeBlock } else { tabbedRail }
             if let sub, !bottom { subBlock(sub) }
@@ -216,11 +216,11 @@ struct LSection<Content: View>: View {
                     .frame(maxHeight: .infinity)
                     .surface(theme, hex)
             }
-            Color.clear.frame(width: 26)
+            Color.clear.frame(width: LCARSSpec.capMinWidth)
                 .surface(theme, theme.hexValue("cap"),
                          UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0, bottomTrailingRadius: LCARSMetrics.capRadius, topTrailingRadius: LCARSMetrics.capRadius))
         }
-        .frame(height: 20)
+        .frame(height: LCARSSpec.bar)
         .modifier(Pulse(active: pulse, low: 0.55))
     }
 }
@@ -259,7 +259,7 @@ struct RootView: View {
             }
         }()
 
-        VStack(spacing: 4) {
+        VStack(spacing: LCARSSpec.panelGap) {
             LSection(theme: t, railWidth: rw, railHex: alertHex ?? t.hexValue("railTop"), code: "01", top: true,
                      barText: isRed ? "RED ALERT" : alertHex != nil ? "CONDITION AMBER" : "OPERATIONS",
                      barRight: cfg.registry, pulse: isRed) {
