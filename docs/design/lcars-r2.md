@@ -96,3 +96,16 @@ with its ink (a test checks), which is why railCore and pill sit at 70778F rathe
 6D748C, and why enterprise, grayscale and picard each have one or two fills nudged by a few steps.
 
 Other themes get "numeral" = their "text" value and otherwise stay as they are.
+
+## Implemented
+
+- [x] Tokens: `Sources/LCARSSpec.swift`, palettes in `Sources/ThemePalettes.swift` (checked by `tests/LCARSSpecTests.swift`, `tests/ThemePalettesTests.swift`).
+- [x] One-path elbows and flush first segments: `Sources/LCARSElbow.swift`, `LElbowView` in `Sources/LCARSKitPanels.swift` (`tests/LCARSElbowTests.swift`).
+- [x] Pills, groups, bars and end caps: `Sources/LCARSKit.swift`; fields and date readouts: `Sources/LCARSKitFields.swift`; rail panels, indicators, rules and the cascade: `Sources/LCARSKitPanels.swift`.
+- [x] Ink on fills reaches 4.5:1 in every theme: `LCARSInk` in `Sources/LCARSKitLogic.swift` (`tests/LCARSKitTests.swift`).
+- [x] Column double frame: `LSection` and `RootView` in `Sources/Views.swift`, bars and cascade in `Sources/ColumnChrome.swift`.
+- [x] Backlog and task detail: `Sources/TodoFlyoutFrame.swift` (the shared flyout frame), `Sources/TodoBacklogPane.swift`, `Sources/TodoDetailPane.swift`, `Sources/TodoFlyoutLogic.swift`.
+- [x] Dax side panel, mission cards, ops and mission logs: `Sources/RightRailSection.swift`, `Sources/CommsSidePanel*.swift`, `Sources/CommsMissionsView.swift`, `Sources/DaxPanelViews.swift`, `Sources/MissionLogsFlyoutViews.swift`.
+- [x] Debrief: `Sources/DebriefShell.swift`, `Sources/DebriefContent.swift`, `Sources/DebriefChrome.swift`, `Sources/DebriefFrame.swift`.
+- [x] Terminal with session tabs on the rail: `Sources/TerminalFrameViews.swift`, `Sources/TerminalRailViews.swift`, `Sources/TerminalRail.swift`, `Sources/TerminalBarText.swift`, `Sources/TerminalLaunchers.swift`; QUICK's launchers start or show those sessions (`CommsController.openLauncher`).
+- [x] Renders: `tools/promo` (`variants` adds the outline theme, paused spectrum and backlog) and `tools/comms`.
