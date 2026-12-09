@@ -20,6 +20,11 @@ Every frame, column, side panel and flyout follows these rules.
 
 - "Double frame": the column and the Dax side panel each have a short top frame whose elbow curves
   DOWN (bar at its bottom), a 10-pt divider, then the main frame whose elbow curves UP (bar on top).
+- An elbow is ONE closed path (rail, outer radius, arm, inner radius) in one color, fillet included:
+  `LCARSElbow.railPath` / `LElbowView` (`mirrored: true` for a right rail). Never a rail rect plus a bar
+  rect plus an InnerCorner. The bar's first segment starts flush at the arm's end
+  (`LCARSFrameBar.firstSegmentX`) in the elbow's color (`LCARSFrameBar.resolve`); later segments follow
+  8 apart. A frame's outer end without a bar gets a 16-pt corner (`LCARSElbow.panelCorner`).
 - Bars are split into segments of different widths and colors with 8-pt gaps. Text in a bar is bold
   13, black (or starlight on dark colors), right-aligned in its segment.
 - The end cap carries the dismiss action as a word: CLOSE (flyouts, debrief, terminal) or HIDE (Dax).

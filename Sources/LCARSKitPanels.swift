@@ -83,14 +83,20 @@ struct LElbowView: View {
     let rail: CGFloat
     var top: LCARSElbow.End = .square
     var bottom: LCARSElbow.End = .square
+    /// For a right rail: the rail on the right, the arm reaching left. Give it a frame
+    /// `LCARSElbow.armEnd(rail:)` wide at the frame's trailing edge.
+    var mirrored = false
 
     var body: some View {
         let shape = LElbowShape(rail: rail, top: top, bottom: bottom)
-        if theme.outline {
-            shape.stroke(Color(hex: hex), lineWidth: 2)
-        } else {
-            shape.fill(Color(hex: hex))
+        Group {
+            if theme.outline {
+                shape.stroke(Color(hex: hex), lineWidth: 2)
+            } else {
+                shape.fill(Color(hex: hex))
+            }
         }
+        .scaleEffect(x: mirrored ? -1 : 1, y: 1)
     }
 }
 
