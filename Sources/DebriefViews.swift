@@ -92,7 +92,7 @@ private struct DebriefPopout: View {
 
             RSection(theme: t, railWidth: rail, railHex: topHex, code: mission.id, top: true,
                      barText: "AWAY TEAM \(mission.id) · \(leaderName.uppercased())",
-                     barCaps: [RSectionCap(label: "HIDE ✕") { debrief.close() }]) {
+                     barCaps: [RSectionCap(label: "HIDE") { debrief.close() }]) {
                 sections.topContent(mission)
             }
             .foregroundColor(t("text"))
@@ -152,12 +152,12 @@ struct DebriefSections {
             }
 
             HStack(spacing: 6) {
-                TodoPill(theme: t, label: listening ? "SEND" : "TALK",
-                         hex: t.hexValue(listening ? "accent" : "pillNext"), on: true,
-                         enabled: listening || debrief.canTalk) {
+                LPill(theme: t, label: listening ? "SEND" : "TALK",
+                      role: listening ? "accent" : "pillNext",
+                      enabled: listening || debrief.canTalk) {
                     debrief.toggle()
                 }
-                TodoPill(theme: t, label: "HIDE", on: false) {
+                LPill(theme: t, label: "HIDE", lit: false) {
                     debrief.close()
                 }
             }
@@ -203,8 +203,8 @@ struct DebriefSections {
                         .fixedSize(horizontal: false, vertical: true)
                         .help(q.fullDetail)
                     HStack(spacing: 6) {
-                        TodoPill(theme: t, label: "APPROVE", hex: t.hexValue("warn"), on: true) { missions.approve(id: m.id) }
-                        TodoPill(theme: t, label: "DENY", hex: t.hexValue("pill"), on: true) { missions.deny(id: m.id) }
+                        LPill(theme: t, label: "APPROVE", role: "warn") { missions.approve(id: m.id) }
+                        LPill(theme: t, label: "DENY", role: "pill") { missions.deny(id: m.id) }
                     }
                 }
             }
@@ -230,20 +230,8 @@ struct DebriefSections {
             missions.toggleCheck(id: missionID, index: index)
         } label: {
             HStack(alignment: .top, spacing: 8) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 3)
-                        .stroke(t(ticked ? "info" : "labelHi"), lineWidth: 1.5)
-                        .frame(width: 14, height: 14)
-                    if ticked {
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(t("info"))
-                            .frame(width: 14, height: 14)
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(Color(hex: "#07080D"))
-                    }
-                }
-                .padding(.top, 2)
+                LIndicator(theme: t, lit: ticked, size: 10, style: .solid)
+                    .padding(.top, 2)
 
                 Text(text)
                     .font(lfont(15))

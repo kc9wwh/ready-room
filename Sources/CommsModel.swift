@@ -161,7 +161,7 @@ final class CommsModel: ObservableObject {
     var briefing: (() -> String?)?
     /// The COMMS row's mission light was clicked: show the cards. CommsController owns it.
     var onOpenMissions: (() -> Void)?
-    /// The side panel was put away (HIDE ✕ or Esc), so a mission-only showing of it ends too.
+    /// The side panel was put away (HIDE or Esc), so a mission-only showing of it ends too.
     var onHide: (() -> Void)?
 
     private let speech: CommsSpeech

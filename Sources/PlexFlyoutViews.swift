@@ -73,17 +73,17 @@ struct PlexLibraryPane: View {
                         .font(lfont(26, 700)).tracking(4)
                         .foregroundColor(t("accent"))
                     HStack(spacing: 6) {
-                        TodoPill(theme: t, label: "OPEN BROWSER", hex: t.hexValue("pillNext"), on: true) {
+                        LPill(theme: t, label: "OPEN BROWSER", role: "pillNext") {
                             library.openSignInBrowser()
                         }
-                        TodoPill(theme: t, label: "CANCEL") {
+                        LPill(theme: t, label: "CANCEL", lit: false) {
                             library.cancelSignIn()
                         }
                     }
                 }
             } else {
-                TodoPill(theme: t, label: library.loading ? "CONTACTING PLEX…" : "SIGN IN WITH PLEX",
-                         hex: t.hexValue("pillNow"), on: true, enabled: !library.loading) {
+                LPill(theme: t, label: library.loading ? "CONTACTING PLEX…" : "SIGN IN WITH PLEX",
+                     role: "pillNow", enabled: !library.loading) {
                     library.startSignIn()
                 }
             }
@@ -105,7 +105,7 @@ struct PlexLibraryPane: View {
                     HStack(spacing: 4) {
                         ForEach(library.servers) { srv in
                             let active = library.activeServer?.id == srv.id
-                            TodoPill(theme: t, label: srv.name.uppercased(), hex: t.hexValue("pillNext"), on: active) {
+                            LPill(theme: t, label: srv.name.uppercased(), role: "pillNext", lit: active) {
                                 library.selectServer(srv.id)
                             }
                         }
@@ -122,17 +122,17 @@ struct PlexLibraryPane: View {
                     .overlay(alignment: .bottom) { Rectangle().fill(t("lineDim")).frame(height: 2) }
                     .onSubmit { library.runSearch() }
 
-                TodoPill(theme: t, label: "GO", hex: t.hexValue("pillNext"), on: true,
-                         enabled: !library.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+                LPill(theme: t, label: "GO", role: "pillNext",
+                     enabled: !library.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                     library.runSearch()
                 }
                 if library.isSearching {
-                    TodoPill(theme: t, label: "CLEAR") { library.clearSearch() }
+                    LPill(theme: t, label: "CLEAR", lit: false) { library.clearSearch() }
                 }
-                TodoPill(theme: t, label: "↻", enabled: !library.loading) {
+                LPill(theme: t, label: "↻", lit: false, enabled: !library.loading) {
                     if library.isSearching { library.runSearch() } else { library.refresh() }
                 }
-                TodoPill(theme: t, label: "OUT") { library.signOut() }
+                LPill(theme: t, label: "OUT", lit: false) { library.signOut() }
             }
 
             Rectangle().fill(t("lineDim")).frame(height: 2)
@@ -166,11 +166,7 @@ struct PlexLibraryPane: View {
         } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(item.badge)
-                        .font(lfont(11, 600)).tracking(0.6)
-                        .padding(.horizontal, 6)
-                        .frame(height: 18)
-                        .surface(t, t.hexValue(inProgress ? "pillNow" : "pillNext"), RoundedRectangle(cornerRadius: 9))
+                    LPill(theme: t, label: item.badge, role: inProgress ? "pillNow" : "pillNext", height: 18)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(item.primaryTitle.uppercased())
                             .font(lfont(14, 600))

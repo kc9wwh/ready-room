@@ -34,16 +34,18 @@ struct CommsSlot: View {
 }
 
 /// Theme role for each state: the TALK connector and the flyout's rail take it, so a glance says what she's doing.
-func commsHex(_ state: CommsState, _ t: Theme) -> String {
+func commsRole(_ state: CommsState) -> String {
     switch state {
-    case .standby: return t.hexValue("railCore")
-    case .listening: return t.hexValue("accent")
-    case .transcribing, .working: return t.hexValue("pillNext")
-    case .speaking: return t.hexValue("info")
-    case .awaitingApproval, .needsApproval: return t.hexValue("warn")
-    case .error: return t.hexValue("alert")
+    case .standby: return "railCore"
+    case .listening: return "accent"
+    case .transcribing, .working: return "pillNext"
+    case .speaking: return "info"
+    case .awaitingApproval, .needsApproval: return "warn"
+    case .error: return "alert"
     }
 }
+
+func commsHex(_ state: CommsState, _ t: Theme) -> String { t.hexValue(commsRole(state)) }
 
 /// The TALK button, then a status line that shows or hides the conversation.
 struct CommsRow: View {
@@ -110,19 +112,12 @@ struct CommsRow: View {
         let listening = comms.state == .listening
         // While she's busy, TALK cuts her off and listens; only a question waiting for APPROVE or DENY blocks it.
         let blocked = !listening && !comms.canTalk
-        let shape = UnevenRoundedRectangle(topLeadingRadius: 11, bottomLeadingRadius: 11, bottomTrailingRadius: 4, topTrailingRadius: 4)
-        let hex = listening ? t.hexValue("accent") : t.hexValue(blocked ? "pill" : "pillNext")
+        let role = listening ? "accent" : blocked ? "pill" : "pillNext"
         let name = comms.config.name.capitalized
-        return Button { comms.toggle() } label: {
-            Text(listening ? "SEND" : "TALK")
-                .font(lfont(13, 600)).tracking(1)
-                .frame(width: CommsMetrics.talkWidth, height: 21)
-                .surface(t, hex, shape, solid: listening)
-                .contentShape(shape)
-                .opacity(blocked ? 0.55 : 1)
+        return LPill(theme: t, label: listening ? "SEND" : "TALK", role: role, lit: true,
+                     height: 21, width: CommsMetrics.talkWidth, enabled: !blocked) {
+            comms.toggle()
         }
-        .buttonStyle(PressDim())
-        .disabled(blocked)
         .help(listening ? "Send" : comms.state.isBusy ? "Cut in: stop \(name) and talk" : "Talk to \(name)")
     }
 

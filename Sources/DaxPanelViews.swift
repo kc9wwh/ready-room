@@ -22,13 +22,10 @@ func daxPanelHex(_ tone: DaxPanelTone, _ t: Theme) -> String {
 struct DaxChip: View {
     let theme: Theme
     let text: String
-    let hex: String
+    let role: String
 
     var body: some View {
-        Text(text)
-            .font(lfont(12, 600)).tracking(0.8).lineLimit(1).fixedSize()
-            .padding(.horizontal, 8).frame(height: 18)
-            .surface(theme, hex, Capsule(), solid: true)
+        LPill(theme: theme, label: text, role: role)
     }
 }
 
@@ -288,8 +285,8 @@ struct DaxPanelHeaderSection: View {
         let t = theme
         RSection(theme: t, railWidth: rail, railHex: hex, code: "OPS", top: true,
                  barText: "DAX · \(kind.barTitle)",
-                 barCaps: [RSectionCap(label: pinned ? "UNPIN" : "PIN") { onPin() },
-                           RSectionCap(label: "HIDE ✕") { onHide() }]) {
+                 barCaps: [RSectionCap(label: "HIDE") { onHide() },
+                           RSectionCap(label: pinned ? "UNPIN" : "PIN") { onPin() }]) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(headline)
                     .font(lfont(24, 600)).tracking(0.8).foregroundColor(t("accent"))
@@ -325,13 +322,13 @@ struct DaxPanelHeaderSection: View {
         if !missionIDs.isEmpty || leaderName != nil || !approvals.isEmpty {
             HStack(spacing: 6) {
                 ForEach(missionIDs, id: \.self) { id in
-                    DaxChip(theme: t, text: chipText(id), hex: t.hexValue("pillNext"))
+                    DaxChip(theme: t, text: chipText(id), role: "pillNext")
                 }
                 if let leader = leaderName {
-                    DaxChip(theme: t, text: leader.uppercased(), hex: t.hexValue("railCore"))
+                    DaxChip(theme: t, text: leader.uppercased(), role: "railCore")
                 }
                 if !approvals.isEmpty {
-                    DaxChip(theme: t, text: "\(approvals.count) APPR", hex: t.hexValue("warn"))
+                    DaxChip(theme: t, text: "\(approvals.count) APPR", role: "warn")
                 }
                 Spacer(minLength: 0)
             }
@@ -369,8 +366,8 @@ struct DaxPanelApprovalsSection: View {
                 titleRow(t, q)
                 detailBox(t, q)
                 HStack(spacing: 6) {
-                    TodoPill(theme: t, label: "APPROVE", hex: t.hexValue("warn"), on: true) { onApprove() }
-                    TodoPill(theme: t, label: "DENY", hex: t.hexValue("pill"), on: true) { onDeny() }
+                    LPill(theme: t, label: "APPROVE", role: "warn") { onApprove() }
+                    LPill(theme: t, label: "DENY", role: "pill") { onDeny() }
                     Spacer(minLength: 0)
                 }
             }
@@ -379,8 +376,8 @@ struct DaxPanelApprovalsSection: View {
 
     private func titleRow(_ t: Theme, _ q: PermissionRequest) -> some View {
         HStack(spacing: 8) {
-            DaxChip(theme: t, text: sourceLabel, hex: t.hexValue("cap"))
-            DaxChip(theme: t, text: ToolLabel.name(q.toolName), hex: t.hexValue("warn"))
+            DaxChip(theme: t, text: sourceLabel, role: "cap")
+            DaxChip(theme: t, text: ToolLabel.name(q.toolName), role: "warn")
             Spacer(minLength: 0)
         }
     }
@@ -470,19 +467,13 @@ struct DaxPanelMissionsSection: View {
 
     private func titleRow(_ m: AwayMission, _ t: Theme) -> some View {
         HStack(spacing: 8) {
-            Text(m.status.code)
-                .font(lfont(12, 600)).tracking(1).lineLimit(1)
-                .frame(width: 54, height: 20)
-                .surface(t, awayHex(m.status, t),
-                         UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10,
-                                                bottomTrailingRadius: 4, topTrailingRadius: 4),
-                         solid: true)
+            LPill(theme: t, label: m.status.code, role: awayRole(m.status), width: 54)
             Text(m.title)
                 .font(lfont(15)).foregroundColor(t(m.status.isLive ? "text" : "dim"))
                 .lineLimit(1).truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if m.status.isLive {
-                TodoPill(theme: t, label: "CANCEL", hex: t.hexValue("pill"), on: true) { onCancel(m.id) }.fixedSize()
+                LPill(theme: t, label: "CANCEL", role: "pill") { onCancel(m.id) }.fixedSize()
             } else {
                 debriefPill(m, t)
             }
@@ -506,12 +497,12 @@ struct DaxPanelMissionsSection: View {
     private func finishedLine(_ m: AwayMission, _ t: Theme) -> some View {
         HStack(spacing: 6) {
             ForEach(Array((m.result?.links ?? []).prefix(2).enumerated()), id: \.offset) { _, link in
-                TodoPill(theme: t, label: "\(link.shortLabel) ↗", hex: t.hexValue("info"), on: true) { open(link) }
+                LPill(theme: t, label: "\(link.shortLabel) ↗", role: "info") { open(link) }
                     .fixedSize()
                     .help("\(link.label): \(link.target)")
             }
             if (m.result?.links ?? []).isEmpty {
-                TodoPill(theme: t, label: "OPEN ↗", hex: t.hexValue("info"), on: true) { openFolder(m) }.fixedSize()
+                LPill(theme: t, label: "OPEN ↗", role: "info") { openFolder(m) }.fixedSize()
             }
             Spacer(minLength: 0)
         }
@@ -520,8 +511,7 @@ struct DaxPanelMissionsSection: View {
 
     private func debriefPill(_ m: AwayMission, _ t: Theme) -> some View {
         let urgent = m.flagsLeft > 0
-        return TodoPill(theme: t, label: AwayMission.debriefLabel,
-                        hex: urgent ? t.hexValue("alert") : t.hexValue("pillNext"), on: true) { onOpenDebrief(m.id) }
+        return LPill(theme: t, label: AwayMission.debriefLabel, role: urgent ? "alert" : "pillNext") { onOpenDebrief(m.id) }
             .fixedSize()
             .help(urgent ? "\(m.flagsLeft) flag\(m.flagsLeft == 1 ? "" : "s") to check" : "Debrief this away team")
     }
@@ -620,20 +610,10 @@ struct DaxPanelBodySection: View {
         }
     }
 
-    /// The rounded-square LCARS tick from the debrief's flag rows.
+    /// The LCARS indicator light from the debrief's flag rows.
     private func tick(_ t: Theme, on: Bool) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 3)
-                .stroke(t(on ? "info" : "labelHi"), lineWidth: 1.5)
-                .frame(width: 14, height: 14)
-            if on {
-                RoundedRectangle(cornerRadius: 3).fill(t("info")).frame(width: 14, height: 14)
-                Image(systemName: "checkmark")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundColor(Color(hex: "#07080D"))
-            }
-        }
-        .padding(.top, 2)
+        LIndicator(theme: t, lit: on, size: 10, style: .solid)
+            .padding(.top, 2)
     }
 
     private func taggedList(_ t: Theme) -> some View {
@@ -664,7 +644,7 @@ struct DaxPanelBodySection: View {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 HStack(spacing: 6) {
                     ForEach(Array(row.enumerated()), id: \.offset) { _, link in
-                        TodoPill(theme: t, label: link.label.uppercased(), hex: t.hexValue("pillNext"), on: true) { open(link) }
+                        LPill(theme: t, label: link.label.uppercased(), role: "pillNext") { open(link) }
                             .fixedSize()
                             .help(link.target)
                     }

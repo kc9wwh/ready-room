@@ -883,13 +883,8 @@ struct AgendaPanel: View {
         let tentative = e.rsvp == .tentative || e.rsvp == .pending
 
         return HStack(spacing: 8) {
-            Text(join ? "JOIN" : e.allDay ? "ALL" : hhmm(e.start, h24))
-                .font(lfont(14, 600))
-                .padding(.trailing, 6)
-                .frame(width: 52, height: 21, alignment: .trailing)
-                .surface(t, t.hexValue(pillRole),
-                         UnevenRoundedRectangle(topLeadingRadius: 11, bottomLeadingRadius: 11, bottomTrailingRadius: 4, topTrailingRadius: 4),
-                         solid: isNow)
+            LPill(theme: t, label: join ? "JOIN" : e.allDay ? "ALL" : hhmm(e.start, h24),
+                  role: pillRole, height: 21, width: 52)
                 .modifier(Pulse(active: join, low: 0.35, period: 0.5))
             Text(e.title.isEmpty ? "(NO TITLE)" : e.title.uppercased())
                 .font(lfont(16)).italic(tentative)

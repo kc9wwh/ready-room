@@ -93,7 +93,7 @@ struct CommsLog: View {
                                 }
                                 if panelMessages.contains(e.id), let onOpenPanel {
                                     HStack(spacing: 6) {
-                                        TodoPill(theme: t, label: "OPS ▸", hex: t.hexValue("info"), on: true) { onOpenPanel(e.id) }
+                                        LPill(theme: t, label: "OPS ▸", role: "info") { onOpenPanel(e.id) }
                                             .help("What this message put on the ops panel")
                                         Spacer(minLength: 0)
                                     }
@@ -214,15 +214,15 @@ struct CommsStrip: View {
                 if wordsOnly, let onOPS {
                     // The ops sub-panel shows the whole call and answers it; the side panel points there.
                     HStack(spacing: 6) {
-                        TodoPill(theme: t, label: "EXPAND ▸", hex: t.hexValue("warn"), on: true) { onOPS() }
+                        LPill(theme: t, label: "EXPAND ▸", role: "warn") { onOPS() }
                             .help("Open the ops panel: the whole call, and APPROVE or DENY")
                         Spacer(minLength: 0)
                     }
                     .padding(.top, 2)
                 } else {
                     HStack(spacing: 6) {
-                        TodoPill(theme: t, label: "APPROVE", hex: t.hexValue("warn"), on: true, width: 84) { comms.approve() }
-                        TodoPill(theme: t, label: "DENY", hex: t.hexValue("pill"), on: true, width: 64) { comms.deny() }
+                        LPill(theme: t, label: "APPROVE", role: "warn", width: 84) { comms.approve() }
+                        LPill(theme: t, label: "DENY", role: "pill", width: 64) { comms.deny() }
                         Spacer()
                         // In the side panel, Esc hides the panel instead.
                         if !wordsOnly { fix("ESC DENIES AND ENDS") }

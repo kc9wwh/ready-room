@@ -190,16 +190,12 @@ struct CommsPanelHeader: View {
         let t = theme
         let name = comms.config.name
         RSection(theme: t, railWidth: rail, railHex: t.hexValue("railTop"), code: "01", top: true, barText: "COMMS · \(name)",
-                 barCaps: [RSectionCap(label: "HIDE ✕") { comms.hide() },
+                 barCaps: [RSectionCap(label: "HIDE") { comms.hide() },
                            RSectionCap(label: "◂ POP OUT") { comms.switchDisplay(to: .flyout) }]) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .center, spacing: 12) {
                     Text(name).font(lfont(46, 600)).tracking(3).foregroundColor(t("accent")).lineLimit(1)
-                    Text(comms.state.label)
-                        .font(lfont(13, 600)).tracking(1).lineLimit(1).fixedSize()
-                        .padding(.horizontal, 10)
-                        .frame(height: 22)
-                        .surface(t, commsHex(comms.state, t), Capsule(), solid: true)
+                    LPill(theme: t, label: comms.state.label, role: commsRole(comms.state), height: 22)
                     Spacer(minLength: 0)
                     if let hint = comms.hotkeyHint {
                         Text(hint).font(lfont(13)).tracking(0.8).foregroundColor(t("dim")).fixedSize()
@@ -273,14 +269,14 @@ struct CommsVoiceSection: View {
         let listening = comms.state == .listening
         return HStack(spacing: 6) {
             // The column's TALK: SEND while listening, and a cut-in while she's busy, unless a question waits.
-            TodoPill(theme: t, label: listening ? "SEND" : "TALK", hex: t.hexValue(listening ? "accent" : "pillNext"), on: true,
-                     enabled: listening || comms.canTalk, width: 64) { comms.toggle() }
-            TodoPill(theme: t, label: "MUTE", on: comms.muted) { comms.muted.toggle() }
+            LPill(theme: t, label: listening ? "SEND" : "TALK", role: listening ? "accent" : "pillNext",
+                  width: 64, enabled: listening || comms.canTalk) { comms.toggle() }
+            LPill(theme: t, label: "MUTE", role: "pillNow", lit: comms.muted) { comms.muted.toggle() }
                 .help(comms.muted ? "Muted: replies show as text. Click to hear them" : "Mute: show replies as text, unspoken")
-            TodoPill(theme: t, label: "NEW MISSION") { comms.newConversation() }
+            LPill(theme: t, label: "NEW MISSION", lit: false) { comms.newConversation() }
                 .help("End this conversation and start a new one. Away missions keep going")
             if comms.canEnd {
-                TodoPill(theme: t, label: "END", hex: t.hexValue("pill"), on: true) { comms.endTurn() }
+                LPill(theme: t, label: "END", role: "pill") { comms.endTurn() }
                     .help("End this turn and keep the panel open")
             }
             Spacer(minLength: 0)
@@ -312,7 +308,7 @@ struct QuickAccessButtons: View {
     private var label: String { tabCount > 1 ? "TUI \(tabCount)" : "TUI" }
 
     var body: some View {
-        TodoPill(theme: theme, label: label, hex: hex, on: status != .idle) {
+        LPill(theme: theme, label: label, role: role) {
             onQuickTerminal()
         }
         .help(tooltip)
@@ -327,11 +323,11 @@ struct QuickAccessButtons: View {
         }
     }
 
-    private var hex: String {
+    private var role: String {
         switch status {
-        case .open: return theme.hexValue("pillNow")
-        case .minimized: return theme.hexValue("pillNext")
-        case .idle: return theme.hexValue("pillAllDay")
+        case .open: return "pillNow"
+        case .minimized: return "pillNext"
+        case .idle: return "pillAllDay"
         }
     }
 

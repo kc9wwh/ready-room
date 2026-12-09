@@ -82,18 +82,14 @@ struct RSection<Content: View>: View {
         .frame(height: LCARSSpec.bar)
     }
 
-    /// The first cap is the bar's rounded end in `cap`; the ones after it are square, in `pillNext`.
+    /// The first cap is the bar's rounded end, a word in `cap`; the ones after it are pills in `pillNext`.
+    @ViewBuilder
     private func capButton(_ cap: RSectionCap, first: Bool) -> some View {
-        let shape = first ? AnyShape(endCap) : AnyShape(Rectangle())
-        return Button(action: cap.action) {
-            Text(cap.label)
-                .font(lfont(13, 600)).tracking(1).lineLimit(1).fixedSize()
-                .padding(.leading, first ? 12 : 8).padding(.trailing, 8)
-                .frame(maxHeight: .infinity)
-                .surface(theme, theme.hexValue(first ? "cap" : "pillNext"), shape)
-                .contentShape(shape)
+        if first {
+            LEndCap(theme: theme, word: cap.label, edge: .leading, action: cap.action)
+        } else {
+            LPill(theme: theme, label: cap.label, role: "pillNext", height: LCARSSpec.bar, action: cap.action)
         }
-        .buttonStyle(PressDim())
     }
 
     private var endCap: UnevenRoundedRectangle {
