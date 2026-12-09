@@ -25,14 +25,7 @@ struct Theme {
         Theme.luminance(h) > 0.3 ? Color(hex: "#07080D") : self("text")
     }
 
-    static func luminance(_ h: String) -> Double {
-        guard let v = UInt32(h.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) else { return 0 }
-        func lin(_ c: UInt32) -> Double {
-            let x = Double(c) / 255
-            return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * lin((v >> 16) & 255) + 0.7152 * lin((v >> 8) & 255) + 0.0722 * lin(v & 255)
-    }
+    static func luminance(_ h: String) -> Double { LCARSInk.luminance(h) }
 }
 
 extension Color {
