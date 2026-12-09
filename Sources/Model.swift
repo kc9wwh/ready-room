@@ -34,6 +34,8 @@ final class Model: ObservableObject {
     @Published var todoSlotFrame: CGRect?
     /// Where the panel left room for the COMMS row, in unscaled panel points (top-left origin).
     @Published var commsSlotFrame: CGRect?
+    /// Where the WEB section left room for its row.
+    @Published var browserSlotFrame: CGRect?
     /// Where the MEDIA rail drew its AUDIO / VIDEO tabs, in unscaled panel points (top-left origin).
     @Published var mediaTabsFrame: CGRect?
     /// Where the MEDIA section left room for the video, in unscaled panel points (top-left origin).
@@ -319,6 +321,7 @@ final class Model: ObservableObject {
     /// Show the Antigravity section once it has been seen running (the last reading stays up after it quits).
     var showTasks: Bool { cfg.tasksEnabled }
     var showComms: Bool { cfg.dax.enabled }
+    var showBrowser: Bool { cfg.browser.enabled }
     var showAntigravity: Bool { cfg.antigravityEnabled && antigravity != nil }
 
     /// Show the Spotify section while Spotify is open with a track loaded.

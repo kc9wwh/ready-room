@@ -237,12 +237,14 @@ struct RootView: View {
         }()
         let media = model.showMedia
         let tasks = model.showTasks
+        let web = model.showBrowser
         let enabled: [Int] = [
             cfg.atmosEnabled ? 0 : nil,
             cfg.claudeEnabled ? 1 : nil,
             model.showAntigravity ? 2 : nil,
             model.showComms ? 3 : nil,
             4,
+            web ? 7 : nil,
             tasks ? 5 : nil,
             media ? 6 : nil,
         ].compactMap { $0 }
@@ -321,6 +323,18 @@ struct RootView: View {
                 }
                 .frame(maxHeight: .infinity)
 
+                if web {
+                    // The WEB pill and status are drawn by BrowserSlotWindow over this section's slot.
+                    LSection(theme: t, railWidth: rw, railHex: t.hexValue("pillNext"),
+                             code: "05-0322", label: "WEB",
+                             topSegments: firstMain == 7 ? mainTopBar : [],
+                             bottomSegments: lastMain == 7 ? bottomBar : [],
+                             outerTop: firstMain == 7, outerBottom: lastMain == 7) {
+                        BrowserSlot()
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+
                 if tasks {
                     // The rows are drawn by TodoRowsWindow over this section's slot.
                     LSection(theme: t, railWidth: rw, railHex: t.hexValue("railCore"),
@@ -362,6 +376,7 @@ struct RootView: View {
         .onPreferenceChange(AudioControlsFrame.self) { model.audioControlsFrame = $0 }
         .onPreferenceChange(TodoSlotFrame.self) { model.todoSlotFrame = $0 }
         .onPreferenceChange(CommsSlotFrame.self) { model.commsSlotFrame = $0 }
+        .onPreferenceChange(BrowserSlotFrame.self) { model.browserSlotFrame = $0 }
         .onPreferenceChange(RailTabsFrame.self) { model.mediaTabsFrame = $0 }
         .onPreferenceChange(VideoSlotFrame.self) { model.videoSlotFrame = $0 }
     }

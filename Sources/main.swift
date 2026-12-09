@@ -18,6 +18,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var todoRows = TodoRowsWindow(model: model, flyout: todoFlyout)
     private lazy var todoFlyoutWindow = TodoFlyoutWindow(model: model, state: todoFlyout, rows: todoRows)
     private lazy var comms = CommsController(app: model)
+    private lazy var browserStore = BrowserStore(engine: PlaceholderBrowserEngine()) { [weak self] in
+        self?.model.cfg.browser ?? BrowserConfig()
+    }
+    private lazy var browserRail = BrowserRailFlyout(model: model, store: browserStore)
+    private lazy var browserSlot = BrowserSlotWindow(model: model, store: browserStore, rail: browserRail.state) {
+        [weak self] in self?.toggleWebRail()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         registerFonts()
@@ -101,6 +108,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         todoRows.host = w
         _ = todoFlyoutWindow
+        browserSlot.host = w
+        browserSlot.onMove = { [weak self] in self?.relayoutWebRail() }
         comms.onDuckVideo = { [weak self] on, factor in self?.video.setDucked(on, factor: factor) }
         comms.attach(host: w)
         placeWindow()
@@ -124,6 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         video.place()
         plexFlyoutWindow.relayout()
         todoRows.place()
+        browserSlot.place()
         comms.place()
     }
 
@@ -170,6 +180,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(talk)
             menu.addItem(action("New Mission", #selector(newConversation)))
             addDaxChoices(to: menu)
+            menu.addItem(.separator())
+        }
+
+        if model.showBrowser {
+            menu.addItem(action("Web Rail", #selector(toggleWebRail)))
             menu.addItem(.separator())
         }
 
@@ -432,6 +447,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func talkToDax() { comms.comms.toggle() }
     @objc private func newConversation() { comms.comms.newConversation() }
     @objc private func newTask() { todoFlyout.open(.new) }
+
+    /// The WEB pill and the menu: the web rail out, or back in.
+    @objc private func toggleWebRail() {
+        guard let y = browserSlot.anchorY, let screen = browserSlot.screen else { return }
+        browserRail.toggle(anchorY: y, on: screen)
+    }
+
+    private func relayoutWebRail() {
+        guard browserRail.isOpen, let y = browserSlot.anchorY, let screen = browserSlot.screen else { return }
+        browserRail.relayout(anchorY: y, on: screen)
+    }
     @objc private func openBacklog() { todoFlyout.open(.backlog) }
     @objc private func openOnDeck() { plexFlyout.toggle() }
 
