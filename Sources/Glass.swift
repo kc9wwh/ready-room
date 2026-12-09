@@ -82,9 +82,9 @@ extension EnvironmentValues {
 /// Frame measurements shared by the column, the flyouts and the glass cut to their outline.
 enum LCARSMetrics {
     /// Outer radius of the column's elbows.
-    static let elbow: CGFloat = 38
-    /// Bars are 20 high and end in a half-round cap.
-    static let capRadius: CGFloat = 10
+    static let elbow = LCARSSpec.outerElbow(rail: LCARSSpec.railColumn)
+    /// Every bar ends in a half-round cap.
+    static let capRadius = LCARSSpec.capRadius
 }
 
 // MARK: - Glass menu

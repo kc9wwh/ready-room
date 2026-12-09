@@ -3,7 +3,7 @@ import Foundation
 
 /// Sizes, placement and reveal timings of the COMMS side panel (unscaled points; multiply by `layout.scale`).
 enum CommsSidePanelMetrics {
-    static let width: CGFloat = 360, right: CGFloat = 14, top: CGFloat = 6, bottom: CGFloat = 14, rail: CGFloat = 64
+    static let width: CGFloat = 360, right: CGFloat = 14, top: CGFloat = 6, bottom: CGFloat = 14, rail = LCARSSpec.railColumn
     static let sections = 6
     static let quickIndex = 4
     static let sysIndex = 5
@@ -52,7 +52,7 @@ enum CommsSidePanelLayout {
 }
 
 enum DebriefMetrics {
-    static let width: CGFloat = 585, connector: CGFloat = 26, barHeight: CGFloat = 14, gap: CGFloat = 0
+    static let width: CGFloat = 585, connector = LCARSSpec.bridgeGap, barHeight = LCARSSpec.bridgeHeight, gap: CGFloat = 0
     static var windowWidth: CGFloat { width + connector }
 
     static func frame(panel: CGRect, visible: CGRect, scale: CGFloat) -> CGRect {
@@ -79,7 +79,8 @@ enum DebriefMetrics {
 
     /// Vertical position of the debrief panel and connector bar, kept clear of the outer elbows and the seam between sections.
     static func connectorPlacement(anchorY: CGFloat?, topHeight: CGFloat, panelHeight: CGFloat,
-                                   boundsHeight: CGFloat, spacing: CGFloat = 4, elbow: CGFloat = 38) -> ConnectorPlacement {
+                                   boundsHeight: CGFloat, spacing: CGFloat = LCARSSpec.panelGap,
+                                   elbow: CGFloat = LCARSSpec.outerElbow(rail: LCARSSpec.railColumn)) -> ConnectorPlacement {
         let top = anchorY.map { panelTop(anchorY: $0, height: panelHeight, in: boundsHeight) } ?? 0
         let edgeInset = min(elbow, panelHeight / 2)
         let minY = top + edgeInset
@@ -108,7 +109,7 @@ enum DebriefMetrics {
 
 /// Sizes and placement of the Dax ops sub-panel, which pops out to the left of the COMMS side panel.
 enum DaxPanelMetrics {
-    static let width: CGFloat = 520, connector: CGFloat = 26, barHeight: CGFloat = 14, gap: CGFloat = 0
+    static let width: CGFloat = 520, connector = LCARSSpec.bridgeGap, barHeight = LCARSSpec.bridgeHeight, gap: CGFloat = 0
     static var windowWidth: CGFloat { width + connector }
 
     /// The window frame flush against the side panel's left edge, clamped to the visible screen.

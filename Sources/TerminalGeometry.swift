@@ -10,23 +10,23 @@ struct TerminalInsets {
 
 enum TerminalMetrics {
     static let defaultSize = CGSize(width: 840, height: 560)
-    static let connector: CGFloat = 26
-    static let barHeight: CGFloat = 14
+    static let connector = LCARSSpec.bridgeGap
+    static let barHeight = LCARSSpec.bridgeHeight
     static let gap: CGFloat = 0
     static let rightMargin: CGFloat = 14
-    /// The terminal panel's frame uses the same 20pt bars and 38pt right rail elbows as the other
-    /// right-rail pop-outs, with a sleek 20pt bottom bar and a 42pt bottom rail segment.
-    static let frameBarHeight: CGFloat = 20
-    static let innerCorner: CGFloat = 22
-    static let capRadius: CGFloat = 10
-    static let elbow: CGFloat = 38
+    /// The terminal panel's frame uses the same bars, right rail elbows and inner corners as the
+    /// other right-rail pop-outs, with a sleek bottom bar and bottom rail segment.
+    static let frameBarHeight = LCARSSpec.bar
+    static let innerCorner = LCARSSpec.innerCorner
+    static let capRadius = LCARSSpec.capRadius
+    static let elbow = LCARSSpec.outerElbow(rail: LCARSSpec.railColumn)
     static let bottomRailHeight: CGFloat = frameBarHeight + innerCorner
-    static let sectionSpacing: CGFloat = 4
+    static let sectionSpacing = LCARSSpec.panelGap
     /// The tab strip's band below the top bar, above the grid.
     static let tabStripHeight: CGFloat = 24
 
-    /// Grid insets inside the panel: the 20pt top bar, the tab strip and 8pt breathing room, the 20pt bottom
-    /// bar plus 8pt, left aligned inside the 10pt cap curve plus 8pt padding, and the configured rail plus
+    /// Grid insets inside the panel: the top bar, the tab strip and 8pt breathing room, the bottom
+    /// bar plus 8pt, left aligned inside the cap curve plus 8pt padding, and the configured rail plus
     /// 14pt trailing padding on the right.
     static func contentInsets(rail: CGFloat) -> TerminalInsets {
         TerminalInsets(top: frameBarHeight + tabStripHeight + 8, left: capRadius + 8,

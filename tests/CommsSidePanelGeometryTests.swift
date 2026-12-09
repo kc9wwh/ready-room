@@ -43,23 +43,24 @@ func testSixSectionLayoutNaturalMissions() {
     let heights = CommsSidePanelLayout.heights(
         boundsHeight: 900,
         natural: [80, 120, 200, 60, 44, 80],
-        spacing: 4,
+        spacing: LCARSSpec.panelGap,
         logMinimum: 120
     )
-    let expected: [CGFloat] = [80, 120, 200, 356, 44, 80]
+    let expected: [CGFloat] = [80, 120, 200, 351, 44, 80]
     check(heights == expected, "natural missions: \(heights) != \(expected)")
 }
 
 func testSixSectionLayoutConstrainedMissions() {
+    let spacing = LCARSSpec.panelGap
     let heights = CommsSidePanelLayout.heights(
         boundsHeight: 500,
         natural: [80, 120, 200, 60, 44, 80],
-        spacing: 4,
+        spacing: spacing,
         logMinimum: 120
     )
     let header: CGFloat = 80, voice: CGFloat = 120, quick: CGFloat = 44, sys: CGFloat = 80
-    let rest = max(0, 500 - header - voice - quick - sys - 4 * 5)
-    check(rest == 156, "rest \(rest)")
+    let rest = max(0, 500 - header - voice - quick - sys - spacing * 5)
+    check(rest == 151, "rest \(rest)")
     check(heights[2] < 200 && heights[3] == 120, "missions shrank and log kept minimum: \(heights)")
     check(heights[2] + heights[3] == rest, "missions + log == rest")
 }
@@ -217,24 +218,25 @@ func testDebriefStaysAboveDock() {
 }
 
 func testDebriefConnectorPlacement() {
-    let elbow: CGFloat = 38
+    let elbow = LCARSSpec.outerElbow(rail: LCARSSpec.railColumn)
+    let spacing = LCARSSpec.panelGap
     let half = DebriefMetrics.barHeight / 2
     let topHit = DebriefMetrics.connectorPlacement(anchorY: 120, topHeight: 240, panelHeight: 600,
-                                                  boundsHeight: 900, spacing: 4)
+                                                  boundsHeight: 900, spacing: spacing)
     check(topHit.useTopRail && topHit.barY >= topHit.top + elbow && topHit.barY <= topHit.top + 240 - half,
           "top hit \(topHit)")
 
     let logHit = DebriefMetrics.connectorPlacement(anchorY: 500, topHeight: 240, panelHeight: 900,
-                                                  boundsHeight: 900, spacing: 4)
+                                                  boundsHeight: 900, spacing: spacing)
     check(!logHit.useTopRail && logHit.barY == 500, "log hit \(logHit)")
 
     let seamHit = DebriefMetrics.connectorPlacement(anchorY: 242, topHeight: 240, panelHeight: 900,
-                                                   boundsHeight: 900, spacing: 4)
-    check((seamHit.barY <= seamHit.top + 240 - half || seamHit.barY >= seamHit.top + 244 + half)
+                                                   boundsHeight: 900, spacing: spacing)
+    check((seamHit.barY <= seamHit.top + 240 - half || seamHit.barY >= seamHit.top + 240 + spacing + half)
         && seamHit.useTopRail == (seamHit.barY < seamHit.top + 240), "seam hit \(seamHit)")
 
     let nearTop = DebriefMetrics.connectorPlacement(anchorY: 10, topHeight: 240, panelHeight: 900,
-                                                   boundsHeight: 900, spacing: 4)
+                                                   boundsHeight: 900, spacing: spacing)
     check(nearTop.barY >= nearTop.top + elbow, "near top \(nearTop)")
 }
 

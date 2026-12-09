@@ -27,10 +27,12 @@ func testGeometryClamps() {
 }
 
 func testPanelOutlineFollowsRail() {
-    let left = TodoGeometry.outline(railOnRight: false, elbow: 28, cap: 10)
-    check(left == TodoGeometry.PanelOutline(topLeading: 28, bottomLeading: 28, bottomTrailing: 10, topTrailing: 10),
+    let elbow = LCARSSpec.outerElbow(rail: LCARSSpec.railFlyout)
+    let cap = LCARSSpec.capRadius
+    let left = TodoGeometry.outline(railOnRight: false, elbow: elbow, cap: cap)
+    check(left == TodoGeometry.PanelOutline(topLeading: elbow, bottomLeading: elbow, bottomTrailing: cap, topTrailing: cap),
           "left rail outline \(left)")
-    let right = TodoGeometry.outline(railOnRight: true, elbow: 28, cap: 10)
-    check(right == TodoGeometry.PanelOutline(topLeading: 10, bottomLeading: 10, bottomTrailing: 28, topTrailing: 28),
+    let right = TodoGeometry.outline(railOnRight: true, elbow: elbow, cap: cap)
+    check(right == TodoGeometry.PanelOutline(topLeading: cap, bottomLeading: cap, bottomTrailing: elbow, topTrailing: elbow),
           "right rail outline \(right)")
 }
