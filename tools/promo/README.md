@@ -11,3 +11,5 @@ build/promo Resources/Fonts docs/images
 Writes `panel.png` (720×2480) and `header.png` (2560×1280, 2:1 for a repo header or social preview), with the top task's detail panel open. Edit the demo events in `demoModel()` and the tasks in `demoTasksFile()`.
 
 It draws through an offscreen window rather than `ImageRenderer`, which can't draw the detail panel's text fields.
+
+Add `variants` after the output folder to also write `panel-outline.png` (the outline theme) and `panel-paused.png` (Spotify paused), for checking the column's elbows and the paused spectrum.

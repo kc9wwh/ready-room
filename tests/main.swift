@@ -24,6 +24,7 @@ let allTests: [(String, () throws -> Void)] = modelTests + geometryTests + fileT
     + speechWarmupTests + sentenceStreamTests + toolStatusTests + commsVoiceTests + commsStreamingTests + mediaAndPlexTests + daxPanelTests
     + missionLogsGeometryTests
     + lcarsSpecTests
+    + lcarsElbowTests
     + lcarsKitTests
     + columnChromeTests
     + themePalettesTests

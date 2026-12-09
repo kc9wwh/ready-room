@@ -22,6 +22,8 @@ struct LRailPanel: View {
     var solid = false
     /// The panel's outline: a plain rectangle, or a frame's elbow-rounded shape.
     var shape: AnyShape = AnyShape(Rectangle())
+    /// False when an LElbowView behind it already draws the fill, so the outline theme strokes it once.
+    var filled = true
 
     private var fill: String { fillHex ?? theme.hexValue(role) }
     private var leading: Bool { alignment == .leading }
@@ -40,7 +42,55 @@ struct LRailPanel: View {
         .padding(.vertical, 5)
         .frame(maxWidth: .infinity, minHeight: minHeight, maxHeight: .infinity,
                alignment: leading ? .topLeading : .topTrailing)
-        .lcarsFill(theme, fill, lit: solid || !theme.outline, shape)
+        .modifier(LRailPanelFill(theme: theme, hex: fill, lit: solid || !theme.outline, shape: shape, filled: filled))
+    }
+}
+
+/// A rail panel's fill, or only its ink when the frame's elbow behind it is the fill.
+private struct LRailPanelFill: ViewModifier {
+    let theme: Theme
+    let hex: String
+    let lit: Bool
+    let shape: AnyShape
+    let filled: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if filled {
+            content.lcarsFill(theme, hex, lit: lit, shape)
+        } else {
+            content.foregroundColor(lit ? theme.r2Ink(onHex: hex) : Color(hex: hex))
+        }
+    }
+}
+
+/// A frame's rail, its elbows and their arms, as LCARSElbow's one path in one color: filled, or
+/// stroked once in the outline theme.
+struct LElbowShape: Shape {
+    let rail: CGFloat
+    let top: LCARSElbow.End
+    let bottom: LCARSElbow.End
+
+    func path(in r: CGRect) -> Path {
+        Path(LCARSElbow.railPath(rail: rail, height: r.height, top: top, bottom: bottom))
+            .offsetBy(dx: r.minX, dy: r.minY)
+    }
+}
+
+struct LElbowView: View {
+    let theme: Theme
+    let hex: String
+    let rail: CGFloat
+    var top: LCARSElbow.End = .square
+    var bottom: LCARSElbow.End = .square
+
+    var body: some View {
+        let shape = LElbowShape(rail: rail, top: top, bottom: bottom)
+        if theme.outline {
+            shape.stroke(Color(hex: hex), lineWidth: 2)
+        } else {
+            shape.fill(Color(hex: hex))
+        }
     }
 }
 
@@ -95,15 +145,30 @@ struct LCascade: View {
     let rows: [String]
     var spacing: CGFloat = 2
     var alignment: Alignment = .leading
+    /// A fixed width per character, so equal-length rows line up at both edges like a readout.
+    var cellWidth: CGFloat? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: spacing) {
             ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
-                Text(row.uppercased())
-                    .font(lfont(11, 600)).tracking(1.54).lineLimit(1)
+                line(row.uppercased())
+                    .font(lfont(11, 600).monospacedDigit()).lineLimit(1)
                     .foregroundColor(theme(i.isMultiple(of: 2) ? "accent" : "numeral"))
                     .frame(maxWidth: .infinity, alignment: alignment)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func line(_ row: String) -> some View {
+        if let cellWidth {
+            HStack(spacing: 0) {
+                ForEach(Array(row.enumerated()), id: \.offset) { _, c in
+                    Text(String(c)).frame(width: cellWidth)
+                }
+            }
+        } else {
+            Text(row).tracking(1.54)
         }
     }
 }

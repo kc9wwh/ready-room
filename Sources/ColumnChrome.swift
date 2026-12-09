@@ -8,18 +8,57 @@ enum ColumnChrome {
         calendar.component(.weekOfYear, from: date)
     }
 
-    /// Splits the cascade's tokens into three rows, keeping their order. The earlier rows take the extras.
-    static func cascadeRows(_ tokens: [String]) -> [String] {
-        guard !tokens.isEmpty else { return ["", "", ""] }
-        let base = tokens.count / 3, extra = tokens.count % 3
+    /// Every cascade row's character count, so the block's right edge and left edge both line up.
+    static let cascadeWidth = 34
+    /// The cascade's right-aligned block.
+    static let cascadeBlockWidth: CGFloat = 256
+
+    /// Lays the cascade's tokens into three rows of exactly `cascadeWidth` characters, in order. A token
+    /// that doesn't fit pads the row with its leading digits and starts the next row whole; the tokens
+    /// repeat once they run out. Every character comes from a live value, so the rows only change when
+    /// the values do.
+    static func cascadeRows(_ tokens: [String], width: Int = cascadeWidth) -> [String] {
+        let live = tokens.filter { !$0.isEmpty }
+        guard !live.isEmpty, width > 0 else { return ["", "", ""] }
         var rows: [String] = []
         var i = 0
-        for r in 0..<3 {
-            let n = base + (r < extra ? 1 : 0)
-            rows.append(tokens[i..<i + n].joined(separator: " "))
-            i += n
+        for _ in 0..<3 {
+            var row = ""
+            while row.count < width {
+                let token = live[i % live.count]
+                let room = width - row.count - (row.isEmpty ? 0 : 1)
+                if token.count <= room {
+                    row += (row.isEmpty ? "" : " ") + token
+                    i += 1
+                } else if row.isEmpty {
+                    row = String(token.prefix(width))
+                    i += 1
+                } else if room == 0 {
+                    row += String(token.prefix(1))
+                } else {
+                    row += " " + token.prefix(room)
+                }
+            }
+            rows.append(row)
         }
         return rows
+    }
+
+    /// The top frame's bottom bar: the condition, then the registry.
+    static func conditionBar(condition: String, conditionRole: String, registry: String) -> [LBarSegment] {
+        [LBarSegment(condition, role: conditionRole), LBarSegment(registry, role: "railCore", width: 80)]
+    }
+
+    /// The main frame's top bar. Its first segment takes the elbow's color when it is drawn.
+    static func mainTopBar() -> [LBarSegment] {
+        [LBarSegment("LOCAL SENSORS", role: "railAtmos"),
+         LBarSegment("", role: "accent", width: 18),
+         LBarSegment("", role: "cap", width: 44)]
+    }
+
+    /// The main frame's bottom bar: "STARDATE 80924.9 | READY ROOM".
+    static func bottomBar(stardate: String) -> [LBarSegment] {
+        [LBarSegment("STARDATE \(stardate)", role: "railAtmos"), LBarSegment("READY ROOM", role: "cap", width: 80)]
     }
 
     /// Where the 14-pt bridge leaves the BACKLOG pill: 10 in from its leading edge, so it reads as

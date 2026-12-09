@@ -85,6 +85,8 @@ struct SpectrumBars: View {
         let hot = theme("warn")
         let cap = theme("accent")
         let off = theme("dim").opacity(0.16)
+        let info = theme("info")
+        let dimGrid = theme("lineDim")
         let frame = spectrum.frame
         Canvas { ctx, size in
             let count = frame.levels.count
@@ -97,9 +99,13 @@ struct SpectrumBars: View {
             for i in 0..<count {
                 let x = CGFloat(i) * (w + gap)
                 if paused {
-                    let y = size.height - h
-                    ctx.fill(Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: 1),
-                             with: .color(lit.opacity(0.45)))
+                    // The whole grid stays, dim, with its floor row lit faintly: paused, not empty.
+                    for r in 0..<rows {
+                        let y = size.height - CGFloat(r + 1) * h - CGFloat(r) * rowGap
+                        let color: Color = r == 0 ? info.opacity(0.4) : dimGrid
+                        ctx.fill(Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: 1),
+                                 with: .color(color))
+                    }
                     continue
                 }
                 let on = Int((frame.levels[i] * Float(rows)).rounded())

@@ -105,10 +105,10 @@ func testPlexWebFullscreenZoomAndFraming() {
 }
 
 func testVideoCornerRadius() {
-    check(MediaSection.videoCornerRadius(height: 220, scale: 1, outline: false) == MediaSection.innerCorner, "matches 22 pt inner corner")
-    check(MediaSection.videoCornerRadius(height: 220, scale: 2, outline: false) == 44, "scales inner corner")
+    check(MediaSection.videoCornerRadius(height: 220, scale: 1, outline: false) == LCARSSpec.innerCorner, "matches the 44 pt inner corner")
+    check(MediaSection.videoCornerRadius(height: 220, scale: 2, outline: false) == 88, "scales inner corner")
     check(MediaSection.videoCornerRadius(height: 20, scale: 1, outline: false) == 10, "clamps to half height while animating")
-    check(MediaSection.videoCornerRadius(height: 220, scale: 1, outline: true) == 0, "outline theme has no inner corner fill")
+    check(MediaSection.videoCornerRadius(height: 220, scale: 1, outline: true) == LCARSSpec.innerCorner, "the outline theme strokes the same elbow, so the video hugs it too")
     check(MediaSection.videoCornerRadius(height: 0, scale: 1, outline: false) == 0, "zero height has zero radius")
 }
 

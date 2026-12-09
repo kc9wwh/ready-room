@@ -48,8 +48,8 @@ enum MediaSection {
     // The rail reads, top to bottom: the tabs, then the empty block that carries the elbow.
     static let tabHeight: CGFloat = 44
     static let gap: CGFloat = LCARSSpec.panelGap
-    /// Radius of the concave InnerCorner where a section meets its bottom bar.
-    static let innerCorner: CGFloat = 22
+    /// Radius of the elbow's inner corner where the section meets its bottom bar.
+    static let innerCorner: CGFloat = LCARSSpec.innerCorner
     /// The audio control group: three segments 4 apart.
     static let controlWidth: CGFloat = 34
     static let controlHeight: CGFloat = 22
@@ -73,6 +73,15 @@ enum MediaSection {
         tabs == 0 ? 0 : tabsHeight(tabs) + gap + elbow + bars
     }
 
+    /// A tab's rail code: AUDIO 08-0405, VIDEO 08-0406, DECK 08-0407.
+    static func code(_ tab: MediaTab) -> String {
+        switch tab {
+        case .audio: return "08-0405"
+        case .video: return "08-0406"
+        case .deck: return "08-0407"
+        }
+    }
+
     /// The tabs on MEDIA's rail: AUDIO and VIDEO, plus DECK while VIDEO is up.
     static func tabs(media: MediaMode) -> [MediaTab] {
         media == .video ? [.audio, .video, .deck] : [.audio, .video]
@@ -93,9 +102,10 @@ enum MediaSection {
         }
     }
 
-    /// Bottom-left radius for VIDEO so it hugs the 22 pt InnerCorner without clipping during shrink.
+    /// Bottom-left radius for VIDEO so it hugs the elbow's inner corner without clipping during shrink.
+    /// The outline theme strokes the same elbow path, so it gets the same radius.
     static func videoCornerRadius(height: CGFloat, scale: CGFloat, outline: Bool) -> CGFloat {
-        guard !outline, height > 0, scale > 0 else { return 0 }
+        guard height > 0, scale > 0 else { return 0 }
         return min(innerCorner * scale, height / 2)
     }
 
