@@ -30,6 +30,9 @@ final class CommsSidePanelState: ObservableObject {
     /// Where the TUI pane stands and how many shell tabs it holds, for its QUICK pill.
     @Published var quickTerminal: QuickTerminalStatus = .idle
     @Published var quickTerminalTabs = 0
+    /// The pane's live sessions and the one it shows, so each launcher pill can light.
+    @Published var quickLive: Set<TerminalLauncher> = []
+    @Published var quickActive: TerminalLauncher? = nil
 }
 
 @MainActor

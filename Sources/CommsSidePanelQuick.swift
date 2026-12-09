@@ -7,6 +7,8 @@ struct QuickAccessButtons: View {
     let theme: Theme
     var status: QuickTerminalStatus = .idle
     var tabCount = 0
+    var live: Set<TerminalLauncher> = []
+    var active: TerminalLauncher? = nil
     var onQuickTerminal: () -> Void = {}
     /// Starts a launcher other than the TUI. Nil leaves those launchers off until the terminal can start them.
     var onLaunch: ((CommsQuickLauncher) -> Void)? = nil
@@ -37,8 +39,8 @@ struct QuickAccessButtons: View {
             return LGroupItem(CommsSidePanelChrome.tuiLabel(tabs: tabCount), role: CommsSidePanelChrome.quickRole(status),
                               alwaysLit: true, width: 48 + (tabCount > 1 ? 14 : 0)) { onQuickTerminal() }
         }
-        return LGroupItem(launcher.label, role: CommsSidePanelChrome.quickRole(.idle), enabled: onLaunch != nil,
-                          alwaysLit: true) { onLaunch?(launcher) }
+        let role = CommsSidePanelChrome.launcherRole(launcher, live: live, active: active, pane: status)
+        return LGroupItem(launcher.label, role: role, enabled: onLaunch != nil, alwaysLit: true) { onLaunch?(launcher) }
     }
 
     /// The stub of the terminal's 14-pt bridge, from the panel's left edge in under the open TUI pill.

@@ -3,6 +3,8 @@ import Foundation
 
 let commsSidePanelChromeTests: [(String, () throws -> Void)] = [
     ("testRailCodesArePaddedCounts", testRailCodesArePaddedCounts),
+    ("testQuickLaunchersMapToTerminalLaunchers", testQuickLaunchersMapToTerminalLaunchers),
+    ("testLauncherPillColorFollowsItsSession", testLauncherPillColorFollowsItsSession),
     ("testHeaderCodeIsTheChannelClock", testHeaderCodeIsTheChannelClock),
     ("testAwayTeamsLine", testAwayTeamsLine),
     ("testSidePanelBarsMeetTheirElbows", testSidePanelBarsMeetTheirElbows),
@@ -167,4 +169,23 @@ func testSidePanelLayoutLeavesTheFrameDivider() {
     let used = heights.reduce(0, +) + spacing * 4 + divider
     check(used == 900, "sections and gaps fill the panel: \(heights) use \(used)")
     check(heights[2] == 200, "missions keep their natural height: \(heights)")
+}
+
+func testQuickLaunchersMapToTerminalLaunchers() {
+    check(CommsQuickLauncher.tui.terminal == .zsh, "TUI is the zsh tab")
+    check(CommsQuickLauncher.claude.terminal == .claude, "CLAUDE")
+    check(CommsQuickLauncher.gemini.terminal == .gemini, "GEMINI")
+    check(CommsQuickLauncher.openCode.terminal == .openCode, "OPEN CODE")
+}
+
+func testLauncherPillColorFollowsItsSession() {
+    let live: Set<TerminalLauncher> = [.zsh, .claude]
+    check(CommsSidePanelChrome.launcherRole(.claude, live: live, active: .claude, pane: .open) == "pillNow",
+          "the open pane's active tab lights pillNow")
+    check(CommsSidePanelChrome.launcherRole(.claude, live: live, active: .zsh, pane: .open) == "pillNext",
+          "a live tab behind another is pillNext")
+    check(CommsSidePanelChrome.launcherRole(.claude, live: live, active: .claude, pane: .minimized) == "pillNext",
+          "a live tab in a shrunk pane is pillNext")
+    check(CommsSidePanelChrome.launcherRole(.gemini, live: live, active: .claude, pane: .open) == "pillAllDay",
+          "a launcher with no session is idle")
 }

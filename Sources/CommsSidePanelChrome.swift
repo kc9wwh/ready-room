@@ -27,6 +27,16 @@ enum CommsQuickLauncher: CaseIterable {
         case .openCode: return "OPEN CODE"
         }
     }
+
+    /// The terminal tab this pill starts or shows.
+    var terminal: TerminalLauncher {
+        switch self {
+        case .tui: return .zsh
+        case .claude: return .claude
+        case .gemini: return .gemini
+        case .openCode: return .openCode
+        }
+    }
 }
 
 enum CommsSidePanelChrome {
@@ -34,6 +44,8 @@ enum CommsSidePanelChrome {
     static let logWhoWidth: CGFloat = 48
     /// Characters in every row of the header's data cascade.
     static let cascadeWidth = 30
+    /// One cascade character's width, the column's 256 / 34.
+    static let cascadeCell: CGFloat = ColumnChrome.cascadeBlockWidth / CGFloat(ColumnChrome.cascadeWidth)
     /// The shortest a rail panel gets beside an elbow, so its code and label fit.
     static let railPanelMinimum: CGFloat = 44
 
@@ -113,6 +125,14 @@ enum CommsSidePanelChrome {
         case .minimized: return "pillNext"
         case .idle: return "pillAllDay"
         }
+    }
+
+    /// A launcher pill's color: pillNow for the open pane's active tab, pillNext for any other live tab,
+    /// pillAllDay when nothing of its kind is running.
+    static func launcherRole(_ launcher: CommsQuickLauncher, live: Set<TerminalLauncher>, active: TerminalLauncher?,
+                             pane: QuickTerminalStatus) -> String {
+        guard live.contains(launcher.terminal) else { return quickRole(.idle) }
+        return pane == .open && active == launcher.terminal ? quickRole(.open) : quickRole(.minimized)
     }
 
     static func tuiLabel(tabs: Int) -> String { tabs > 1 ? "TUI \(tabs)" : "TUI" }

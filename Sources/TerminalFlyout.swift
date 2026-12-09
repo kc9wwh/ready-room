@@ -35,6 +35,11 @@ final class TerminalFlyoutWindow {
     var isOpen: Bool { window.isOpen }
     var isFocused: Bool { window.panel?.isKeyWindow == true }
     var isPinned: Bool { state.pinned }
+    /// The sessions running in the pane, and the one it shows, for the QUICK pills.
+    var liveLaunchers: Set<TerminalLauncher> { Set(tabs.tabs.map(\.launcher)) }
+    var activeLauncher: TerminalLauncher? { tabs.activeTab?.launcher }
+    /// Another tab took the pane.
+    var onActiveTabChange: (() -> Void)?
 
     init(model: Model) {
         self.model = model
@@ -47,7 +52,10 @@ final class TerminalFlyoutWindow {
                                                              layer: .underlay))
         tabs.flyout = self
         tabs.onEmpty = { [weak self] in self?.paneEmptied() }
-        tabs.onActiveChange = { [weak self] _ in self?.focus() }
+        tabs.onActiveChange = { [weak self] _ in
+            self?.focus()
+            self?.onActiveTabChange?()
+        }
         tabs.onTabsChange = { [weak self] count in self?.onTabsChange?(count) }
         window.floatsUnfocused = state.pinned
         // @Published fires before the value is stored: use the value handed over.
@@ -66,15 +74,22 @@ final class TerminalFlyoutWindow {
         window.onResignKey = { [weak self] in self?.onFocusChange?(false) }
     }
 
-    func open(commsPanel: CGRect, tuiAnchorY: CGFloat, on screen: NSScreen) {
+    /// Brings the pane out. `launcher` (a QUICK launcher pill) shows that session, starting it if needed;
+    /// without one an empty pane starts the first idle launcher.
+    func open(commsPanel: CGRect, tuiAnchorY: CGFloat, on screen: NSScreen, launcher: TerminalLauncher? = nil) {
         relayout(commsPanel: commsPanel, tuiAnchorY: tuiAnchorY, on: screen)
         if shown {
+            if let launcher { tabs.launch(launcher) }
             focus()
             return
         }
         shown = true
         retainedUntilClosed = nil
-        if tabs.isEmpty { tabs.launchNext() }
+        if let launcher {
+            tabs.launch(launcher)
+        } else if tabs.isEmpty {
+            tabs.launchNext()
+        }
         // A shell that failed to start closed the pane again: keep the window away so the next click retries.
         guard shown else { return }
         window.open(focus: true) { [weak self] in

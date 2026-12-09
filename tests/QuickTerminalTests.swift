@@ -2,6 +2,7 @@ import Foundation
 
 let quickTerminalTests: [(String, () throws -> Void)] = [
     ("testFirstTapStarts", testFirstTapStarts),
+    ("testLauncherPillShowsThePaneWithoutMinimizing", testLauncherPillShowsThePaneWithoutMinimizing),
     ("testSamePillToggles", testSamePillToggles),
     ("testMinimizeKeepsThePane", testMinimizeKeepsThePane),
     ("testEndedResets", testEndedResets),
@@ -69,9 +70,9 @@ func testFloatFollowsFocusAndPin() {
 }
 
 func testBottomBarSizeReadout() {
-    check(TerminalBarText.size(cols: 120, rows: 27, shell: "zsh") == "120 × 27 · ZSH · UTF-8",
-          "the size segment reads <cols> × <rows> · <shell> · UTF-8")
-    check(TerminalBarText.size(cols: 89, rows: 32, shell: "/bin/zsh") == "89 × 32 · ZSH · UTF-8",
+    check(TerminalBarText.size(cols: 120, rows: 27, shell: "zsh") == "120 X 27 · ZSH · UTF-8",
+          "the size segment reads <cols> X <rows> · <shell> · UTF-8 (Antonio's × is too small at 13 pt)")
+    check(TerminalBarText.size(cols: 89, rows: 32, shell: "/bin/zsh") == "89 X 32 · ZSH · UTF-8",
           "a shell path shows its name")
 }
 
@@ -91,4 +92,16 @@ func testTopBarTitleAndCwd() {
     check(TerminalBarText.title("TERMINAL", cwd: "/Users/joshua", home: "/Users/josh") == "TERMINAL · /USERS/JOSHUA",
           "a sibling that only starts like home stays whole")
     check(TerminalBarText.title("TERMINAL", cwd: nil, home: "/Users/josh") == "TERMINAL", "no cwd yet, the title alone")
+}
+
+/// CLAUDE, GEMINI and OPEN CODE bring the pane out (or start it) and never shrink it.
+func testLauncherPillShowsThePaneWithoutMinimizing() {
+    var s = QuickTerminalSessions()
+    check(s.show() == .start, "an idle pane should start")
+    check(s.status == .open, "the pane should be open after starting")
+    check(s.show() == nil, "an open pane stays open; the launcher only switches tabs")
+    check(s.status == .open, "still open")
+    s.minimized()
+    check(s.show() == .restore, "a shrunk pane should come back")
+    check(s.status == .open, "open after restoring")
 }

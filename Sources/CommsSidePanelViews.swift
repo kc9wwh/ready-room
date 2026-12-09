@@ -90,6 +90,7 @@ struct CommsSidePanelRoot: View {
                         RSection(theme: t, railWidth: rail, railHex: t.hexValue("pillNow"), code: "QUICK") {
                             QuickAccessButtons(theme: t, status: state.quickTerminal,
                                                tabCount: state.quickTerminalTabs,
+                                               live: state.quickLive, active: state.quickActive,
                                                onQuickTerminal: onQuickTerminal, onLaunch: onQuickLaunch)
                         }
                         .modifier(SidePanelReveal(section: CommsSidePanelMetrics.quickIndex, revealed: state.revealed))
