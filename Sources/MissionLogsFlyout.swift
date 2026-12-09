@@ -20,6 +20,8 @@ final class MissionLogsFlyoutState: ObservableObject, FlyoutAnimating {
 
     @Published private(set) var logs: [MissionLog] = []
     @Published var query = ""
+    /// The search field has the keyboard, for its accent underline.
+    @Published var searching = false
     @Published var selectedID: String?
 
     let root: String

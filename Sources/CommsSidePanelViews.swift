@@ -51,6 +51,8 @@ struct CommsSidePanelRoot: View {
     var daxPanel: DaxPanelModel? = nil
     var layer = GlassLayer.inline
     var onQuickTerminal: () -> Void = {}
+    /// Starts a QUICK launcher other than the TUI. Nil leaves those launchers off.
+    var onQuickLaunch: ((CommsQuickLauncher) -> Void)? = nil
     var onMissionLogs: () -> Void = {}
 
     var body: some View {
@@ -70,7 +72,8 @@ struct CommsSidePanelRoot: View {
                         .modifier(SidePanelReveal(section: 0, revealed: state.revealed))
                 } else {
                     CommsSidePanelStack {
-                        CommsPanelHeader(theme: t, comms: comms, hour24: cfg.hour24, rail: rail)
+                        CommsPanelHeader(theme: t, comms: comms, missions: missions, debrief: debrief,
+                                         hour24: cfg.hour24, rail: rail, stardate: stardate(model.now))
                             .modifier(SidePanelReveal(section: 0, revealed: state.revealed))
                         CommsVoiceSection(theme: t, comms: comms, viz: viz, onScreen: state.onScreen,
                                           rail: rail, panelWidth: panelWidth, daxPanel: daxPanel)
@@ -78,18 +81,19 @@ struct CommsSidePanelRoot: View {
                         CommsMissionsSection(theme: t, missions: missions, debrief: debrief, rail: rail,
                                              onMissionLogs: onMissionLogs)
                             .modifier(SidePanelReveal(section: 2, revealed: state.revealed))
-                        RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "LOG") {
+                        RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "LOG",
+                                 railCode: CommsSidePanelChrome.railCode(10, count: comms.exchangeCount)) {
                             CommsLog(theme: t, exchanges: comms.exchanges, name: comms.config.name, hint: comms.hotkeyHint,
                                      panelMessages: opsMessages, onOpenPanel: openOpsMessage)
                         }
                         .modifier(SidePanelReveal(section: CommsSidePanelMetrics.quickIndex - 1, revealed: state.revealed))
-                        RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "QUICK") {
+                        RSection(theme: t, railWidth: rail, railHex: t.hexValue("pillNow"), code: "QUICK") {
                             QuickAccessButtons(theme: t, status: state.quickTerminal,
                                                tabCount: state.quickTerminalTabs,
-                                               onQuickTerminal: onQuickTerminal)
+                                               onQuickTerminal: onQuickTerminal, onLaunch: onQuickLaunch)
                         }
                         .modifier(SidePanelReveal(section: CommsSidePanelMetrics.quickIndex, revealed: state.revealed))
-                        CommsSysSection(theme: t, comms: comms, stardate: "STARDATE \(stardate(model.now))", rail: rail)
+                        CommsSysSection(theme: t, comms: comms, stardate: stardate(model.now), rail: rail)
                             .modifier(SidePanelReveal(section: CommsSidePanelMetrics.sysIndex, revealed: state.revealed))
                     }
                     .foregroundColor(t("text"))
@@ -120,10 +124,12 @@ struct CommsSidePanelRoot: View {
     }
 }
 
-/// The six sections top to bottom, 5 pt apart: the header, VOICE, QUICK and SYS at their own heights,
-/// MISSIONS at its own height so long as LOG keeps its minimum, and LOG whatever is left.
+/// The six sections top to bottom: the header's top frame, a 10-pt divider, then the main frame's sections
+/// 5 pt apart. The header, VOICE, QUICK and SYS take their own heights, MISSIONS its own so long as LOG keeps
+/// its minimum, and LOG whatever is left.
 struct CommsSidePanelStack: Layout {
     static let spacing = LCARSSpec.panelGap
+    static let divider = LCARSSpec.frameDivider
     static let logMinimum: CGFloat = 120
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -138,11 +144,12 @@ struct CommsSidePanelStack: Layout {
         let heights = CommsSidePanelLayout.heights(boundsHeight: bounds.height,
                                                    natural: naturals,
                                                    spacing: Self.spacing,
-                                                   logMinimum: Self.logMinimum)
+                                                   logMinimum: Self.logMinimum,
+                                                   divider: Self.divider)
         var y = bounds.minY
         for (i, height) in heights.enumerated() {
             subviews[i].place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: width, height: height))
-            y += height + Self.spacing
+            y += height + (i == 0 ? Self.divider : Self.spacing)
         }
     }
 }
@@ -178,41 +185,6 @@ struct SidePanelReveal: ViewModifier {
     }
 }
 
-/// Her name, her state, the hotkey and how long the channel has been open, under a title bar whose left end
-/// hides the panel or pops her back out to the flyout.
-struct CommsPanelHeader: View {
-    let theme: Theme
-    @ObservedObject var comms: CommsModel
-    let hour24: Bool
-    let rail: CGFloat
-
-    var body: some View {
-        let t = theme
-        let name = comms.config.name
-        RSection(theme: t, railWidth: rail, railHex: t.hexValue("railTop"), code: "01", top: true, barText: "COMMS · \(name)",
-                 barCaps: [RSectionCap(label: "HIDE") { comms.hide() },
-                           RSectionCap(label: "◂ POP OUT") { comms.switchDisplay(to: .flyout) }]) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .center, spacing: 12) {
-                    Text(name).font(lfont(46, 600)).tracking(3).foregroundColor(t("accent")).lineLimit(1)
-                    LPill(theme: t, label: comms.state.label, role: commsRole(comms.state), height: 22)
-                    Spacer(minLength: 0)
-                    if let hint = comms.hotkeyHint {
-                        Text(hint).font(lfont(13)).tracking(0.8).foregroundColor(t("dim")).fixedSize()
-                    }
-                }
-                Text(channelLine).font(lfont(13)).tracking(0.8).foregroundColor(t("dim")).lineLimit(1)
-            }
-        }
-    }
-
-    private var channelLine: String {
-        guard let opened = comms.channelOpened else { return "NO EXCHANGES YET" }
-        let n = comms.exchangeCount
-        return "SINCE \(clockText(opened, hour24)) · \(n) \(n == 1 ? "EXCHANGE" : "EXCHANGES")"
-    }
-}
-
 /// The visualizer, what's happening now in words, and the TALK, MUTE, NEW MISSION and END buttons.
 struct CommsVoiceSection: View {
     let theme: Theme
@@ -226,19 +198,24 @@ struct CommsVoiceSection: View {
     /// The ops sub-panel, whose EXPAND pill stands in for APPROVE / DENY here.
     var daxPanel: DaxPanelModel? = nil
 
+    /// The R2 side panel keeps the visualizer near the mock's 190, so the top frame and the cards fit with it.
+    static let maxVizHeight: CGFloat = 200
+
     private var vizHeight: CGFloat {
         let kind = comms.config.visualizer
         let natural = VizSignal.panelHeight(kind)
         let aspect = VizSignal.size(of: kind, height: 1).width
         let maxW = max(120, panelWidth - rail - 18)
-        return min(natural, maxW / aspect)
+        return min(natural, maxW / aspect, Self.maxVizHeight)
     }
 
     var body: some View {
         let t = theme
         let kind = comms.config.visualizer
         let h = vizHeight
-        RSection(theme: t, railWidth: rail, railHex: commsHex(comms.state, t), code: "VOICE") {
+        let offline = comms.standbyNote == CommsModel.offlineNote
+        RSection(theme: t, railWidth: rail, railHex: commsHex(comms.state, t), code: "VOICE", railCode: "08-2214",
+                 top: true, segments: CommsSidePanelChrome.voiceBar(offline: offline)) {
             VStack(alignment: .leading, spacing: 10) {
                 Group {
                     if onScreen {
@@ -265,20 +242,23 @@ struct CommsVoiceSection: View {
         return { daxPanel.reopen() }
     }
 
+    /// TALK, MUTE, NEW MISSION and, while she's busy, END: one flush group. MUTE lights while muted.
     private func buttons(_ t: Theme) -> some View {
         let listening = comms.state == .listening
-        return HStack(spacing: 6) {
+        var items = [
             // The column's TALK: SEND while listening, and a cut-in while she's busy, unless a question waits.
-            LPill(theme: t, label: listening ? "SEND" : "TALK", role: listening ? "accent" : "pillNext",
-                  width: 64, enabled: listening || comms.canTalk) { comms.toggle() }
-            LPill(theme: t, label: "MUTE", role: "pillNow", lit: comms.muted) { comms.muted.toggle() }
-                .help(comms.muted ? "Muted: replies show as text. Click to hear them" : "Mute: show replies as text, unspoken")
-            LPill(theme: t, label: "NEW MISSION", lit: false) { comms.newConversation() }
-                .help("End this conversation and start a new one. Away missions keep going")
-            if comms.canEnd {
-                LPill(theme: t, label: "END", role: "pill") { comms.endTurn() }
-                    .help("End this turn and keep the panel open")
-            }
+            LGroupItem(listening ? "SEND" : "TALK", role: listening ? "accent" : "pillNext",
+                       enabled: listening || comms.canTalk, alwaysLit: true, width: 64) { comms.toggle() },
+            LGroupItem("MUTE", role: "pillNow", alwaysLit: comms.muted, width: 56) { comms.muted.toggle() },
+            LGroupItem("NEW MISSION", role: "railCore", alwaysLit: true, width: 98) { comms.newConversation() },
+        ]
+        if comms.canEnd {
+            items.append(LGroupItem("END", role: "pill", alwaysLit: true, width: 48) { comms.endTurn() })
+        }
+        return HStack(spacing: 0) {
+            LGroup(theme: t, items: items, height: 26, unlitRole: "railAgenda")
+                .help(comms.muted ? "Muted: replies show as text. Click MUTE to hear them"
+                                  : "NEW MISSION ends this conversation; away missions keep going")
             Spacer(minLength: 0)
         }
     }
@@ -293,50 +273,6 @@ private struct PanelVisualizer: View {
 
     var body: some View {
         DaxVisualizer(kind: kind, frame: driver.frame, theme: theme, height: height)
-    }
-}
-
-/// The QUICK section's TUI pill. Its style says where the pane stands: highlighted while open, blue while
-/// running minimized, neutral when there's none. It also holds the anchor the pane's connector arm follows.
-struct QuickAccessButtons: View {
-    let theme: Theme
-    var status: QuickTerminalStatus = .idle
-    var tabCount = 0
-    var onQuickTerminal: () -> Void = {}
-    @Environment(\.glassLayer) private var glassLayer
-
-    private var label: String { tabCount > 1 ? "TUI \(tabCount)" : "TUI" }
-
-    var body: some View {
-        LPill(theme: theme, label: label, role: role) {
-            onQuickTerminal()
-        }
-        .help(tooltip)
-        .fixedSize()
-        .background {
-            // The terminal flyout's connector arm anchors to the TUI pill's midpoint.
-            GeometryReader { geo in
-                Color.clear.preference(key: TUIAnchorKey.self,
-                                       value: glassLayer == .underlay
-                                           ? nil : geo.frame(in: .named(CommsSidePanelRoot.space)).midY)
-            }
-        }
-    }
-
-    private var role: String {
-        switch status {
-        case .open: return "pillNow"
-        case .minimized: return "pillNext"
-        case .idle: return "pillAllDay"
-        }
-    }
-
-    private var tooltip: String {
-        switch status {
-        case .open: return "TUI pane open. Click to minimize"
-        case .minimized: return "TUI running in the background; click to restore"
-        case .idle: return "Open the TUI pane"
-        }
     }
 }
 
