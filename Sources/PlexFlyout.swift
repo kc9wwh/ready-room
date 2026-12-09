@@ -11,6 +11,8 @@ final class PlexFlyoutState: ObservableObject, FlyoutAnimating {
     @Published var drawn = false
     @Published var phase = FlyoutPhase.closed
     @Published var focused = false
+    /// The search field has the caret, so its underline lights.
+    @Published var searchFocused = false
     // Layout, in the flyout window's own coordinates (top-left origin), already scaled.
     @Published var anchorY: CGFloat = 0
     @Published var panelRect = CGRect.zero
