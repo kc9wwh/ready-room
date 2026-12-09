@@ -13,20 +13,24 @@ final class TerminalSession: ObservableObject {
     var onClose: (() -> Void)?
     var onFocusRequest: (() -> Void)?
     weak var flyout: TerminalFlyoutWindow?
-    /// The running program's OSC 0/2 window title, empty when it hasn't set one.
-    private(set) var title = ""
+    /// What this tab runs, and so its rail panel and bar labels.
+    let launcher: TerminalLauncher
+    /// The child's working directory, for the top bar. Renders may set it; the live one reads the process.
+    var cwd: String?
 
     var isRunning: Bool { state.isRunning }
 
-    init() {
+    init(launcher: TerminalLauncher = .zsh) {
+        self.launcher = launcher
         let screen = TerminalScreen(cols: 96, rows: 32)
         screen.setCursorVisible(true)
         let emulator = TerminalEmulator(screen: screen)
         self.emulator = emulator
+        // The bars read the screen's title and exit status directly; this publish redraws them.
         emulator.onScreenUpdate = { [weak self] in
             guard let self else { return }
-            let next = self.screen.title
-            if next != self.title { self.title = next }
+            // Output follows every `cd`'s prompt redraw, so reading the cwd here keeps the top bar current.
+            if let dir = self.emulator.workingDirectory, dir != self.cwd { self.cwd = dir }
             self.objectWillChange.send()
         }
         emulator.setOnClose { [weak self] in
@@ -88,10 +92,12 @@ final class TerminalSession: ObservableObject {
         return gridSize(forViewport: content, screenScale: screenScale)
     }
 
-    func start(home: String, argv: [String] = ["/bin/zsh", "-l", "-i"]) {
+    /// Starts the launcher's program, or `argv` when given.
+    func start(home: String, argv: [String]? = nil) {
         guard state.start() else { return }
         do {
-            try emulator.start(home: home, cols: pendingCols, rows: pendingRows, argv: argv)
+            try emulator.start(home: home, cols: pendingCols, rows: pendingRows, argv: argv ?? launcher.argv)
+            cwd = home
         } catch {
             NSLog("Ready Room: terminal startup failed: %@", String(describing: error))
             close()

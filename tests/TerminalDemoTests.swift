@@ -3,6 +3,7 @@ import Foundation
 let terminalDemoTests: [(String, () throws -> Void)] = [
     ("testRepresentativeRowsStartAtColumnZero", testRepresentativeRowsStartAtColumnZero),
     ("testRepresentativePromptAndCursorStayTogether", testRepresentativePromptAndCursorStayTogether),
+    ("testGitopsDemoReportsStatus", testGitopsDemoReportsStatus),
 ]
 
 func testRepresentativeRowsStartAtColumnZero() {
@@ -18,6 +19,19 @@ func testRepresentativeRowsStartAtColumnZero() {
     check(screen.cellAt(row: 7, col: 8)?.char == "n", "second file row keeps its tab indentation")
     check(screen.cellAt(row: 9, col: 3)?.background == .indexed256(39),
           "the segment row carries the colored background the render checks for seams")
+}
+
+/// The flyout render's session: a GitOps dry run whose title and exit feed the bottom bar.
+func testGitopsDemoReportsStatus() {
+    let screen = TerminalScreen(cols: 89, rows: 28)
+    TerminalDemo.loadGitopsDryRun(screen)
+    check(screen.title == "gitops dry run", "the run names its window: \(screen.title)")
+    check(screen.lastExitStatus == 0, "and reports a clean exit")
+    let rows = (0..<screen.rows).map { row in
+        (0..<screen.cols).map { screen.cellAt(row: row, col: $0)?.char ?? "" }.joined()
+    }
+    check(rows.contains { $0.contains("fleetctl gitops") }, "the command shows")
+    check(rows.contains { $0.contains("gitops dry run succeeded") }, "and its result")
 }
 
 func testRepresentativePromptAndCursorStayTogether() {

@@ -160,15 +160,52 @@ struct TerminalRenderWallpaper: View {
     }
 }
 
+/// Stand-in sessions for the renders: no process starts and no user files are read.
+@MainActor
+enum TerminalOfflineSessions {
+    /// A fixed home, so the top bar reads the same on every machine.
+    static let home = "/Users/ready-room"
+
+    /// Live tabs for `launchers`, the first holding `load`'s screen sized to the default panel's grid.
+    static func tabs(_ launchers: [TerminalLauncher], load: (TerminalScreen) -> Void) -> TerminalTabsModel {
+        let tabs = TerminalTabsModel(home: home)
+        let size = TerminalMetrics.defaultSize
+        let viewport = TerminalGeometry.viewportRect(in: CGRect(origin: .zero, size: size), rail: TerminalRailLayout.rail,
+                                                     inset: 0, scale: 1)
+        let grid = TerminalSession.gridSize(forViewport: viewport.size, screenScale: 2)
+        var first: Int?
+        for launcher in launchers {
+            let session = TerminalSession(launcher: launcher)
+            session.cwd = home + "/repos/it-and-security"
+            session.screen.resize(cols: Int(grid.cols), rows: Int(grid.rows))
+            if first == nil { load(session.screen) }
+            tabs.adopt(session)
+            if first == nil { first = tabs.activeID }
+        }
+        if let first { tabs.activate(first) }
+        return tabs
+    }
+}
+
 struct TerminalOfflineScene: View {
     let model: Model
+    private let tabs: TerminalTabsModel
+
+    @MainActor
+    init(model: Model) {
+        self.model = model
+        tabs = TerminalOfflineSessions.tabs([.zsh]) { TerminalDemo.load($0) }
+    }
 
     var body: some View {
-        let screen = TerminalDemo.representativeScreen()
-        let size = CGSize(width: TerminalMetrics.defaultSize.width, height: TerminalMetrics.defaultSize.height)
+        let size = TerminalMetrics.defaultSize
+        let screen = tabs.activeTab?.session.screen ?? TerminalDemo.representativeScreen()
         ZStack(alignment: .topLeading) {
             TerminalRenderWallpaper()
-            TerminalPanelFrame(model: model, onClose: nil, arm: TodoArm(y: size.height / 2, length: TerminalMetrics.connector), contentShown: true) {
+            TerminalPanelFrame(model: model, tabs: tabs, onClose: nil,
+                               arm: TodoArm(y: TerminalRailLayout.bridgeY(frameHeight: size.height),
+                                            length: TerminalMetrics.connector),
+                               contentShown: true, onTogglePin: {}) {
                 TerminalOfflineView(screen: screen)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -180,7 +217,8 @@ struct TerminalOfflineScene: View {
     }
 }
 
-/// The real open flyout and left-growing mask, with shadow room around the crop. No shell is started.
+/// The real open flyout and left-growing mask, with shadow room around the crop: three live sessions with a
+/// GitOps dry run in the open one, as in the R2 desk. No shell is started.
 @MainActor
 struct TerminalFlyoutOfflineScene: View {
     static var size: CGSize {
@@ -197,17 +235,14 @@ struct TerminalFlyoutOfflineScene: View {
     init(model: Model, layer: GlassLayer = .content, pinned: Bool = false) {
         self.model = model
         self.layer = layer
-        let session = TerminalSession()
-        TerminalDemo.load(session.screen)
-        tabs = TerminalTabsModel()
-        tabs.adopt(session)
+        tabs = TerminalOfflineSessions.tabs([.zsh, .claude, .gemini]) { TerminalDemo.loadGitopsDryRun($0) }
         state = TerminalFlyoutState()
         state.pinned = pinned
         state.phase = .open
         state.scale = 1
         state.panelRect = CGRect(x: Reveal.margin, y: Reveal.margin,
                                  width: TerminalMetrics.defaultSize.width, height: TerminalMetrics.defaultSize.height)
-        state.anchorY = state.panelRect.midY
+        state.anchorY = state.panelRect.minY + TerminalRailLayout.bridgeY(frameHeight: state.panelRect.height)
     }
 
     var body: some View {

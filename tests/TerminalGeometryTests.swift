@@ -18,7 +18,9 @@ let terminalGeometryTests: [(String, () throws -> Void)] = [
     ("testTerminalContentRectMatchesFrameInsets", testTerminalContentRectMatchesFrameInsets),
     ("testConnectorPlacementUsesTopLeftWindowCoordinates", testConnectorPlacementUsesTopLeftWindowCoordinates),
     ("testViewportRectScalesWithPanel", testViewportRectScalesWithPanel),
-    ("testTabStripSitsAboveViewport", testTabStripSitsAboveViewport),
+    ("testRailPanelsStackUnderTopElbow", testRailPanelsStackUnderTopElbow),
+    ("testBridgeLandsOnQuickPanel", testBridgeLandsOnQuickPanel),
+    ("testPanelAnchorsAtBridge", testPanelAnchorsAtBridge),
     ("testConnectorPlacementClearsBottomSeamAndElbows", testConnectorPlacementClearsBottomSeamAndElbows),
 ]
 
@@ -139,13 +141,16 @@ func testPanelAvoidsLeftColumn() {
     check(panel.maxX <= narrowComms.minX - TerminalMetrics.connector, "terminal and connector stay left of COMMS")
 }
 
+
+/// The grid sits inside the R2 frame: below the top bar, above the bottom bar, past the CLOSE cap's curve,
+/// and left of the rail's arm so it never runs under the elbows.
 func testTerminalContentRectMatchesFrameInsets() {
-    let rail = LCARSSpec.railColumn
+    let rail = TerminalRailLayout.rail
     let insets = TerminalMetrics.contentInsets(rail: rail)
-    check(insets.top == LCARSSpec.bar + 8 + TerminalMetrics.tabStripHeight && insets.bottom == LCARSSpec.bar + 8,
-          "grid clears the top bar, the tab strip and 8pt padding, and the bottom bar with 8pt")
-    check(insets.left == LCARSSpec.capRadius + 8 && insets.right == rail + 14,
-          "grid aligns inside the cap curve plus 8pt padding and stops at the configured rail plus trailing padding")
+    check(insets.top == LCARSSpec.bar + 12 && insets.bottom == LCARSSpec.bar + 14,
+          "grid clears the top bar by 12 and the bottom bar by 14")
+    check(insets.left == LCARSSpec.capRadius + 8, "grid starts past the cap curve plus 8pt padding")
+    check(insets.right == LCARSElbow.armEnd(rail: rail) + 18, "grid stops 18 short of the elbows' arms")
     let content = TerminalGeometry.contentRect(in: growRect, rail: rail)
     check(content.origin == CGPoint(x: growRect.minX + insets.left, y: growRect.minY + insets.top),
           "content starts at the padded origin")
@@ -153,28 +158,64 @@ func testTerminalContentRectMatchesFrameInsets() {
     check(content.height == growRect.height - insets.top - insets.bottom, "content height excludes top and bottom bars")
 }
 
-func testTabStripSitsAboveViewport() {
-    let rail = LCARSSpec.railColumn
+/// Session tabs are rail panels under the top elbow, 5 apart, and the quick panel follows the last one.
+func testRailPanelsStackUnderTopElbow() {
+    let frames = TerminalRailLayout.panelFrames(heights: [TerminalRailLayout.tabHeight, TerminalRailLayout.tabHeight,
+                                                         TerminalRailLayout.addHeight])
+    let top = LCARSElbow.height + LCARSSpec.panelGap
+    check(frames.map(\.minY) == [top, top + 65, top + 130], "panels stack 5 apart: \(frames.map(\.minY))")
+    check(frames.map(\.height) == [60, 60, TerminalRailLayout.addHeight], "tab and + heights")
+    check(frames.allSatisfy { $0.width == LCARSSpec.railFlyout && $0.minX == 0 }, "each spans the 40 rail")
+    let quick = TerminalRailLayout.quickTop(after: frames)
+    check(quick == frames[2].maxY + LCARSSpec.panelGap, "the quick panel starts a panel gap below the last")
+    check(TerminalRailLayout.quickTop(after: []) == top, "with no tabs it starts right under the top elbow")
+    check(TerminalRailLayout.quickTopMost == top + 4 * (60 + LCARSSpec.panelGap),
+          "at most four panels sit above it: \(TerminalRailLayout.quickTopMost)")
+}
+
+/// The bridge from the QUICK pill lands on the quick panel's straight run, whatever the tab count.
+func testBridgeLandsOnQuickPanel() {
+    for height in [CGFloat(560), 480, 420] {
+        let y = TerminalRailLayout.bridgeY(frameHeight: height)
+        let half = TerminalMetrics.barHeight / 2
+        check(y - half >= TerminalRailLayout.quickTopMost, "\(height): bridge below the most tabs (\(y))")
+        check(y + half <= height - LCARSElbow.height, "\(height): bridge above the bottom elbow (\(y))")
+    }
+}
+
+/// The pane sits so the QUICK pill's anchor meets the bridge, and the bar stays in the quick panel when clamped.
+func testPanelAnchorsAtBridge() {
     let inset: CGFloat = 10
-    let scale: CGFloat = 1.5
-    let panel = CGRect(x: 100, y: 50, width: 840 * scale, height: 560 * scale)
-    let strip = TerminalGeometry.tabStripRect(in: panel, rail: rail, inset: inset, scale: scale)
-    let viewport = TerminalGeometry.viewportRect(in: panel, rail: rail, inset: inset, scale: scale)
-    check(strip.minX == viewport.minX && strip.width == viewport.width, "the strip shares the grid's column")
-    check(strip.maxY == viewport.minY, "the strip ends exactly where the grid starts")
-    check(strip.height == TerminalMetrics.tabStripHeight * scale, "the strip scales with the panel")
+    let scale: CGFloat = 1.25
+    let panel = TerminalGeometry.terminalPanel(commsPanel: comms, visible: visible, scale: scale, anchorY: 400,
+                                               inset: inset)
+    let frameHeight = panel.height / scale - 2 * inset
+    let bridge = panel.maxY - (inset + TerminalRailLayout.bridgeY(frameHeight: frameHeight)) * scale
+    check(abs(bridge - 400) < 0.001, "the anchor meets the bridge: \(bridge)")
+
+    let window = TerminalGeometry.coverLeftFrame(commsPanel: comms, visible: visible)
+    let top = window.maxY - panel.maxY
+    let half = TerminalMetrics.barHeight / 2 * scale
+    for anchor in [panel.minY + 4, panel.maxY - 4] {
+        let p = TerminalGeometry.connectorPlacement(panelScreenRect: panel, windowFrame: window, anchorY: anchor,
+                                                    scale: scale, inset: inset)
+        check(p.barY - half >= top + (inset + TerminalRailLayout.quickTopMost) * scale - 0.001,
+              "a clamped bar stays below the tabs: \(p.barY)")
+        check(p.barY + half <= top + (inset + frameHeight - LCARSElbow.height) * scale + 0.001,
+              "and above the bottom elbow: \(p.barY)")
+    }
 }
 
 func testConnectorPlacementUsesTopLeftWindowCoordinates() {
     let window = TerminalGeometry.coverLeftFrame(commsPanel: comms, visible: visible)
-    let placement = TerminalGeometry.connectorPlacement(panelScreenRect: growRect, windowFrame: window, anchorY: 500)
+    let placement = TerminalGeometry.connectorPlacement(panelScreenRect: growRect, windowFrame: window, anchorY: 390)
     check(placement.panel.origin == CGPoint(x: growRect.minX - window.minX, y: window.maxY - growRect.maxY),
           "panel origin converts from bottom-left screen coordinates to top-left window coordinates")
-    check(placement.barY == window.maxY - 500, "anchor uses the same top-left conversion")
+    check(placement.barY == window.maxY - 390, "an anchor on the quick panel uses the same top-left conversion")
 }
 
 func testViewportRectScalesWithPanel() {
-    let rail = LCARSSpec.railColumn
+    let rail = TerminalRailLayout.rail
     let inset: CGFloat = 10
     let scale: CGFloat = 1.5
     let panel = CGRect(x: 100, y: 50, width: 840 * scale, height: 560 * scale)
@@ -191,21 +232,17 @@ func testConnectorPlacementClearsBottomSeamAndElbows() {
     let scale: CGFloat = 1.25
     let inset: CGFloat = 0
     let panel = CGRect(x: 400, y: 100, width: 840 * scale, height: 560 * scale)
-    // Anchor near the bottom ZSH rail / seam: arm bottom in top-left window coords must stay above the 4pt gap.
-    let lowAnchorY = panel.minY + 20 * scale
+    // Anchor near the bottom: the arm stays above the bottom elbow.
     let low = TerminalGeometry.connectorPlacement(panelScreenRect: panel, windowFrame: window,
-                                                  anchorY: lowAnchorY, scale: scale, inset: inset)
-    let seamTopInWindow = (window.maxY - panel.maxY) + panel.height - (inset + TerminalMetrics.bottomRailHeight + TerminalMetrics.sectionSpacing) * scale
+                                                  anchorY: panel.minY + 20 * scale, scale: scale, inset: inset)
+    let elbowTopInWindow = (window.maxY - panel.maxY) + panel.height - (inset + LCARSElbow.height) * scale
     let armBottom = low.barY + (TerminalMetrics.barHeight / 2) * scale
-    check(armBottom <= seamTopInWindow + 0.001,
-          "arm bottom \(armBottom) stays above the TUI/ZSH seam \(seamTopInWindow)")
+    check(armBottom <= elbowTopInWindow + 0.001, "arm bottom \(armBottom) stays above the bottom elbow \(elbowTopInWindow)")
 
-    // Anchor near the top elbow: arm top must clear the outer elbow.
-    let highAnchorY = panel.maxY - 10 * scale
+    // Anchor near the top: the arm stays below the session tabs.
     let high = TerminalGeometry.connectorPlacement(panelScreenRect: panel, windowFrame: window,
-                                                   anchorY: highAnchorY, scale: scale, inset: inset)
-    let elbowBottomInWindow = (window.maxY - panel.maxY) + (inset + TerminalMetrics.elbow) * scale
+                                                   anchorY: panel.maxY - 10 * scale, scale: scale, inset: inset)
+    let tabsBottomInWindow = (window.maxY - panel.maxY) + (inset + TerminalRailLayout.quickTopMost) * scale
     let armTop = high.barY - (TerminalMetrics.barHeight / 2) * scale
-    check(armTop >= elbowBottomInWindow - 0.001,
-          "arm top \(armTop) clears the top elbow \(elbowBottomInWindow)")
+    check(armTop >= tabsBottomInWindow - 0.001, "arm top \(armTop) clears the session tabs \(tabsBottomInWindow)")
 }

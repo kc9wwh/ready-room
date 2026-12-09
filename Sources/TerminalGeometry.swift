@@ -14,23 +14,21 @@ enum TerminalMetrics {
     static let barHeight = LCARSSpec.bridgeHeight
     static let gap: CGFloat = 0
     static let rightMargin: CGFloat = 14
-    /// The terminal panel's frame uses the same bars, right rail elbows and inner corners as the
-    /// other right-rail pop-outs, with a sleek bottom bar and bottom rail segment.
+    /// The R2 frame's bars and the flyout rail's outer elbow.
     static let frameBarHeight = LCARSSpec.bar
-    static let innerCorner = LCARSSpec.innerCorner
     static let capRadius = LCARSSpec.capRadius
-    static let elbow = LCARSSpec.outerElbow(rail: LCARSSpec.railColumn)
-    static let bottomRailHeight: CGFloat = frameBarHeight + innerCorner
-    static let sectionSpacing = LCARSSpec.panelGap
-    /// The tab strip's band below the top bar, above the grid.
-    static let tabStripHeight: CGFloat = 24
+    static let elbow = LCARSSpec.outerElbow(rail: LCARSSpec.railFlyout)
+    /// The lowest rail panel, the bottom elbow and the bridge wear the open QUICK pill's color.
+    static let quickRole = "pillNow"
+    /// Extra dark glass behind the grid, so terminal text reads on any wallpaper.
+    static let gridShade = 0.72
+    static let gridShadeHex = "#06080E"
 
-    /// Grid insets inside the panel: the top bar, the tab strip and 8pt breathing room, the bottom
-    /// bar plus 8pt, left aligned inside the cap curve plus 8pt padding, and the configured rail plus
-    /// 14pt trailing padding on the right.
+    /// Grid insets inside the panel: 12 under the top bar, 14 over the bottom bar, past the CLOSE cap's
+    /// curve plus 8, and 18 short of the elbows' arms so the grid never runs under them.
     static func contentInsets(rail: CGFloat) -> TerminalInsets {
-        TerminalInsets(top: frameBarHeight + tabStripHeight + 8, left: capRadius + 8,
-                       bottom: frameBarHeight + 8, right: rail + 14)
+        TerminalInsets(top: frameBarHeight + 12, left: capRadius + 8,
+                       bottom: frameBarHeight + 14, right: LCARSElbow.armEnd(rail: rail) + 18)
     }
 
     /// A value rounded up to the nearest whole pixel at the display's backing scale. A cell off the
@@ -63,9 +61,10 @@ enum TerminalGeometry {
         return CGRect(x: visible.minX, y: visible.minY, width: max(0, commsPanel.minX - visible.minX), height: visible.height)
     }
 
-    /// Returns the panel frame (including LCARS rails) in screen coordinates.
+    /// Returns the panel frame (including LCARS rails) in screen coordinates, placed so `anchorY` (the QUICK
+    /// pill's middle) meets the bridge on the quick panel. `inset` is the backdrop's padding around the frame.
     static func terminalPanel(commsPanel: CGRect, visible: CGRect, scale: CGFloat, anchorY: CGFloat,
-                              columnMaxX: CGFloat? = nil) -> CGRect {
+                              columnMaxX: CGFloat? = nil, inset: CGFloat = 0) -> CGRect {
         let right = commsPanel.minX - TerminalMetrics.gap * scale
         let minLeft = max(visible.minX, columnMaxX ?? visible.minX) + TerminalMetrics.rightMargin * scale
         let room = max(0, right - minLeft - TerminalMetrics.connector * scale)
@@ -75,7 +74,9 @@ enum TerminalGeometry {
                           height: min(desired.height, visible.height))
         let x = right - TerminalMetrics.connector * scale - size.width
         let window = coverLeftFrame(commsPanel: commsPanel, visible: visible)
-        let y = max(window.minY, min(window.maxY - size.height, anchorY - size.height / 2))
+        let frameHeight = size.height / max(scale, 0.01) - 2 * inset
+        let bridgeFromTop = (inset + TerminalRailLayout.bridgeY(frameHeight: frameHeight)) * scale
+        let y = max(window.minY, min(window.maxY - size.height, anchorY + bridgeFromTop - size.height))
         return CGRect(x: x, y: y, width: size.width, height: size.height)
     }
 
@@ -96,15 +97,6 @@ enum TerminalGeometry {
         let width = max(0, panelRect.width - (2 * inset + insets.left + insets.right) * scale)
         let height = max(0, panelRect.height - (2 * inset + insets.top + insets.bottom) * scale)
         return CGRect(x: x, y: y, width: width, height: height)
-    }
-
-    /// The tab strip's band, in the flyout window's top-left coordinates: the grid's column, directly above it.
-    static func tabStripRect(in panelRect: CGRect, rail: CGFloat, inset: CGFloat, scale: CGFloat) -> CGRect {
-        let insets = TerminalMetrics.contentInsets(rail: rail)
-        let x = panelRect.minX + (inset + insets.left) * scale
-        let y = panelRect.minY + (inset + insets.top - TerminalMetrics.tabStripHeight) * scale
-        let width = max(0, panelRect.width - (2 * inset + insets.left + insets.right) * scale)
-        return CGRect(x: x, y: y, width: width, height: TerminalMetrics.tabStripHeight * scale)
     }
 
     /// Reveal geometry for a panel attached to COMMS on its right. The closed mask is empty; the bar mask starts
@@ -140,9 +132,10 @@ enum TerminalGeometry {
                            width: panelScreenRect.width,
                            height: panelScreenRect.height)
         let rawBarY = windowFrame.maxY - anchorY
+        // The bar stays on the quick panel: below the most tabs the rail holds, above the bottom elbow.
         let halfBar = (TerminalMetrics.barHeight / 2) * scale
-        let minBarY = panel.minY + (inset + TerminalMetrics.elbow) * scale + halfBar
-        let maxBarY = panel.maxY - (inset + TerminalMetrics.bottomRailHeight + TerminalMetrics.sectionSpacing) * scale - halfBar
+        let minBarY = panel.minY + (inset + TerminalRailLayout.quickTopMost) * scale + halfBar
+        let maxBarY = panel.maxY - (inset + LCARSElbow.height) * scale - halfBar
         let barY = minBarY <= maxBarY ? min(max(rawBarY, minBarY), maxBarY) : panel.midY
         return TerminalConnectorPlacement(panel: panel, barY: barY, armLength: TerminalMetrics.connector)
     }
