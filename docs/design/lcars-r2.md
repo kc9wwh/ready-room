@@ -1,0 +1,90 @@
+# LCARS R2
+
+The design canvas for these rules: https://claude.ai/artifact/UFSiUxnmG2p5mY4DUH9u5x
+
+LCARS R2 follows the TheLCARS.com Classic and Picard templates more closely than the earlier frames did.
+
+## Geometry
+
+Every frame, column, side panel and flyout follows these rules.
+
+- Column and side-panel rail: 72. Flyout rail: 40.
+- Bar height: 22. Every bar ends in a half-round end cap (radius 11).
+- Outer elbow radius = round(rail × 2/3), never below 28: 48 on 72 rails, 28 on 40 rails.
+- Inner corner radius: 44 on every frame (2 × bar). This is the one rule that makes everything match.
+- Gaps: 5 between rail panels, 8 between bar segments, 10 between a top frame and a main frame.
+- Connector ("bridge") bars stay 14 tall and 26 long and keep the existing open/close animation.
+- Content clears the inner curve: start content 24 past the rail's inner edge.
+
+## Frames
+
+- "Double frame": the column and the Dax side panel each have a short top frame whose elbow curves
+  DOWN (bar at its bottom), a 10-pt divider, then the main frame whose elbow curves UP (bar on top).
+- Bars are split into segments of different widths and colors with 8-pt gaps. Text in a bar is bold
+  13, black (or starlight on dark colors), right-aligned in its segment.
+- The end cap carries the dismiss action as a word: CLOSE (flyouts, debrief, terminal) or HIDE (Dax).
+  No xmark icons, no "✕", no "×".
+- Every bottom bar reads "<MODULE> · <status>", e.g. "9 TASKS · 7 OPEN", "STARDATE 80924.9 | READY ROOM",
+  "PRIYA OKAFOR · TEAM LEADER", "GITOPS DRY RUN · EXIT 0". Never blank.
+- Rail panels show a small code at the top (10 pt, e.g. "03-1701") and the label bottom-right (bold 13).
+  Right-rail panels mirror: code top-left, label bottom-left.
+
+## Controls
+
+- One pill: fully rounded ends (radius = height / 2), height 20–26, label right-aligned, bold 13, uppercase,
+  black text (starlight #F3F4F7 on dark fills).
+- Button groups: flush segments, 4-pt gaps, only the outer ends rounded. The lit segment uses the
+  accent/role color, the others pillAllDay or railAgenda.
+- Fields replace plain TextField/TextEditor chrome: a flatside label pill on the left (left end round,
+  right end square), then a dark inset (black at 50%) with a 3-pt bottom bar in accent (focused) or
+  railCore (idle). No rounded-rectangle fills.
+- Dates: three segment readouts (MM · DD · YYYY) plus the TODAY/TMRW/+1 WK/CLEAR group, not the
+  system DatePicker field.
+- Indicator lights replace checkboxes and pin icons: a 12×12 square (10×10 in rows), lit = solid warn
+  amber, unlit = 2-pt railCore outline (or solid pillAllDay in dense rows).
+- Rule: an 8-pt bar with short rounded caps at each end and a pillAllDay middle, 4-pt gaps.
+- Selection is never a filled rounded rectangle. A selected row turns its title accent and grows a
+  14-pt connector bar to the panel it opened.
+
+## Type
+
+- Antonio everywhere except the terminal grid. Labels, bars, buttons: bold, uppercase, tracking ~.06em.
+- Headings and big numerals: REGULAR weight (not semibold), uppercase.
+- Numerals (clock, temperature, big counts) use role "numeral" = starlight #F3F4F7.
+- Prose stays sentence case: Dax and debrief logs, task notes, mission descriptions, flag text.
+  Everything else (titles in lists, mission titles, labels) is uppercase.
+- Color hierarchy on glass: text #D2D5DF, secondary labelHi #9EA5BA, headings accent, numerals starlight.
+
+## Titan palette snap
+
+Theme "titan" matches the TheLCARS Picard palette:
+
+| Role | Hex |
+| --- | --- |
+| railTop | 52596E |
+| railAtmos | 1C3C55 |
+| railCore | 6D748C |
+| railAgenda | 52596E |
+| subAgenda | FF977B |
+| cap | 9EA5BA |
+| accent | FF977B |
+| pillNow | FF6753 |
+| pillNext | 2A7193 |
+| pill | 6D748C |
+| pillAllDay | 2F3749 |
+| ruleToday | FF977B |
+| ruleDay | 52596E |
+| line | 2A7193 |
+| lineDim | 2F3749 |
+| info | 41C4F7 |
+| meterOk | 37A6D1 |
+| warn | F6B26B (unchanged) |
+| alert | E7442A |
+| labelHi | 9EA5BA |
+| text | D2D5DF |
+| dim | 8A90A6 (unchanged) |
+| numeral | F3F4F7 (new) |
+
+Ink on fills: black on light fills; starlight F3F4F7 on 52596E, 2A7193, 1C3C55 and 2F3749.
+
+Other themes get "numeral" = their "text" value and otherwise stay as they are.
