@@ -4,8 +4,8 @@ import CoreGraphics
 /// multiplied by `layout.scale`.
 enum TodoGeometry {
     /// Scale-1 sizes of the flyout's panels.
-    static let detailSize = CGSize(width: 340, height: 300)
-    static let backlogWidth: CGFloat = 380
+    static let detailSize = CGSize(width: 374, height: 400)
+    static let backlogWidth = TodoBacklogLayout.width
 
     /// Centered vertically on the row that opened it, kept fully on screen.
     static func detailRect(anchorY: CGFloat, x: CGFloat, size: CGSize, bounds: CGRect) -> CGRect {
