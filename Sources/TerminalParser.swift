@@ -228,11 +228,16 @@ final class TerminalParser {
         return nil
     }
 
-    /// OSC 0 names both the icon and the window; OSC 2 names the window alone. The rest (colors, cwd,
-    /// clipboard and so on) are consumed silently, as before.
+    /// OSC 0 names both the icon and the window; OSC 2 names the window alone. OSC 133;D;<code> is shell
+    /// integration's last exit status. The rest (colors, cwd, clipboard and so on) are consumed silently.
     private func applyOSC(_ payload: ArraySlice<UInt8>) {
         guard let separator = payload.firstIndex(of: 0x3B) else { return }
         let command = String(decoding: payload[payload.startIndex..<separator], as: UTF8.self)
+        if command == "133" {
+            let fields = String(decoding: payload[(separator + 1)...], as: UTF8.self).split(separator: ";")
+            if fields.count >= 2, fields[0] == "D", let code = Int(fields[1]) { screen.setLastExitStatus(code) }
+            return
+        }
         guard command == "0" || command == "2" else { return }
         let raw = String(decoding: payload[(separator + 1)...], as: UTF8.self)
         let clean = raw.filter { !$0.unicodeScalars.contains { $0.properties.generalCategory == .control } }
