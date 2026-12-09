@@ -22,6 +22,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self?.model.cfg.browser ?? BrowserConfig()
     }
     private lazy var browserRail = BrowserRailFlyout(model: model, store: browserStore)
+    private lazy var browserDrawer = BrowserDrawer(model: model, store: browserStore)
+    /// The drawer's key; id 2, apart from COMMS's hold-to-talk.
+    private let browserHotkey = GlobalHotkey(id: 2)
     private lazy var browserSlot = BrowserSlotWindow(model: model, store: browserStore, rail: browserRail.state) {
         [weak self] in self?.toggleWebRail()
     }
@@ -110,6 +113,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         _ = todoFlyoutWindow
         browserSlot.host = w
         browserSlot.onMove = { [weak self] in self?.relayoutWebRail() }
+        browserStore.onShowDrawer = { [weak self] in self?.browserDrawer.show() }
+        registerBrowserHotkey()
         comms.onDuckVideo = { [weak self] on, factor in self?.video.setDucked(on, factor: factor) }
         comms.attach(host: w)
         placeWindow()
@@ -134,6 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         plexFlyoutWindow.relayout()
         todoRows.place()
         browserSlot.place()
+        browserDrawer.place()
         comms.place()
     }
 
@@ -185,6 +191,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         if model.showBrowser {
             menu.addItem(action("Web Rail", #selector(toggleWebRail)))
+            let drawer = action("Browser Drawer", #selector(toggleBrowserDrawer))
+            if let key = browserDrawer.state.hotkey { drawer.title += "  (\(key))" }
+            menu.addItem(drawer)
             menu.addItem(.separator())
         }
 
@@ -452,6 +461,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleWebRail() {
         guard let y = browserSlot.anchorY, let screen = browserSlot.screen else { return }
         browserRail.toggle(anchorY: y, on: screen)
+    }
+
+    @objc private func toggleBrowserDrawer() { browserDrawer.toggle() }
+
+    /// ⌃⌥B (browser.hotkey) drops or retracts the drawer from anywhere.
+    private func registerBrowserHotkey() {
+        browserHotkey.onPress = { [weak self] in self?.browserDrawer.toggle() }
+        guard model.showBrowser, let spec = HotkeySpec(model.cfg.browser.hotkey), browserHotkey.register(spec) else {
+            browserDrawer.state.hotkey = nil
+            return
+        }
+        browserDrawer.state.hotkey = spec.display
     }
 
     private func relayoutWebRail() {

@@ -151,6 +151,8 @@ struct BrowserLinkBar: View {
     let links: [BrowserLink]
     let elbowHex: String
     var trailing: (word: String, action: () -> Void)? = nil
+    /// A rounded end cap; off when an elbow meets the bar's far end too (the drawer).
+    var endCap = true
     let follow: (BrowserLink) -> Void
 
     var body: some View {
@@ -175,9 +177,11 @@ struct BrowserLinkBar: View {
                 BrowserBarButton(theme: theme, word: trailing.word, role: "accent", action: trailing.action)
                     .fixedSize()
             }
-            Color.clear.frame(width: LCARSSpec.capMinWidth, height: LCARSSpec.bar)
-                .lcarsFill(theme, theme.hexValue("cap"), LSegmentShape(first: false, last: true,
-                                                                       radius: LCARSSpec.capRadius))
+            if endCap {
+                Color.clear.frame(width: LCARSSpec.capMinWidth, height: LCARSSpec.bar)
+                    .lcarsFill(theme, theme.hexValue("cap"), LSegmentShape(first: false, last: true,
+                                                                           radius: LCARSSpec.capRadius))
+            }
         }
         .frame(height: LCARSSpec.bar)
     }

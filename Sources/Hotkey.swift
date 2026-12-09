@@ -14,6 +14,10 @@ final class GlobalHotkey {
     private(set) var spec: HotkeySpec?
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?
+    /// Tells this key apart from the app's other hot keys, which share the signature.
+    private let id: UInt32
+
+    init(id: UInt32 = 1) { self.id = id }
 
     /// Replaces any key registered before. False when macOS refuses, usually because another app has it.
     @discardableResult
@@ -21,7 +25,7 @@ final class GlobalHotkey {
         unregister()
         installHandler()
         var ref: EventHotKeyRef?
-        let status = RegisterEventHotKey(spec.keyCode, spec.modifiers, EventHotKeyID(signature: hotkeySignature, id: 1),
+        let status = RegisterEventHotKey(spec.keyCode, spec.modifiers, EventHotKeyID(signature: hotkeySignature, id: id),
                                          GetApplicationEventTarget(), 0, &ref)
         guard status == noErr, let ref else { return false }
         hotKey = ref
@@ -48,9 +52,12 @@ final class GlobalHotkey {
             var id = EventHotKeyID()
             let read = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                                          nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
-            guard read == noErr, id.signature == hotkeySignature else { return OSStatus(eventNotHandledErr) }
-            let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
             let hotkey = Unmanaged<GlobalHotkey>.fromOpaque(userData).takeUnretainedValue()
+            // Another of the app's keys: pass it on to that key's handler.
+            guard read == noErr, id.signature == hotkeySignature, id.id == hotkey.id else {
+                return OSStatus(eventNotHandledErr)
+            }
+            let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
             MainActor.assumeIsolated { pressed ? hotkey.onPress?() : hotkey.onRelease?() }
             return noErr
         }, types.count, &types, me, &handler)

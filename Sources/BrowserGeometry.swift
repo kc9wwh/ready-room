@@ -84,6 +84,27 @@ enum BrowserDrawerGeometry {
         return (gap.lowerBound - drawer.minX - notchPad)...(gap.upperBound - drawer.minX + notchPad)
     }
 
+    static let toolbarHeight: CGFloat = 26
+
+    /// The toolbar row under the top bar, between the two rails, in the drawer's own points.
+    static func toolbarRect(frame size: CGSize) -> CGRect {
+        let side = LCARSSpec.railFlyout + 16
+        return CGRect(x: side, y: LCARSSpec.bar + 10, width: max(0, size.width - 2 * side), height: toolbarHeight)
+    }
+
+    /// The page (or the split's two), under the toolbar, above the bottom bar.
+    static func pageRect(frame size: CGSize) -> CGRect {
+        let bar = toolbarRect(frame: size)
+        let top = bar.maxY + 10
+        return CGRect(x: bar.minX, y: top, width: bar.width, height: max(0, size.height - top - LCARSSpec.bar - 10))
+    }
+
+    /// The handle's words: "RR-01 BROWSER · 05 TABS ▾", the arrow saying which way it goes.
+    static func handleTitle(tabs: Int, open: Bool) -> String {
+        let count = tabs > 0 ? String(format: " · %02d TABS", tabs) : ""
+        return "RR-01 BROWSER" + count + (open ? " ▴" : " ▾")
+    }
+
     /// How many tabs sit left of the notch; the odd one goes left.
     static func leftTabs(count: Int) -> Int { (count + 1) / 2 }
 

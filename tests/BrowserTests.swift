@@ -28,6 +28,8 @@ let browserTests: [(String, () throws -> Void)] = [
     ("testRailPanelPlacement", testRailPanelPlacement),
     ("testLauncherFindsItsTab", testLauncherFindsItsTab),
     ("testRailPageClearsTheFrame", testRailPageClearsTheFrame),
+    ("testDrawerPageBetweenTheRails", testDrawerPageBetweenTheRails),
+    ("testHandleText", testHandleText),
 ]
 
 private func url(_ s: String) -> URL { URL(string: s)! }
@@ -270,4 +272,20 @@ func testRailPageClearsTheFrame() {
     check(page.maxX <= size.width, "inside the frame")
     let bar = BrowserRailGeometry.toolbarRect(frame: size)
     check(bar.maxY < page.minY && bar.minX == page.minX, "the toolbar sits over the page, flush left")
+}
+
+func testDrawerPageBetweenTheRails() {
+    let size = CGSize(width: 1200, height: 800)
+    let page = BrowserDrawerGeometry.pageRect(frame: size)
+    let rail = LCARSSpec.railFlyout
+    check(page.minX >= rail + 8 && page.maxX <= size.width - rail - 8, "between both rails")
+    check(abs((page.minX) - (size.width - page.maxX)) < 0.5, "centered")
+    check(page.maxY <= size.height - LCARSSpec.bar, "above the bottom bar")
+    let bar = BrowserDrawerGeometry.toolbarRect(frame: size)
+    check(bar.maxY < page.minY && bar.width == page.width, "the toolbar over the page")
+}
+
+func testHandleText() {
+    check(BrowserDrawerGeometry.handleTitle(tabs: 5, open: false) == "RR-01 BROWSER · 05 TABS ▾", "closed")
+    check(BrowserDrawerGeometry.handleTitle(tabs: 0, open: true) == "RR-01 BROWSER ▴", "open, no tabs")
 }
