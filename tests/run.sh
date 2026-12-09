@@ -21,5 +21,6 @@ swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name TodoT
   Sources/TerminalKeys.swift Sources/TerminalGeometry.swift Sources/TerminalDemo.swift Sources/TerminalSessionState.swift \
   Sources/TerminalTabs.swift \
   Sources/QuickTerminal.swift \
+  Sources/DebriefChrome.swift Sources/DebriefFrame.swift \
   tests/*.swift -o build/todo-tests
 build/todo-tests
