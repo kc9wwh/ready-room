@@ -7,16 +7,18 @@ import SwiftUI
 // The frame is drawn like the side panel's, mirrored: rail on the right, elbows top-right and bottom-right.
 
 /// Theme role for a payload's tone.
-func daxPanelHex(_ tone: DaxPanelTone, _ t: Theme) -> String {
+func daxPanelRole(_ tone: DaxPanelTone) -> String {
     switch tone {
-    case .normal: return t.hexValue("text")
-    case .accent: return t.hexValue("accent")
-    case .info: return t.hexValue("info")
-    case .warn: return t.hexValue("warn")
-    case .alert: return t.hexValue("alert")
-    case .dim: return t.hexValue("dim")
+    case .normal: return "text"
+    case .accent: return "accent"
+    case .info: return "info"
+    case .warn: return "warn"
+    case .alert: return "alert"
+    case .dim: return "dim"
     }
 }
+
+func daxPanelHex(_ tone: DaxPanelTone, _ t: Theme) -> String { t.hexValue(daxPanelRole(tone)) }
 
 /// A compact LCARS telemetry chip: a mission and its status, a leader, a count.
 struct DaxChip: View {
@@ -104,6 +106,11 @@ private struct DaxPanelPopout: View {
         let payload = daxPanel.payload
         let headHex = approvals.isEmpty ? t.hexValue("railTop") : t.hexValue("warn")
         let kind: DaxPanelKind = approvals.isEmpty ? (payload?.kind ?? .status) : .approval
+        let hasTeam = !(payload?.missionIDs.isEmpty ?? true)
+        let hasBody = payload.map(hasInfo) ?? false
+        // The last section closes the frame with the bottom elbow and the bar.
+        let footer = [LBarSegment(CommsSidePanelChrome.opsBottomBar(approvals: approvals.count,
+                                                                    teams: payload?.missionIDs.count ?? 0), role: "railAtmos")]
 
         DaxPanelBoxLayout(panelWidth: panelWidth, connector: connector, anchorY: anchorY,
                           boundsHeight: boundsHeight, inset: inset) {
@@ -115,21 +122,24 @@ private struct DaxPanelPopout: View {
             connectorArm(t, hex: t.hexValue("railAtmos"))
             DaxPanelHeaderSection(theme: t, rail: rail, hex: headHex, kind: kind, payload: payload,
                                   approvals: approvals, missions: missions, pinned: daxPanel.pinned,
+                                  footer: approvals.isEmpty && !hasTeam && !hasBody ? footer : nil,
                                   onPin: { daxPanel.pinned.toggle() }, onHide: { daxPanel.close() })
                 .opacity(contentOpacity)
             if let approval = approvals.first {
                 DaxPanelApprovalsSection(theme: t, rail: rail, approval: approval, count: approvals.count,
+                                         footer: !hasTeam && !hasBody ? footer : nil,
                                          onApprove: { decide(approval, allow: true) },
                                          onDeny: { decide(approval, allow: false) })
                     .opacity(contentOpacity)
             }
-            if let payload, !payload.missionIDs.isEmpty {
+            if let payload, hasTeam {
                 DaxPanelMissionsSection(theme: t, rail: rail, payload: payload, missions: missions,
+                                        footer: hasBody ? nil : footer,
                                         onCancel: onCancelMission, onOpenDebrief: onOpenDebrief)
                     .opacity(contentOpacity)
             }
-            if let payload, hasInfo(payload) {
-                DaxPanelBodySection(theme: t, rail: rail, payload: payload, daxPanel: daxPanel,
+            if let payload, hasBody {
+                DaxPanelBodySection(theme: t, rail: rail, payload: payload, daxPanel: daxPanel, footer: footer,
                                     onOpenDebrief: onOpenDebrief)
                     .opacity(contentOpacity)
             }
@@ -182,7 +192,7 @@ private struct DaxPanelAnchorLayout: Layout {
 /// Stacks the populated sections from the top, places the backdrop underneath, and bridges the header's rail
 /// to the side panel. Subviews: backdrop, top arm, bottom arm, then the header and any of approvals, team, info.
 private struct DaxPanelBoxLayout: Layout {
-    static let spacing: CGFloat = 4
+    static let spacing = LCARSSpec.panelGap
     static let firstSection = 3
 
     let panelWidth: CGFloat
@@ -278,18 +288,22 @@ struct DaxPanelHeaderSection: View {
     let approvals: [PendingApprovalItem]
     let missions: MissionControl
     let pinned: Bool
+    /// The bottom bar, when this is the frame's last section.
+    var footer: [LBarSegment]? = nil
     let onPin: () -> Void
     let onHide: () -> Void
 
     var body: some View {
         let t = theme
-        RSection(theme: t, railWidth: rail, railHex: hex, code: "OPS", top: true,
-                 barText: "DAX · \(kind.barTitle)",
+        RSection(theme: t, railWidth: rail, railHex: hex, code: "OPS",
+                 railCode: CommsSidePanelChrome.railCode(12, count: approvals.count + (payload?.missionIDs.count ?? 0)),
+                 top: true, bottom: footer != nil,
+                 segments: [LBarSegment("DAX · \(kind.barTitle)", role: "railTop")], bottomSegments: footer ?? [],
                  barCaps: [RSectionCap(label: "HIDE") { onHide() },
-                           RSectionCap(label: pinned ? "UNPIN" : "PIN") { onPin() }]) {
+                           RSectionCap(label: pinned ? "UNPIN" : "PIN", role: pinned ? "warn" : "pillNext") { onPin() }]) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(headline)
-                    .font(lfont(24, 600)).tracking(0.8).foregroundColor(t("accent"))
+                    .font(lfont(24)).tracking(0.8).foregroundColor(t("accent"))
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 if let subtitle = payload?.subtitle, !subtitle.isEmpty {
                     Text(subtitle)
@@ -354,6 +368,8 @@ struct DaxPanelApprovalsSection: View {
     let rail: CGFloat
     let approval: PendingApprovalItem
     let count: Int
+    /// The bottom bar, when this is the frame's last section.
+    var footer: [LBarSegment]? = nil
     let onApprove: () -> Void
     let onDeny: () -> Void
 
@@ -361,14 +377,20 @@ struct DaxPanelApprovalsSection: View {
         let t = theme
         let q = approval.request
         RSection(theme: t, railWidth: rail, railHex: t.hexValue("warn"), code: "APPR",
-                 barText: count > 1 ? "1 OF \(count)" : "TOOL REQUEST") {
+                 railCode: CommsSidePanelChrome.railCode(13, count: count),
+                 bottom: footer != nil, segments: footer ?? []) {
             VStack(alignment: .leading, spacing: 8) {
                 titleRow(t, q)
                 detailBox(t, q)
-                HStack(spacing: 6) {
-                    LPill(theme: t, label: "APPROVE", role: "warn") { onApprove() }
-                    LPill(theme: t, label: "DENY", role: "pill") { onDeny() }
+                HStack(spacing: 0) {
+                    LGroup(theme: t, items: [
+                        LGroupItem("APPROVE", role: "warn", alwaysLit: true, width: 84) { onApprove() },
+                        LGroupItem("DENY", role: "railAgenda", alwaysLit: true, width: 64) { onDeny() },
+                    ], height: 22)
                     Spacer(minLength: 0)
+                    if count > 1 {
+                        Text("1 OF \(count)").font(lfont(12)).tracking(0.96).foregroundColor(t("labelHi"))
+                    }
                 }
             }
         }
@@ -386,7 +408,7 @@ struct DaxPanelApprovalsSection: View {
     private func detailBox(_ t: Theme, _ q: PermissionRequest) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(detailLabel(q))
-                .font(lfont(11, 600)).tracking(1).foregroundColor(t("dim"))
+                .font(lfont(12)).tracking(0.96).foregroundColor(t("labelHi"))
             ScrollView(.vertical) {
                 Text(q.commandText)
                     .font(lfont(14)).foregroundColor(t("text"))
@@ -396,6 +418,13 @@ struct DaxPanelApprovalsSection: View {
             }
             .frame(height: detailHeight(q))
             .scrollIndicators(.never)
+            .padding(.horizontal, 6).padding(.vertical, 4)
+            .background(alignment: .bottom) {
+                ZStack(alignment: .bottom) {
+                    Rectangle().fill(Color.black.opacity(0.5))
+                    Rectangle().fill(t("warn")).frame(height: 3)
+                }
+            }
             if let why = q.input["description"]?.string, !why.isEmpty {
                 Text(why)
                     .font(lfont(12)).foregroundColor(t("labelHi"))
@@ -437,21 +466,25 @@ struct DaxPanelMissionsSection: View {
     let rail: CGFloat
     let payload: DaxPanelPayload
     let missions: MissionControl
+    /// The bottom bar, when this is the frame's last section.
+    var footer: [LBarSegment]? = nil
     let onCancel: (String) -> Void
     let onOpenDebrief: (String) -> Void
 
     var body: some View {
         let t = theme
-        let n = payload.missionIDs.count
+        let ids = payload.missionIDs
         RSection(theme: t, railWidth: rail, railHex: t.hexValue("pillNext"), code: "TEAM",
-                 barText: "\(n) MISSION\(n == 1 ? "" : "S")") {
+                 railCode: CommsSidePanelChrome.railCode(14, count: ids.count),
+                 bottom: footer != nil, segments: footer ?? []) {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(payload.missionIDs, id: \.self) { id in
+                ForEach(Array(ids.enumerated()), id: \.element) { i, id in
+                    if i > 0 { LRule(theme: t) }
                     if let m = missions.missions.first(where: { $0.id == id }) {
                         missionRow(m, t)
                     } else {
                         Text("\(id) · CLOSED")
-                            .font(lfont(14)).tracking(0.6).foregroundColor(t("dim"))
+                            .font(lfont(14)).tracking(0.7).foregroundColor(t("labelHi"))
                     }
                 }
             }
@@ -466,14 +499,14 @@ struct DaxPanelMissionsSection: View {
     }
 
     private func titleRow(_ m: AwayMission, _ t: Theme) -> some View {
-        HStack(spacing: 8) {
-            LPill(theme: t, label: m.status.code, role: awayRole(m.status), width: 54)
-            Text(m.title)
-                .font(lfont(15)).foregroundColor(t(m.status.isLive ? "text" : "dim"))
+        HStack(spacing: MissionCard.gap) {
+            LPill(theme: t, label: m.status.code, role: awayRole(m.status), height: 20, width: MissionCard.codeWidth)
+            Text(m.title.uppercased())
+                .font(lfont(14)).tracking(0.7).foregroundColor(t(m.status.isLive ? "text" : "labelHi"))
                 .lineLimit(1).truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if m.status.isLive {
-                LPill(theme: t, label: "CANCEL", role: "pill") { onCancel(m.id) }.fixedSize()
+                LPill(theme: t, label: "CANCEL", role: "pill", height: 22) { onCancel(m.id) }.fixedSize()
             } else {
                 debriefPill(m, t)
             }
@@ -482,28 +515,29 @@ struct DaxPanelMissionsSection: View {
 
     private func liveLine(_ m: AwayMission, _ t: Theme) -> some View {
         HStack(spacing: 8) {
-            Text(missions.activity[m.id] ?? "WORKING")
-                .font(lfont(13)).tracking(0.6).foregroundColor(t("info")).lineLimit(1)
-            WorkingSweep(color: t("info"), off: t("dim").opacity(0.28), segments: 10).frame(width: 72)
+            Text((missions.activity[m.id] ?? "WORKING").uppercased())
+                .font(lfont(12)).tracking(0.8).foregroundColor(t("info")).lineLimit(1)
+            WorkingSweep(color: t("info"), off: t("pillAllDay"), segments: 6).frame(width: 63)
             if let leader = m.leader {
                 Text(leader.firstName.uppercased())
-                    .font(lfont(12, 600)).tracking(0.8).foregroundColor(t("labelHi")).lineLimit(1)
+                    .font(lfont(12)).tracking(0.96).foregroundColor(t("labelHi")).lineLimit(1)
             }
             Spacer(minLength: 0)
         }
         .padding(.leading, MissionCard.codeWidth + MissionCard.gap)
     }
 
+    /// The links as one group, each its label's first word; the folder when there are none.
     private func finishedLine(_ m: AwayMission, _ t: Theme) -> some View {
-        HStack(spacing: 6) {
-            ForEach(Array((m.result?.links ?? []).prefix(2).enumerated()), id: \.offset) { _, link in
-                LPill(theme: t, label: "\(link.shortLabel) ↗", role: "info") { open(link) }
-                    .fixedSize()
-                    .help("\(link.label): \(link.target)")
-            }
-            if (m.result?.links ?? []).isEmpty {
-                LPill(theme: t, label: "OPEN ↗", role: "info") { openFolder(m) }.fixedSize()
-            }
+        let links = Array((m.result?.links ?? []).prefix(3))
+        let labels = CommsSidePanelChrome.linkLabels(links)
+        let items = links.isEmpty
+            ? [LGroupItem("FOLDER", role: "info", alwaysLit: true) { openFolder(m) }]
+            : links.indices.map { i in LGroupItem(labels[i], role: "info", alwaysLit: true) { open(links[i]) } }
+        return HStack(spacing: 0) {
+            LGroup(theme: t, items: items, height: 22)
+                .fixedSize()
+                .help(links.map { "\($0.label): \($0.target)" }.joined(separator: "\n"))
             Spacer(minLength: 0)
         }
         .padding(.leading, MissionCard.codeWidth + MissionCard.gap)
@@ -511,9 +545,11 @@ struct DaxPanelMissionsSection: View {
 
     private func debriefPill(_ m: AwayMission, _ t: Theme) -> some View {
         let urgent = m.flagsLeft > 0
-        return LPill(theme: t, label: AwayMission.debriefLabel, role: urgent ? "alert" : "pillNext") { onOpenDebrief(m.id) }
-            .fixedSize()
-            .help(urgent ? "\(m.flagsLeft) flag\(m.flagsLeft == 1 ? "" : "s") to check" : "Debrief this away team")
+        return LPill(theme: t, label: AwayMission.debriefLabel, role: urgent ? "alert" : "pillNext", height: 22) {
+            onOpenDebrief(m.id)
+        }
+        .fixedSize()
+        .help(urgent ? "\(m.flagsLeft) flag\(m.flagsLeft == 1 ? "" : "s") to check" : "Debrief this away team")
     }
 
     /// A URL opens in the browser; a path shows in Finder.
@@ -539,23 +575,34 @@ struct DaxPanelBodySection: View {
     let rail: CGFloat
     let payload: DaxPanelPayload
     @ObservedObject var daxPanel: DaxPanelModel
+    /// The frame's bottom bar: INFO is always its last section.
+    var footer: [LBarSegment] = []
     let onOpenDebrief: (String) -> Void
 
     var body: some View {
         let t = theme
-        RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "INFO", bottom: true,
-                 barText: "READY ROOM") {
+        let blocks = [!payload.fields.isEmpty, !payload.checklist.isEmpty, !payload.items.isEmpty, !payload.links.isEmpty]
+        let first = blocks.firstIndex(of: true) ?? 0
+        RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "INFO",
+                 railCode: CommsSidePanelChrome.railCode(15, count: payload.fields.count + payload.items.count),
+                 bottom: true, segments: footer) {
             ScrollView(.vertical) {
+                // Blocks are rows apart, split by LRules, not boxed.
                 VStack(alignment: .leading, spacing: 10) {
-                    if !payload.fields.isEmpty { fieldsGrid(t) }
-                    if !payload.checklist.isEmpty { checklist(t) }
-                    if !payload.items.isEmpty { taggedList(t) }
-                    if !payload.links.isEmpty { linkStrip(t) }
+                    if blocks[0] { fieldsGrid(t) }
+                    if blocks[1] { rule(t, first < 1); checklist(t) }
+                    if blocks[2] { rule(t, first < 2); taggedList(t) }
+                    if blocks[3] { rule(t, first < 3); linkStrip(t) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.never)
         }
+    }
+
+    @ViewBuilder
+    private func rule(_ t: Theme, _ shown: Bool) -> some View {
+        if shown { LRule(theme: t) }
     }
 
     private func fieldsGrid(_ t: Theme) -> some View {
@@ -579,7 +626,7 @@ struct DaxPanelBodySection: View {
     private func fieldCell(_ f: DaxPanelField, _ t: Theme) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(f.label.uppercased())
-                .font(lfont(11, 600)).tracking(1).foregroundColor(t("dim")).lineLimit(1)
+                .font(lfont(12)).tracking(0.96).foregroundColor(t("labelHi")).lineLimit(1)
             Text(f.value)
                 .font(lfont(17)).foregroundColor(Color(hex: daxPanelHex(f.tone, t)))
                 .fixedSize(horizontal: false, vertical: true)
@@ -621,10 +668,7 @@ struct DaxPanelBodySection: View {
             ForEach(payload.items) { item in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if let tag = item.tag, !tag.isEmpty {
-                        Text(tag.uppercased())
-                            .font(lfont(11, 600)).tracking(0.8).lineLimit(1)
-                            .padding(.horizontal, 6).frame(height: 16)
-                            .surface(t, daxPanelHex(item.tone, t), RoundedRectangle(cornerRadius: 3), solid: true)
+                        LPill(theme: t, label: tag, role: daxPanelRole(item.tone), height: 20, width: 64)
                             .fixedSize()
                     }
                     Text(item.text)
@@ -642,12 +686,12 @@ struct DaxPanelBodySection: View {
         }
         return VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                HStack(spacing: 6) {
-                    ForEach(Array(row.enumerated()), id: \.offset) { _, link in
-                        LPill(theme: t, label: link.label.uppercased(), role: "pillNext") { open(link) }
-                            .fixedSize()
-                            .help(link.target)
-                    }
+                HStack(spacing: 0) {
+                    LGroup(theme: t, items: row.map { link in
+                        LGroupItem(link.label.uppercased(), role: "pillNext", alwaysLit: true) { open(link) }
+                    }, height: 22)
+                    .fixedSize()
+                    .help(row.map(\.target).joined(separator: "\n"))
                     Spacer(minLength: 0)
                 }
             }
