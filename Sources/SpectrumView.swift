@@ -71,9 +71,11 @@ final class SpectrumMonitor: ObservableObject {
 }
 
 /// Segmented LCARS spectrum columns: steel blue body, warm top two rows, and a floating peak cap.
+/// Paused, it draws one flat dim row instead of an empty grid, so the section keeps its height.
 struct SpectrumBars: View {
     @ObservedObject var spectrum: SpectrumMonitor
     let theme: Theme
+    var paused = false
 
     static let rows = 8
     static let height: CGFloat = 30
@@ -94,6 +96,12 @@ struct SpectrumBars: View {
             let h = (size.height - rowGap * CGFloat(rows - 1)) / CGFloat(rows)
             for i in 0..<count {
                 let x = CGFloat(i) * (w + gap)
+                if paused {
+                    let y = size.height - h
+                    ctx.fill(Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: 1),
+                             with: .color(lit.opacity(0.45)))
+                    continue
+                }
                 let on = Int((frame.levels[i] * Float(rows)).rounded())
                 let peak = Int((frame.peaks[i] * Float(rows)).rounded()) - 1
                 for r in 0..<rows {

@@ -23,43 +23,22 @@ struct AudioControlsSlot: View {
     }
 }
 
-/// ⏮ ⏯ ⏭ as one segmented LCARS pill.
+/// [◂◂][▶/II][▸▸] as one segmented LCARS group, the play/pause segment lit.
 struct AudioControls: View {
     @ObservedObject var model: Model
 
-    static let buttonWidth: CGFloat = 34
-    static let spacing: CGFloat = 3
-    static let size = CGSize(width: buttonWidth * 3 + spacing * 2, height: 22)
+    static let size = MediaSection.controlsSize
 
     var body: some View {
         let t = model.theme
         let playing = model.spotify?.state == .playing
-        HStack(spacing: AudioControls.spacing) {
-            button("backward.fill", "Previous track", .previous, hex: t.hexValue("pill"), left: true, t: t)
-            button(playing ? "pause.fill" : "play.fill", playing ? "Pause" : "Play", .playPause,
-                   hex: t.hexValue(playing ? "pillNow" : "pillNext"), t: t)
-            button("forward.fill", "Next track", .next, hex: t.hexValue("pill"), right: true, t: t)
-        }
-        .frame(width: AudioControls.size.width, height: AudioControls.size.height)
-    }
-
-    private func button(_ symbol: String, _ label: String, _ command: SpotifyCommand, hex: String,
-                        left: Bool = false, right: Bool = false, t: Theme) -> some View {
-        let shape = UnevenRoundedRectangle(topLeadingRadius: left ? 11 : 3, bottomLeadingRadius: left ? 11 : 3,
-                                           bottomTrailingRadius: right ? 11 : 3, topTrailingRadius: right ? 11 : 3)
-        return Button { model.spotifyCommand(command) } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 10, weight: .bold))
-                .frame(width: AudioControls.buttonWidth, height: AudioControls.size.height)
-                .surface(t, hex, shape)
-                // Nearly invisible backing so the outline theme's hollow pills still catch clicks:
-                // the window server passes clicks through fully transparent pixels.
-                .background(shape.fill(Color.black.opacity(0.02)))
-                .contentShape(shape)
-        }
-        .buttonStyle(PressDim())
-        .help(label)
-        .accessibilityLabel(label)
+        LGroup(theme: t, items: [
+            LGroupItem("◂◂", width: MediaSection.controlWidth) { model.spotifyCommand(.previous) },
+            LGroupItem(playing ? "II" : "▶", role: "pillNow", alwaysLit: true,
+                       width: MediaSection.controlWidth) { model.spotifyCommand(.playPause) },
+            LGroupItem("▸▸", width: MediaSection.controlWidth) { model.spotifyCommand(.next) },
+        ], height: MediaSection.controlHeight, unlitRole: "pillAllDay")
+        .frame(width: Self.size.width, height: Self.size.height)
     }
 }
 

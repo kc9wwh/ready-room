@@ -122,7 +122,11 @@ struct LSection<Content: View>: View {
     @ViewBuilder let content: Content
 
     private var elbow: CGFloat { LCARSSpec.outerElbow(rail: railWidth) }
-    private var minHeight: CGFloat { tabs.isEmpty ? 0 : MediaSection.railMinHeight(tabs: tabs.count, elbow: elbow) }
+    private var minHeight: CGFloat {
+        guard !tabs.isEmpty else { return 0 }
+        let bars = (topSegments.isEmpty ? 0 : LCARSSpec.bar) + (bottomSegments.isEmpty ? 0 : LCARSSpec.bar)
+        return MediaSection.railMinHeight(tabs: tabs.count, elbow: elbow, bars: bars)
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -161,25 +165,30 @@ struct LSection<Content: View>: View {
     @ViewBuilder
     private var railPanel: some View {
         if tabs.isEmpty {
-            LRailPanel(theme: theme, code: code, label: label)
+            LRailPanel(theme: theme, code: code, label: label, fillHex: railHex, shape: AnyShape(outerShape))
                 .modifier(Pulse(active: pulse, low: 0.55))
         } else {
+            // The tabs are the rail panels; there is no separate section label above them.
             VStack(spacing: LCARSSpec.panelGap) {
-                LRailPanel(theme: theme, code: code, label: label).frame(height: 44)
-                ForEach(tabs) { tab in
-                    Text(tab.label)
-                        .font(lfont(12, 700)).tracking(0.6).lineLimit(1)
-                        .padding(.horizontal, 8)
-                        .frame(maxWidth: .infinity, minHeight: 20, maxHeight: 20, alignment: .trailing)
-                        .lcarsFill(theme, theme.hexValue(tab.active ? tab.activeHex : "pill"),
-                                   lit: !theme.outline, Rectangle())
+                ForEach(Array(tabs.enumerated()), id: \.element.id) { i, tab in
+                    LRailPanel(theme: theme, code: tab.code, label: tab.label,
+                               role: tab.active ? tab.activeHex : "railAtmos",
+                               minHeight: MediaSection.tabHeight, solid: tab.active,
+                               shape: i == 0 ? AnyShape(outerTopShape) : AnyShape(Rectangle()))
+                        .frame(height: MediaSection.tabHeight)
                 }
-                .background(GeometryReader { g in
-                    Color.clear.preference(key: RailTabsFrame.self, value: g.frame(in: .named(RootView.space)))
-                })
             }
+            // Measure the whole stack, not each tab: the click window must cover every tab.
+            .background(GeometryReader { g in
+                Color.clear.preference(key: RailTabsFrame.self, value: g.frame(in: .named(RootView.space)))
+            })
             .modifier(Pulse(active: pulse, low: 0.55))
         }
+    }
+
+    private var outerTopShape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: outerTop ? elbow : 0, bottomLeadingRadius: 0,
+                               bottomTrailingRadius: 0, topTrailingRadius: 0)
     }
 
     private func subBlock(_ text: String) -> some View {
@@ -273,7 +282,7 @@ struct RootView: View {
             LBarSegment("READY ROOM", role: "cap", width: 96),
         ]
         let mainTopBar = [
-            LBarSegment("OPERATIONS", role: "railAgenda"),
+            LBarSegment("LOCAL SENSORS", role: "railAgenda"),
             LBarSegment("", role: "accent", width: 24),
             LBarSegment("", role: "cap", width: 44),
             LBarSegment("", role: "railAgenda", width: 44),
@@ -282,7 +291,7 @@ struct RootView: View {
         VStack(spacing: LCARSSpec.panelGap) {
             // 01: the chrono's top frame, its elbow curving down into the condition bar.
             LSection(theme: t, railWidth: rw, railHex: alertHex ?? t.hexValue("railTop"),
-                     code: ColumnChrome.clockDigits(model.now), label: "01",
+                     code: "01-0422", label: "01",
                      bottomSegments: [
                         LBarSegment(isRed ? "RED ALERT" : alertHex != nil ? "CONDITION AMBER" : "OPERATIONS",
                                     role: isRed ? "alert" : alertHex != nil ? "warn" : "railTop"),
@@ -363,14 +372,15 @@ struct RootView: View {
                 }
 
                 if media {
-                    // The AUDIO / VIDEO (and DECK in VIDEO mode) tabs are drawn here; MediaTabsWindow
-                    // takes their clicks.
-                    let tabs = [
-                        RailTab(label: "AUDIO", active: cfg.media == .audio),
-                        RailTab(label: "VIDEO", active: cfg.media == .video),
-                    ] + (cfg.media == .video ? [RailTab(label: "DECK", active: model.deckOpen, activeHex: "pillNext")] : [])
+                    // The AUDIO / VIDEO (and DECK in VIDEO mode) tabs are drawn here as rail panels;
+                    // MediaTabsWindow puts real buttons over them.
+                    let lit = MediaSection.activeTab(media: cfg.media, deckOpen: model.deckOpen)
+                    let tabs = MediaSection.tabs(media: cfg.media).map { tab in
+                        RailTab(label: tab.label, active: tab == lit,
+                                activeHex: tab == .deck ? "pillNext" : "accent",
+                                code: tab == .audio ? "08-0405" : nil)
+                    }
                     LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAtmos"),
-                             code: "08-0405", label: cfg.media.tab,
                              topSegments: firstMain == 6 ? mainTopBar : [],
                              bottomSegments: lastMain == 6 ? bottomBar : [],
                              outerTop: firstMain == 6, outerBottom: lastMain == 6,
@@ -419,7 +429,7 @@ struct ChronoPanel: View {
         let week = ColumnChrome.weekNumber(now)
 
         VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
                 Text(clockText(now, model.cfg.hour24))
                     .font(lfont(65)).tracking(0.8).foregroundColor(t("numeral")).fixedSize()
                 VStack(alignment: .leading, spacing: 1) {
@@ -427,6 +437,8 @@ struct ChronoPanel: View {
                     Text("\(String(c.year ?? 0)) · WEEK \(week)")
                         .font(lfont(12)).tracking(1).foregroundColor(t("labelHi")).lineLimit(1)
                 }
+                // The clock's 65 pt face carries more leading above its digits; nudge the date to their top.
+                .padding(.top, 12)
                 Spacer(minLength: 0)
             }
             if let cur = model.currentEvent {
@@ -500,11 +512,9 @@ struct AtmosPanel: View {
             let humidity = s?.humidity ?? f?.humidity.map { "\(Int($0.rounded()))" }
             let rain = s?.rain ?? f?.days.first.map { String(format: "%.2f", $0.rain) }
             let feels = s?.feels ?? f?.feels
-            let reads: [(String, String)] = [
-                ("HUM", "\(humidity ?? "–")%"),
-                ("WIND", wind + (gust.map { " G\($0)" } ?? "")),
-                ("RAIN", rain ?? "–"),
-            ] + (feels.map { [("FEELS", "\(Int($0.rounded()))°")] } ?? [])
+            let contentWidth = max(120, CGFloat(cfg.width) - CGFloat(cfg.railWidth) - LCARSSpec.contentInset - 8)
+            let reads = Weather.readout(humidity: "\(humidity ?? "–")%", wind: wind, gust: gust, rain: rain ?? "–",
+                                        feels: feels.map { "\(Int($0.rounded()))°" }, width: contentWidth)
             let hours = Array((f?.hours ?? []).filter { $0.at > now }.prefix(cfg.atmosHours))
 
             VStack(alignment: .leading, spacing: 4) {
@@ -547,11 +557,11 @@ struct AtmosPanel: View {
     }
 
     /// "HUM 86%  ·  WIND CALM G9  ·  …" with labels dimmed and values bright.
-    private func readout(_ reads: [(String, String)], t: Theme) -> Text {
+    private func readout(_ reads: [WxReadout], t: Theme) -> Text {
         var out = Text("")
         for (i, r) in reads.enumerated() {
             if i > 0 { out = out + Text("  ·  ") }
-            out = out + Text(r.0 + " ") + Text(r.1).foregroundColor(t("text"))
+            out = out + Text(r.label + " ") + Text(r.value).foregroundColor(t("text"))
         }
         return out
     }
@@ -788,7 +798,7 @@ struct SpotifyPanel: View {
                     AudioControlsSlot()
                 }
                 if model.cfg.spotifyAnalyzer {
-                    SpectrumBars(spectrum: model.spectrum, theme: t)
+                    SpectrumBars(spectrum: model.spectrum, theme: t, paused: s.state != .playing)
                         .padding(.top, 4)
                 }
                 // Ticks every second while playing, so the playhead moves between Spotify's notifications.
@@ -809,7 +819,7 @@ struct SpotifyPanel: View {
         return HStack(spacing: 8) {
             Text(s.state == .playing ? "PLAYING" : "PAUSED")
                 .font(lfont(11)).tracking(0.9)
-                .foregroundColor(s.state == .playing ? t("labelHi") : t("warn"))
+                .foregroundColor(model.spotifyError != nil ? t("warn") : t("labelHi"))
                 .fixedSize()
             Meter(percent: percent ?? 0, color: t("meterOk"), off: t("dim").opacity(0.28), segments: 20)
             Text("\(trackTime(elapsed)) / \(trackTime(s.length))")

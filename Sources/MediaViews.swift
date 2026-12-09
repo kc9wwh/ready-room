@@ -7,7 +7,9 @@ import SwiftUI
 struct RailTab: Identifiable {
     let label: String
     let active: Bool
-    var activeHex = "pillNow"
+    var activeHex = "accent"
+    /// The small code at the top of the first tab.
+    var code: String? = nil
     var id: String { label }
 }
 
@@ -65,8 +67,8 @@ struct MediaPanel: View {
 
     var body: some View {
         let p = model.mediaExpansion
-        // Content height between the 20 pt top bar and 20 pt stardate bar when the rail forces its minimum, avoiding a jump if the analyzer is off.
-        let minAudioHeight = MediaSection.railMinHeight(tabs: 2, elbow: LCARSMetrics.elbow) - 40
+        // Content height when the rail forces its minimum, avoiding a jump if the analyzer is off.
+        let minAudioHeight = MediaSection.railMinHeight(tabs: 2, elbow: LCARSSpec.outerElbow(rail: LCARSSpec.railColumn))
         MediaSlotLayout(expansion: p, hasAudio: model.showSpotify, minAudioHeight: minAudioHeight) {
             if p < 1 {
                 SpotifyPanel(model: model)

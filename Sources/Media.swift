@@ -17,26 +17,80 @@ enum MediaMode: String {
     var literal: String { "\"\(rawValue)\"" }
 }
 
+/// One tab on MEDIA's rail. The panel draws it and the click window over the rail acts on it, from this
+/// one list, so the two can never disagree about which tabs are up.
+enum MediaTab: String, CaseIterable {
+    case audio, video, deck
+
+    var label: String { rawValue.uppercased() }
+
+    var help: String {
+        switch self {
+        case .audio: return "Show Spotify"
+        case .video: return "Show Plex"
+        case .deck: return "On Deck & Search"
+        }
+    }
+}
+
+/// What a tab click does: show a media view, or open the Plex On Deck flyout.
+enum MediaTabAction: Equatable {
+    case show(MediaMode)
+    case deck
+}
+
 enum MediaSection {
     /// AUDIO keeps AUDIO's old rule (only while Spotify has a track); VIDEO stays once chosen.
     static func shows(mode: MediaMode, spotifyShowing: Bool) -> Bool {
         mode == .video || spotifyShowing
     }
 
-    // The rail reads, top to bottom: MEDIA, the tabs, then an empty block that carries the elbow.
-    static let codeHeight: CGFloat = 20
-    static let tabHeight: CGFloat = 20
-    static let gap: CGFloat = 4
+    // The rail reads, top to bottom: the tabs, then the empty block that carries the elbow.
+    static let tabHeight: CGFloat = 44
+    static let gap: CGFloat = LCARSSpec.panelGap
     /// Radius of the concave InnerCorner where a section meets its bottom bar.
     static let innerCorner: CGFloat = 22
+    /// The audio control group: three segments 4 apart.
+    static let controlWidth: CGFloat = 34
+    static let controlHeight: CGFloat = 22
+    static let controlGap: CGFloat = 4
+    static var controlsSize: CGSize {
+        CGSize(width: 3 * controlWidth + 2 * controlGap, height: controlHeight)
+    }
 
     static func tabsHeight(_ tabs: Int) -> CGFloat {
         tabs == 0 ? 0 : CGFloat(tabs) * tabHeight + CGFloat(tabs - 1) * gap
     }
 
+    /// Distance from the top of the tab stack to the middle of tab `index`.
+    static func tabCenter(_ index: Int) -> CGFloat {
+        CGFloat(index) * (tabHeight + gap) + tabHeight / 2
+    }
+
     /// The least height that fits the rail's blocks; the section grows to it if its content is shorter.
-    static func railMinHeight(tabs: Int, elbow: CGFloat) -> CGFloat {
-        tabs == 0 ? 0 : codeHeight + tabsHeight(tabs) + elbow + 2 * gap
+    /// `bars` is the height of the frame's top and bottom bars, which sit outside the tab stack.
+    static func railMinHeight(tabs: Int, elbow: CGFloat, bars: CGFloat = 0) -> CGFloat {
+        tabs == 0 ? 0 : tabsHeight(tabs) + gap + elbow + bars
+    }
+
+    /// The tabs on MEDIA's rail: AUDIO and VIDEO, plus DECK while VIDEO is up.
+    static func tabs(media: MediaMode) -> [MediaTab] {
+        media == .video ? [.audio, .video, .deck] : [.audio, .video]
+    }
+
+    /// The tab drawn lit. DECK lights while its flyout is out, and only when it is on the rail.
+    static func activeTab(media: MediaMode, deckOpen: Bool) -> MediaTab {
+        if media == .video && deckOpen { return .deck }
+        return media == .video ? .video : .audio
+    }
+
+    /// What clicking a tab does.
+    static func tabAction(_ tab: MediaTab) -> MediaTabAction {
+        switch tab {
+        case .audio: return .show(.audio)
+        case .video: return .show(.video)
+        case .deck: return .deck
+        }
     }
 
     /// Bottom-left radius for VIDEO so it hugs the 22 pt InnerCorner without clipping during shrink.
