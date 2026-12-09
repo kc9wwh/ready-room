@@ -34,8 +34,10 @@ struct QuickAccessButtons: View {
 
     private func item(_ launcher: CommsQuickLauncher) -> LGroupItem {
         if launcher == .tui {
+            // Typed apart: CI's compiler can't infer `48 + (cond ? 14 : 0)` as a CGFloat.
+            let width: CGFloat = tabCount > 1 ? 62 : 48
             return LGroupItem(CommsSidePanelChrome.tuiLabel(tabs: tabCount), role: CommsSidePanelChrome.quickRole(status),
-                              alwaysLit: true, width: 48 + (tabCount > 1 ? 14 : 0)) { onQuickTerminal() }
+                              alwaysLit: true, width: width) { onQuickTerminal() }
         }
         return LGroupItem(launcher.label, role: CommsSidePanelChrome.quickRole(.idle), enabled: onLaunch != nil,
                           alwaysLit: true) { onLaunch?(launcher) }
