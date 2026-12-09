@@ -2,18 +2,7 @@ import AppKit
 import SwiftUI
 
 // The side panel's MISSIONS section, one card per away mission with the newest at the bottom, and its SYS section,
-// which closes the panel with the bottom elbow and the stardate bar.
-
-/// Each status's theme role.
-func awayRole(_ status: AwayStatus) -> String {
-    switch status {
-    case .running: return "pillNext"
-    case .waiting: return "warn"
-    case .done, .ended: return "dim"
-    case .fault: return "alert"
-    case .queued, .interrupted: return "labelHi"
-    }
-}
+// which closes the main frame with the bottom elbow and the stardate bar.
 
 /// Each status's chip color.
 func awayHex(_ status: AwayStatus, _ t: Theme) -> String { t.hexValue(awayRole(status)) }
@@ -28,13 +17,14 @@ struct CommsMissionsSection: View {
 
     var body: some View {
         let t = theme
-        RSection(theme: t, railWidth: rail, railHex: t.hexValue("railCore"), code: "MISSIONS") {
-            VStack(alignment: .leading, spacing: 6) {
+        RSection(theme: t, railWidth: rail, railHex: t.hexValue("cap"), code: "MISSIONS",
+                 railCode: CommsSidePanelChrome.railCode(9, count: missions.missions.count)) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Text(missions.headerLabel)
-                        .font(lfont(12, 600)).tracking(1).foregroundColor(t("labelHi")).lineLimit(1)
+                        .font(lfont(12)).tracking(0.96).foregroundColor(t("labelHi")).lineLimit(1)
                     Spacer(minLength: 4)
-                    LPill(theme: t, label: "MISSION LOGS", role: "pillNext") { onMissionLogs() }
+                    LPill(theme: t, label: "MISSION LOGS", role: "pillNext", height: 22) { onMissionLogs() }
                         .fixedSize()
                         .help("Browse past mission debriefs")
                         .background(GeometryReader { geo in
@@ -44,7 +34,7 @@ struct CommsMissionsSection: View {
                                     ? nil : geo.frame(in: .named(CommsSidePanelRoot.space)).midY)
                         })
                 }
-                MissionRowsLayout(spacing: 8) {
+                MissionRowsLayout(spacing: 10) {
                     ForEach(missions.missions) { m in
                         MissionCard(theme: t, mission: m, activity: missions.activity[m.id], question: missions.questions[m.id]?.first,
                                     isDebriefOpen: debrief.openID == m.id, missions: missions, debrief: debrief)
@@ -56,8 +46,8 @@ struct CommsMissionsSection: View {
     }
 }
 
-/// One away mission in three rows: its chip, title and age (or CLEAR once finished); its description; and what it's
-/// doing, asking, or handing back.
+/// One away mission in three rows: its status pill, title and age (or CLEAR once finished); its description in
+/// sentence case; and what it's doing, asking, or handing back.
 struct MissionCard: View {
     let theme: Theme
     let mission: AwayMission
@@ -67,29 +57,33 @@ struct MissionCard: View {
     let missions: MissionControl
     let debrief: DebriefModel
 
-    static let codeWidth: CGFloat = 54
+    static let codeWidth: CGFloat = 56
     static let gap: CGFloat = 8
     static let blinkPeriod = 0.6
+    static let rowHeight: CGFloat = 22
 
     var body: some View {
         let t = theme
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: Self.gap) {
                 chip(t)
-                Text(mission.title)
-                    .font(lfont(15)).foregroundColor(t(mission.status.isLive ? "text" : "dim")).lineLimit(1).truncationMode(.tail)
+                Text(mission.title.uppercased())
+                    .font(lfont(14)).tracking(0.7).foregroundColor(t(titleRole)).lineLimit(1).truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 corner(t)
             }
+            .frame(height: 20)
             // What was asked, or once it's done, what came back.
             Text(mission.secondLine)
-                .font(lfont(13)).foregroundColor(t(mission.status == .done ? "labelHi" : "dim")).lineLimit(1).truncationMode(.tail)
+                .font(lfont(13)).foregroundColor(t("labelHi")).lineLimit(1).truncationMode(.tail)
                 .help(mission.secondLine)
                 .padding(.leading, Self.codeWidth + Self.gap)
             detail(t)
+                .frame(height: Self.rowHeight)
                 .padding(.leading, Self.codeWidth + Self.gap)
         }
         .contentShape(Rectangle())
+        .background(alignment: .leading) { bridge(t) }
         .background(GeometryReader { g in
             Color.clear.preference(
                 key: MissionCardCenters.self,
@@ -99,12 +93,27 @@ struct MissionCard: View {
         .onTapGesture { missions.acknowledge(id: mission.id) }
     }
 
+    private var titleRole: String {
+        isDebriefOpen ? "accent" : mission.status.isLive ? "text" : "labelHi"
+    }
+
+    /// The stub of the 14-pt bridge to the open debrief, from the card's left edge.
+    @ViewBuilder
+    private func bridge(_ t: Theme) -> some View {
+        if isDebriefOpen {
+            Rectangle().fill(t("accent"))
+                .frame(width: 10, height: LCARSSpec.bridgeHeight)
+                .offset(x: -8)
+        }
+    }
+
     // MARK: Row 1
 
     private var blinks: Bool { mission.wantsJosh }
 
     private func chip(_ t: Theme) -> some View {
-        let label = LPill(theme: t, label: mission.status.code, role: awayRole(mission.status), width: Self.codeWidth)
+        let label = LPill(theme: t, label: mission.status.code, role: awayRole(mission.status),
+                          height: 20, width: Self.codeWidth)
         return Group {
             if blinks {
                 TimelineView(.periodic(from: .now, by: Self.blinkPeriod)) { ctx in
@@ -121,10 +130,10 @@ struct MissionCard: View {
     private func corner(_ t: Theme) -> some View {
         if mission.status.isLive {
             TimelineView(.periodic(from: .now, by: 30)) { ctx in
-                Text(age(ctx.date)).font(lfont(13)).tracking(0.8).foregroundColor(t("dim")).fixedSize()
+                Text(age(ctx.date)).font(lfont(12)).tracking(0.8).foregroundColor(t("labelHi")).fixedSize()
             }
         } else {
-            LPill(theme: t, label: "CLEAR", role: "pill", lit: false, height: 18) {
+            LPill(theme: t, label: "CLEAR", role: "pill", lit: false) {
                 missions.close(id: mission.id)
             }
             .fixedSize()
@@ -133,8 +142,8 @@ struct MissionCard: View {
     }
 
     private func age(_ now: Date) -> String {
-        let minutes = max(0, Int(now.timeIntervalSince(mission.started) / 60))
-        return minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h \(minutes % 60)m"
+        if mission.status == .queued { return "—" }
+        return CommsSidePanelChrome.missionAge(minutes: Int(now.timeIntervalSince(mission.started) / 60))
     }
 
     // MARK: Row 3
@@ -147,18 +156,10 @@ struct MissionCard: View {
         case .running:
             HStack(spacing: 8) {
                 line(activity ?? "WORKING", t("info"))
-                WorkingSweep(color: t("info"), off: t("dim").opacity(0.28), segments: 8).frame(width: 64)
+                WorkingSweep(color: t("info"), off: t("pillAllDay"), segments: 6).frame(width: 63)
             }
         case .waiting:
-            HStack(spacing: 6) {
-                // In its own case and cut in the middle, so the end of a path shows; the whole call is in the tooltip.
-                Text(question.map { q in q.detail.map { "\(ToolLabel.name(q.toolName)) · \($0)" } ?? ToolLabel.name(q.toolName) } ?? "A TOOL")
-                    .font(lfont(13)).tracking(0.4).foregroundColor(t("warn"))
-                    .lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
-                    .help(question?.fullDetail ?? "")
-                LPill(theme: t, label: "APPROVE", role: "warn") { missions.approve(id: mission.id) }.fixedSize()
-                LPill(theme: t, label: "DENY", role: "pill") { missions.deny(id: mission.id) }.fixedSize()
-            }
+            waiting(t)
         case .done:
             results(t)
         case .fault:
@@ -169,47 +170,67 @@ struct MissionCard: View {
             }
         case .ended, .interrupted:
             HStack(spacing: 6) {
-                line(mission.status == .ended ? "CANCELLED" : "INTERRUPTED BY A RESTART", t("dim"))
+                line(mission.status == .ended ? "CANCELLED" : "INTERRUPTED BY A RESTART", t("labelHi"))
                 resume(t)
                 debriefPill(t)
             }
         }
     }
 
-    /// Link pills, each its label's first word, and the DEBRIEF pill. When they don't fit, the arrows go; a label is
-    /// never cut.
+    /// "WRITE · globex.yml", then APPROVE and DENY as one group.
+    private func waiting(_ t: Theme) -> some View {
+        let ask = CommsSidePanelChrome.waitLine(tool: question?.toolName ?? "A tool", detail: question?.detail)
+        return HStack(spacing: 6) {
+            // Cut in the middle, so the end of a command shows; the whole call is in the tooltip.
+            (Text(ask.detail == nil ? ask.tool : "\(ask.tool) · ") + Text(ask.detail ?? ""))
+                .font(lfont(12)).tracking(0.6).foregroundColor(t("warn"))
+                .lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+                .help(question?.fullDetail ?? "")
+            LGroup(theme: t, items: [
+                LGroupItem("APPROVE", role: "warn", alwaysLit: true) { missions.approve(id: mission.id) },
+                LGroupItem("DENY", role: "railAgenda", alwaysLit: true) { missions.deny(id: mission.id) },
+            ], height: Self.rowHeight)
+            .fixedSize()
+        }
+    }
+
+    /// The links as one group, each its label's first word, and the DEBRIEF pill pinned right. When the links
+    /// don't all fit, the last ones go; a label is never cut.
     @ViewBuilder
     private func results(_ t: Theme) -> some View {
         let links = mission.result?.links ?? []
         if links.isEmpty {
             HStack(spacing: 6) {
-                line("FINISHED", t("dim"))
+                line("FINISHED", t("labelHi"))
                 debriefPill(t)
             }
         } else {
-            ViewThatFits(in: .horizontal) {
-                resultRow(t, links: links, arrows: true)
-                resultRow(t, links: links, arrows: false)
+            HStack(spacing: 6) {
+                ViewThatFits(in: .horizontal) {
+                    ForEach(Array(stride(from: links.count, through: 1, by: -1)), id: \.self) { n in
+                        linkGroup(t, Array(links.prefix(n)))
+                    }
+                }
+                Spacer(minLength: 0)
+                debriefPill(t)
             }
         }
     }
 
-    private func resultRow(_ t: Theme, links: [MissionLink], arrows: Bool) -> some View {
-        HStack(spacing: 6) {
-            ForEach(Array(links.enumerated()), id: \.offset) { _, link in
-                LPill(theme: t, label: arrows ? "\(link.shortLabel) ↗" : link.shortLabel, role: "info") { open(link) }
-                    .fixedSize()
-                    .help("\(link.label): \(link.target)")
-            }
-            debriefPill(t)
-            Spacer(minLength: 0)
-        }
+    private func linkGroup(_ t: Theme, _ links: [MissionLink]) -> some View {
+        let labels = CommsSidePanelChrome.linkLabels(links)
+        return LGroup(theme: t, items: links.indices.map { i in
+            LGroupItem(labels[i], role: "info", alwaysLit: true) { open(links[i]) }
+        }, height: Self.rowHeight)
+        .fixedSize()
+        .help(links.map { "\($0.label): \($0.target)" }.joined(separator: "\n"))
     }
 
     private func debriefPill(_ t: Theme) -> some View {
         let urgent = mission.flagsLeft > 0
         return LPill(theme: t, label: AwayMission.debriefLabel,
-                     role: urgent ? "alert" : "pill", lit: urgent || isDebriefOpen) {
+                     role: urgent ? "alert" : isDebriefOpen ? "accent" : "pill",
+                     lit: urgent || isDebriefOpen, height: Self.rowHeight) {
             if isDebriefOpen {
                 missions.acknowledge(id: mission.id)
                 debrief.close()
@@ -222,11 +243,11 @@ struct MissionCard: View {
     }
 
     private func resume(_ t: Theme) -> some View {
-        LPill(theme: t, label: "RESUME", role: "pillNext") { missions.resume(id: mission.id) }.fixedSize()
+        LPill(theme: t, label: "RESUME", role: "pillNext", height: Self.rowHeight) { missions.resume(id: mission.id) }.fixedSize()
     }
 
     private func line(_ text: String, _ color: Color) -> some View {
-        Text(text).font(lfont(13)).tracking(0.8).foregroundColor(color).lineLimit(1).truncationMode(.tail)
+        Text(text.uppercased()).font(lfont(12)).tracking(0.8).foregroundColor(color).lineLimit(1).truncationMode(.tail)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -279,7 +300,7 @@ struct CardRank: LayoutValueKey {
     static let defaultValue = 0
 }
 
-/// mlx-audio online or offline, closing the panel with the bottom elbow and the stardate bar.
+/// The voice service and the hotkey, closing the main frame with the bottom elbow and the stardate bar.
 struct CommsSysSection: View {
     let theme: Theme
     @ObservedObject var comms: CommsModel
@@ -289,10 +310,17 @@ struct CommsSysSection: View {
     var body: some View {
         let t = theme
         let offline = comms.standbyNote == CommsModel.offlineNote
-        RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAgenda"), code: "SYS", bottom: true, barText: stardate) {
-            Text(offline ? "MLX-AUDIO OFFLINE · voicemode service start mlx-audio" : "MLX-AUDIO ONLINE")
-                .font(lfont(13)).tracking(1).foregroundColor(t(offline ? "warn" : "dim"))
-                .fixedSize(horizontal: false, vertical: true)
+        let lines = CommsSidePanelChrome.sysLines(offline: offline, hint: comms.hotkeyHint)
+        RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAgenda"), code: "SYS", railCode: "11-0001",
+                 bottom: true, segments: CommsSidePanelChrome.bottomBar(name: comms.config.name, stardate: stardate)) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
+                    Text(line)
+                        .font(lfont(12)).tracking(0.96)
+                        .foregroundColor(t(offline && i == 0 ? "warn" : "labelHi"))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
     }
 }

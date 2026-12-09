@@ -87,7 +87,7 @@ struct CommsLog: View {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(exchanges, id: \.id) { e in
                             VStack(alignment: .leading, spacing: 4) {
-                                entry("YOU", e.you, label: t("dim"), text: t("labelHi"))
+                                entry("YOU", e.you, label: t("labelHi"), text: t("labelHi"))
                                 if let reply = e.dax {
                                     entry(name, reply, label: t("accent"), text: t("text"))
                                 }
@@ -97,7 +97,7 @@ struct CommsLog: View {
                                             .help("What this message put on the ops panel")
                                         Spacer(minLength: 0)
                                     }
-                                    .padding(.leading, 42)
+                                    .padding(.leading, CommsSidePanelChrome.logWhoWidth + 8)
                                 }
                             }
                             .id(e.id)
@@ -125,8 +125,8 @@ struct CommsLog: View {
 
     private func entry(_ who: String, _ said: String, label: Color, text: Color) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(who).font(lfont(12, 600)).tracking(1).foregroundColor(label)
-                .frame(width: 34, alignment: .leading)
+            Text(who.uppercased()).font(lfont(12, 700)).tracking(0.96).foregroundColor(label).lineLimit(1)
+                .frame(width: CommsSidePanelChrome.logWhoWidth, alignment: .leading)
             Text(LogText.attributed(said)).font(lfont(15)).foregroundColor(text)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
