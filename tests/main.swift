@@ -31,6 +31,7 @@ let allTests: [(String, () throws -> Void)] = modelTests + geometryTests + fileT
     + weatherTests
     + terminalTabsTests
     + quickTerminalTests
+    + debriefChromeTests
 
 for (name, body) in allTests { run(name, body) }
 
