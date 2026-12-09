@@ -23,7 +23,7 @@ enum TerminalBarText {
     /// The bottom bar's size readout.
     static func size(cols: Int, rows: Int, shell: String) -> String {
         let name = (shell as NSString).lastPathComponent
-        return "\(cols) × \(rows)\(separator)\(name)\(separator)UTF-8".uppercased()
+        return "\(cols) X \(rows)\(separator)\(name)\(separator)UTF-8".uppercased()
     }
 
     private static func abbreviate(_ path: String, home: String) -> String {

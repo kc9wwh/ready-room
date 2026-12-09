@@ -138,7 +138,7 @@ struct MissionLogList: View {
     private func empty(_ title: String, note: String) -> some View {
         let t = theme
         return VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(lfont(17, 600)).tracking(1.4).foregroundColor(t("labelHi"))
+            Text(title).font(lfont(17)).tracking(1.4).foregroundColor(t("labelHi"))
             Text(note).font(lfont(12)).tracking(0.5).foregroundColor(t("dim"))
                 .fixedSize(horizontal: false, vertical: true)
         }

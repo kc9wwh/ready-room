@@ -331,7 +331,10 @@ MainActor.assumeIsolated {
     }
     let m = demoModel()
     render(DemoPanel(model: m, flyout: TodoFlyoutState(), height: 1240), width: 360, height: 1240, scale: 2, to: out + "/panel.png")
-    render(Banner(model: m, flyout: demoFlyout(m)), width: 1280, height: 640, scale: 2, to: out + "/header.png")
+    // The banner's column is short, so it leaves out AGY to give the agenda room.
+    let banner = demoModel()
+    banner.cfg.antigravityEnabled = false
+    render(Banner(model: banner, flyout: demoFlyout(banner)), width: 1280, height: 640, scale: 2, to: out + "/header.png")
     // `build/promo <fonts> <out> variants` also checks the column in the outline theme and with Spotify paused.
     if CommandLine.arguments.count > 3 && CommandLine.arguments[3] == "variants" {
         let outline = demoModel()
