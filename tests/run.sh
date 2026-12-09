@@ -12,6 +12,7 @@ swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name TodoT
   Sources/CommsMission.swift Sources/CommsModel.swift Sources/CommsVoice.swift Sources/VizSignal.swift Sources/CommsSidePanelGeometry.swift Sources/MissionLogsGeometry.swift Sources/CommsSidePanelFloat.swift Sources/OverlayLevel.swift Sources/DaxPanelModels.swift Sources/DaxPanelModel.swift \
   Sources/Weather.swift Sources/Config.swift Sources/GlassStyle.swift Sources/DaxBriefing.swift Sources/Media.swift Sources/MediaDuck.swift Sources/PlexClient.swift \
   Sources/LCARSSpec.swift \
+  Sources/LCARSKitLogic.swift \
   Sources/ThemePalettes.swift \
   Sources/AwayMission.swift Sources/LeaderVoices.swift Sources/TalkText.swift Sources/DebriefModel.swift Sources/MissionStore.swift Sources/MissionRun.swift Sources/MissionPaths.swift Sources/MissionControl.swift Sources/MissionLog.swift Sources/MCPHTTP.swift Sources/MissionTools.swift Sources/IssueTemplate.swift Sources/PanelMemory.swift Sources/LogText.swift Sources/DenyRules.swift \
   Sources/TerminalPTY.swift Sources/TerminalScreen.swift Sources/TerminalSelection.swift Sources/TerminalParser.swift Sources/TerminalEmulator.swift \
