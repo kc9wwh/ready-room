@@ -76,7 +76,7 @@ struct LPill: View {
 
     private var content: some View {
         Text(label.uppercased())
-            .font(lfont(13, 600)).tracking(0.78).lineLimit(1)
+            .font(lfont(13, 700)).tracking(0.78).lineLimit(1)
             .padding(.horizontal, 8)
             .frame(width: width, height: height, alignment: .trailing)
             .lcarsFill(theme, fill, lit: lit, shape)
@@ -90,12 +90,19 @@ struct LGroupItem {
     let label: String
     var role: String
     var enabled: Bool
+    /// Lit whatever the group's selection says: a primary action, or a pill that stays on.
+    var alwaysLit: Bool
+    /// A fixed segment width; nil hugs the label.
+    var width: CGFloat?
     let action: () -> Void
 
-    init(_ label: String, role: String = "accent", enabled: Bool = true, action: @escaping () -> Void) {
+    init(_ label: String, role: String = "accent", enabled: Bool = true, alwaysLit: Bool = false,
+         width: CGFloat? = nil, action: @escaping () -> Void) {
         self.label = label
         self.role = role
         self.enabled = enabled
+        self.alwaysLit = alwaysLit
+        self.width = width
         self.action = action
     }
 }
@@ -112,13 +119,13 @@ struct LGroup: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(Array(items.enumerated()), id: \.offset) { i, item in
-                let lit = selected == i
+                let lit = item.alwaysLit || selected == i
                 let fill = theme.hexValue(lit ? item.role : unlitRole)
                 Button(action: item.action) {
                     Text(item.label.uppercased())
-                        .font(lfont(13, 600)).tracking(0.78).lineLimit(1)
+                        .font(lfont(13, 700)).tracking(0.78).lineLimit(1)
                         .padding(.horizontal, 8)
-                        .frame(height: height)
+                        .frame(width: item.width, height: height)
                         .lcarsFill(theme, fill, lit: lit,
                                    LSegmentShape(first: i == 0, last: i == items.count - 1, radius: height / 2))
                         .contentShape(Rectangle())
@@ -152,19 +159,24 @@ struct LBarSegments: View {
     let theme: Theme
     let segments: [LBarSegment]
     var height: CGFloat = LCARSSpec.bar
+    /// A bar that grows out of a rail is square on that end; the rail's inner corner curves it.
+    var leadingCap = true
+    var trailingCap = true
 
     var body: some View {
         HStack(spacing: LCARSSpec.segmentGap) {
             ForEach(Array(segments.enumerated()), id: \.offset) { i, segment in
                 let fill = theme.hexValue(segment.role)
                 Text(segment.text.uppercased())
-                    .font(lfont(13, 600)).tracking(0.78).lineLimit(1)
+                    .font(lfont(13, 700)).tracking(0.78).lineLimit(1)
                     .padding(.horizontal, 10)
                     .frame(height: height)
                     .frame(width: segment.width, alignment: .trailing)
                     .frame(maxWidth: segment.width == nil ? .infinity : nil, alignment: .trailing)
-                    .lcarsFill(theme, fill, LSegmentShape(first: i == 0, last: i == segments.count - 1,
-                                                         radius: height / 2))
+                    .lcarsFill(theme, fill, lit: !theme.outline,
+                               LSegmentShape(first: i == 0 && leadingCap,
+                                             last: i == segments.count - 1 && trailingCap,
+                                             radius: height / 2))
                     .fixedSize(horizontal: segment.width != nil, vertical: false)
             }
         }
@@ -187,7 +199,7 @@ struct LEndCap: View {
     var body: some View {
         Button(action: action) {
             Text(word.uppercased())
-                .font(lfont(13, 600)).tracking(0.78).lineLimit(1)
+                .font(lfont(13, 700)).tracking(0.78).lineLimit(1)
                 .padding(.horizontal, 10)
                 .frame(minWidth: LCARSSpec.capMinWidth, maxHeight: .infinity)
                 .frame(height: height)

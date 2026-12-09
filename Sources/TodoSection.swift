@@ -96,17 +96,19 @@ struct TodoRows: View {
     private var headerBarStart: CGFloat? {
         switch flyout.drawn {
         case .new?: return 20
-        case .backlog?, .backlogDetail?: return 54
+        case .backlog?, .backlogDetail?: return ColumnChrome.bridgeStart(plusWidth: Self.headerPlusWidth, gap: 4)
         default: return nil
         }
     }
+
+    private static let headerPlusWidth: CGFloat = 30
 
     private var headerBarOut: Bool { headerBarStart != nil && flyout.phase != .closed }
 
     private func headerBar(_ t: Theme) -> some View {
         GeometryReader { g in
             let start = headerBarStart ?? 0
-            Rectangle().fill(t("railCore"))
+            Rectangle().fill(t("pillNow"))
                 .frame(width: headerBarOut ? max(0, g.size.width - start + 4) : 0, height: FlyoutWindow.barHeight)
                 .modifier(Raised())
                 .offset(x: start, y: (TodoMetrics.headerHeight - FlyoutWindow.barHeight) / 2)
@@ -115,16 +117,13 @@ struct TodoRows: View {
 
     private func header(_ t: Theme) -> some View {
         let barOut = headerBarOut
+        let backlogOpen = flyout.target == .backlog || { if case .backlogDetail = flyout.target { return true }; return false }()
         return HStack(spacing: 4) {
-            LPill(theme: t, label: "＋", role: flyout.target == .new ? "pillNow" : "pillNext", width: 40) {
-                flyout.toggle(.new)
-            }
-            .help("New task")
-            let backlogOpen = flyout.target == .backlog || { if case .backlogDetail = flyout.target { return true }; return false }()
-            LPill(theme: t, label: "BACKLOG \(store.list.openCount)", role: backlogOpen ? "pillNow" : "pill") {
-                flyout.toggle(.backlog)
-            }
-            .help("Every task")
+            LGroup(theme: t, items: [
+                LGroupItem("+", role: "pillNow", alwaysLit: true, width: Self.headerPlusWidth) { flyout.toggle(.new) },
+                LGroupItem("BACKLOG \(store.list.openCount)", role: "pillNow") { flyout.toggle(.backlog) },
+            ], selected: backlogOpen ? 1 : nil, height: 20, unlitRole: "pillAllDay")
+            .help(backlogOpen ? "Every task" : "New task or every task")
             Spacer(minLength: 4)
             Text("PINNED \(store.list.pinnedCount)/\(TodoLimits.maxPinned)").font(lfont(12)).tracking(0.8).foregroundColor(t("dim"))
                 .opacity(barOut ? 0 : 1)
@@ -136,7 +135,7 @@ struct TodoRows: View {
         let selected = flyout.target == .detail(item.id)
         return HStack(spacing: 8) {
             Button { complete(item) } label: {
-                LPill(theme: t, label: item.priority.letter, role: priorityRole(item.priority), height: 21)
+                LPill(theme: t, label: item.priority.letter, role: priorityRole(item.priority), height: 20, width: 34)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressDim())
@@ -144,7 +143,7 @@ struct TodoRows: View {
             Button { flyout.toggle(.detail(item.id)) } label: {
                 HStack(spacing: 8) {
                     Text(item.title.uppercased())
-                        .font(lfont(16))
+                        .font(lfont(15))
                         .foregroundColor(selected ? t("accent") : t("text"))
                         .lineLimit(1).truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -158,17 +157,14 @@ struct TodoRows: View {
             .buttonStyle(PressDim())
         }
         .frame(height: TodoMetrics.rowHeight)
-        .overlay(alignment: .trailing) {
-            if selected { Rectangle().fill(t("accent")).frame(width: 3).offset(x: 4) }
-        }
     }
 
     /// An open slot: a dim pill and a dot. Clicking it starts a new task.
     private func emptyRow(_ t: Theme) -> some View {
         Button { flyout.open(.new) } label: {
             HStack(spacing: 8) {
-                LPill(theme: t, label: "", role: "pillAllDay", lit: false, height: 21, width: 34)
-                Text("·").font(lfont(16)).foregroundColor(t("dim"))
+                LPill(theme: t, label: "", role: "pillAllDay", lit: false, height: 20, width: 34)
+                Text("·").font(lfont(15)).foregroundColor(t("dim"))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(height: TodoMetrics.rowHeight)

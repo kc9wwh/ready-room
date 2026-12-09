@@ -10,30 +10,33 @@ enum LRailAlignment {
 /// A rail panel: the small code at the top, the label at the bottom, both on the side the rail faces.
 struct LRailPanel: View {
     let theme: Theme
-    let code: String
+    var code: String? = nil
     let label: String
     var role = "railCore"
     var alignment: LRailAlignment = .trailing
     var minHeight: CGFloat = 44
     var codeSize: CGFloat = 10
+    /// The panel's outline: a plain rectangle, or a frame's elbow-rounded shape.
+    var shape: AnyShape = AnyShape(Rectangle())
 
     private var fill: String { theme.hexValue(role) }
     private var leading: Bool { alignment == .leading }
 
     var body: some View {
         VStack(alignment: leading ? .leading : .trailing, spacing: 4) {
-            Text(code.uppercased())
-                .font(lfont(codeSize, 600)).tracking(0.8).lineLimit(1)
+            if let code {
+                Text(code.uppercased())
+                    .font(lfont(codeSize, 600)).tracking(0.8).lineLimit(1)
+            }
             Spacer(minLength: 2)
             Text(label.uppercased())
-                .font(lfont(13, 600)).tracking(0.78).lineLimit(1)
+                .font(lfont(13, 700)).tracking(0.78).lineLimit(1)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
         .frame(maxWidth: .infinity, minHeight: minHeight, maxHeight: .infinity,
                alignment: leading ? .topLeading : .topTrailing)
-        .foregroundColor(theme.r2Ink(onHex: fill))
-        .background(Color(hex: fill))
+        .lcarsFill(theme, fill, lit: !theme.outline, shape)
     }
 }
 
@@ -87,6 +90,7 @@ struct LCascade: View {
     let theme: Theme
     let rows: [String]
     var spacing: CGFloat = 2
+    var alignment: Alignment = .leading
 
     var body: some View {
         VStack(alignment: .leading, spacing: spacing) {
@@ -94,6 +98,7 @@ struct LCascade: View {
                 Text(row.uppercased())
                     .font(lfont(11, 600)).tracking(1.54).lineLimit(1)
                     .foregroundColor(theme(i.isMultiple(of: 2) ? "accent" : "numeral"))
+                    .frame(maxWidth: .infinity, alignment: alignment)
             }
         }
     }
