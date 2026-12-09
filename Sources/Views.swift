@@ -91,137 +91,133 @@ struct Pulse: ViewModifier {
     }
 }
 
-// MARK: - Frame section: rail on the left, optional elbow bars, content on the right
+// MARK: - Frame section: the R2 rail, bars and content
 
+/// One block of the column: a rail panel on the left, its content on the right, and optionally the bar
+/// that opens or closes the frame. The rail carries the frame's outer elbow on the first and last
+/// sections; each bar carries the inner corner where it meets the rail.
 struct LSection<Content: View>: View {
     let theme: Theme
-    let railWidth: CGFloat
+    var railWidth: CGFloat = LCARSSpec.railColumn
     let railHex: String
-    let code: String
+    /// The small code at the top of the rail panel, and the label at its bottom.
+    var code: String? = nil
+    var label = ""
+    /// A short block after the rail panel (AGENDA's 04), or before it on a bottom frame.
     var sub: String? = nil
     var subHex: String? = nil
-    var top = false
-    var bottom = false
-    var barHex: String? = nil
-    var barText = ""
-    var barRight: String? = nil
-    /// Optional 20 pt top bar extending right from the section's rail block (used by MEDIA).
-    var topBarText: String? = nil
-    var pulse = false
-    /// Zeroes inner padding so content meets the rail and bottom bar flush (used by MEDIA's VIDEO view).
+    /// The bar above the body, if this section opens its frame.
+    var topSegments: [LBarSegment] = []
+    /// The bar below the body, if this section closes its frame.
+    var bottomSegments: [LBarSegment] = []
+    /// Round the rail's outer top corner (the first section of a frame).
+    var outerTop = false
+    /// Round the rail's outer bottom corner (the last section of a frame).
+    var outerBottom = false
+    /// Content meets the rail and bar flush (MEDIA's VIDEO view).
     var flush = false
-    /// Tabs under the code on the rail (MEDIA's AUDIO / VIDEO); the elbow moves to a block below them.
+    var pulse = false
+    /// Tabs under the code on the rail (MEDIA's AUDIO / VIDEO).
     var tabs: [RailTab] = []
     @ViewBuilder let content: Content
 
-    private var elbow: CGFloat { LCARSMetrics.elbow }
+    private var elbow: CGFloat { LCARSSpec.outerElbow(rail: railWidth) }
+    private var minHeight: CGFloat { tabs.isEmpty ? 0 : MediaSection.railMinHeight(tabs: tabs.count, elbow: elbow) }
 
     var body: some View {
         HStack(spacing: 0) {
-            Color.clear.frame(width: railWidth)
+            rail.frame(width: railWidth)
             VStack(spacing: 0) {
-                if top {
-                    bar(text: barText, right: barRight)
-                } else if let topBarText {
-                    bar(text: topBarText, right: nil)
-                }
-                content
-                    .padding(.top, flush ? 0 : (top ? 10 : 6))
-                    .padding(.bottom, flush ? 0 : (bottom ? 10 : 6))
-                    .padding(.leading, flush ? 0 : 14)
-                    .padding(.trailing, flush ? 0 : 4)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .modifier(Halo())
-                    .overlay(alignment: .topLeading) {
-                        if top && !theme.outline { InnerCorner(top: true).fill(Color(hex: barHex ?? railHex)).frame(width: LCARSSpec.innerCorner, height: LCARSSpec.innerCorner) }
-                    }
-                    .overlay(alignment: .bottomLeading) {
-                        if bottom && !theme.outline { InnerCorner(top: false).fill(Color(hex: barHex ?? railHex)).frame(width: LCARSSpec.innerCorner, height: LCARSSpec.innerCorner) }
-                    }
-                if bottom { bar(text: barText, right: barRight) }
+                if !topSegments.isEmpty { bar(topSegments) }
+                bodyContent
+                if !bottomSegments.isEmpty { bar(bottomSegments) }
             }
         }
-        .frame(minHeight: MediaSection.railMinHeight(tabs: tabs.count, elbow: elbow))
-        .background(alignment: .leading) { rail.frame(width: railWidth) }
+        .frame(minHeight: minHeight)
     }
 
+    /// The full-height rail block: the outer elbow at the frame's edge, the code and label inset from
+    /// the bar.
     private var rail: some View {
-        VStack(spacing: LCARSSpec.panelGap) {
-            if let sub, bottom { subBlock(sub) }
-            if tabs.isEmpty { codeBlock } else { tabbedRail }
-            if let sub, !bottom { subBlock(sub) }
+        ZStack(alignment: .topLeading) {
+            Color.clear.lcarsFill(theme, railHex, lit: !theme.outline, outerShape)
+            VStack(spacing: LCARSSpec.panelGap) {
+                if let sub, outerBottom { subBlock(sub) }
+                railPanel
+                if let sub, !outerBottom { subBlock(sub) }
+            }
+            .padding(.top, topSegments.isEmpty ? 0 : LCARSSpec.bar)
+            .padding(.bottom, bottomSegments.isEmpty ? 0 : LCARSSpec.bar)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
 
-    private var codeBlock: some View {
-        Text(code)
-            .font(lfont(13, 600)).tracking(0.8).lineLimit(1)
-            .padding(.horizontal, 8)
-            .padding(bottom ? .top : .bottom, 4)
-            .frame(maxWidth: .infinity, minHeight: 24, maxHeight: .infinity, alignment: bottom ? .topTrailing : .bottomTrailing)
-            .surface(theme, railHex, UnevenRoundedRectangle(topLeadingRadius: top ? elbow : 0, bottomLeadingRadius: bottom ? elbow : 0,
-                                                           bottomTrailingRadius: 0, topTrailingRadius: 0))
-            .modifier(Pulse(active: pulse, low: 0.55))
+    private var outerShape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: outerTop ? elbow : 0,
+                               bottomLeadingRadius: outerBottom ? elbow : 0,
+                               bottomTrailingRadius: 0, topTrailingRadius: 0)
     }
 
-    /// The code in a short block, the tabs, then an empty block that carries the elbow.
-    private var tabbedRail: some View {
-        VStack(spacing: MediaSection.gap) {
-            Text(code)
-                .font(lfont(13, 600)).tracking(0.8).lineLimit(1)
-                .padding(.horizontal, 8)
-                .frame(maxWidth: .infinity, minHeight: MediaSection.codeHeight, maxHeight: MediaSection.codeHeight, alignment: .trailing)
-                .surface(theme, railHex, UnevenRoundedRectangle(topLeadingRadius: top ? elbow : 0, bottomLeadingRadius: 0,
-                                                               bottomTrailingRadius: 0, topTrailingRadius: 0))
-            VStack(spacing: MediaSection.gap) {
+    @ViewBuilder
+    private var railPanel: some View {
+        if tabs.isEmpty {
+            LRailPanel(theme: theme, code: code, label: label)
+                .modifier(Pulse(active: pulse, low: 0.55))
+        } else {
+            VStack(spacing: LCARSSpec.panelGap) {
+                LRailPanel(theme: theme, code: code, label: label).frame(height: 44)
                 ForEach(tabs) { tab in
                     Text(tab.label)
-                        .font(lfont(12, 600)).tracking(0.6).lineLimit(1)
+                        .font(lfont(12, 700)).tracking(0.6).lineLimit(1)
                         .padding(.horizontal, 8)
-                        .frame(maxWidth: .infinity, minHeight: MediaSection.tabHeight, maxHeight: MediaSection.tabHeight, alignment: .trailing)
-                        .surface(theme, theme.hexValue(tab.active ? tab.activeHex : "pill"))
+                        .frame(maxWidth: .infinity, minHeight: 20, maxHeight: 20, alignment: .trailing)
+                        .lcarsFill(theme, theme.hexValue(tab.active ? tab.activeHex : "pill"),
+                                   lit: !theme.outline, Rectangle())
                 }
+                .background(GeometryReader { g in
+                    Color.clear.preference(key: RailTabsFrame.self, value: g.frame(in: .named(RootView.space)))
+                })
             }
-            .background(GeometryReader { g in
-                Color.clear.preference(key: RailTabsFrame.self, value: g.frame(in: .named(RootView.space)))
-            })
-            Color.clear
-                .frame(maxWidth: .infinity, minHeight: bottom ? elbow : 0, maxHeight: .infinity)
-                .surface(theme, railHex, UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: bottom ? elbow : 0,
-                                                               bottomTrailingRadius: 0, topTrailingRadius: 0))
+            .modifier(Pulse(active: pulse, low: 0.55))
         }
-        .modifier(Pulse(active: pulse, low: 0.55))
     }
 
     private func subBlock(_ text: String) -> some View {
         Text(text)
-            .font(lfont(12, 600))
+            .font(lfont(12, 700))
             .padding(.horizontal, 8).padding(.bottom, 3)
             .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22, alignment: .bottomTrailing)
-            .surface(theme, subHex ?? theme.hexValue("cap"))
+            .lcarsFill(theme, subHex ?? theme.hexValue("cap"), lit: !theme.outline, Rectangle())
     }
 
-    private func bar(text: String, right: String?) -> some View {
-        let hex = barHex ?? railHex
-        return HStack(spacing: 4) {
-            Text(text)
-                .font(lfont(13, 600)).tracking(1).lineLimit(1)
-                .padding(.leading, 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .surface(theme, hex)
-            if let right {
-                Text(right)
-                    .font(lfont(13, 600)).tracking(1).lineLimit(1).fixedSize()
-                    .padding(.horizontal, 10)
-                    .frame(maxHeight: .infinity)
-                    .surface(theme, hex)
+    private var bodyContent: some View {
+        content
+            .padding(.top, flush ? 0 : (topSegments.isEmpty ? 6 : 10))
+            .padding(.bottom, flush ? 0 : (bottomSegments.isEmpty ? 6 : 10))
+            .padding(.leading, flush ? 0 : LCARSSpec.contentInset)
+            .padding(.trailing, flush ? 0 : 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .modifier(Halo())
+            .overlay(alignment: .topLeading) {
+                if !topSegments.isEmpty && !theme.outline {
+                    InnerCorner(top: true).fill(Color(hex: theme.hexValue(topSegments[0].role)))
+                        .frame(width: LCARSSpec.innerCorner, height: LCARSSpec.innerCorner)
+                }
             }
-            Color.clear.frame(width: LCARSSpec.capMinWidth)
-                .surface(theme, theme.hexValue("cap"),
-                         UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0, bottomTrailingRadius: LCARSMetrics.capRadius, topTrailingRadius: LCARSMetrics.capRadius))
-        }
-        .frame(height: LCARSSpec.bar)
-        .modifier(Pulse(active: pulse, low: 0.55))
+            .overlay(alignment: .bottomLeading) {
+                if !bottomSegments.isEmpty && !theme.outline {
+                    InnerCorner(top: false).fill(Color(hex: theme.hexValue(bottomSegments[0].role)))
+                        .frame(width: LCARSSpec.innerCorner, height: LCARSSpec.innerCorner)
+                }
+            }
+    }
+
+    private func bar(_ segments: [LBarSegment]) -> some View {
+        LBarSegments(theme: theme,
+                     segments: segments + [LBarSegment("", role: "cap", width: LCARSSpec.capMinWidth)],
+                     leadingCap: false, trailingCap: true)
+            .frame(height: LCARSSpec.bar)
+            .modifier(Pulse(active: pulse, low: 0.55))
     }
 }
 
@@ -258,80 +254,134 @@ struct RootView: View {
             case .nominal: return nil
             }
         }()
+        let media = model.showMedia
+        let tasks = model.showTasks
+        let enabled: [Int] = [
+            cfg.atmosEnabled ? 0 : nil,
+            cfg.claudeEnabled ? 1 : nil,
+            model.showAntigravity ? 2 : nil,
+            model.showComms ? 3 : nil,
+            4,
+            tasks ? 5 : nil,
+            media ? 6 : nil,
+        ].compactMap { $0 }
+        let firstMain = enabled.first ?? 4
+        let lastMain = enabled.last ?? 4
+        let stardateBar = "STARDATE \(stardate(model.now))"
+        let bottomBar = [
+            LBarSegment(stardateBar, role: "railAgenda"),
+            LBarSegment("READY ROOM", role: "cap", width: 96),
+        ]
+        let mainTopBar = [
+            LBarSegment("OPERATIONS", role: "railAgenda"),
+            LBarSegment("", role: "accent", width: 24),
+            LBarSegment("", role: "cap", width: 44),
+            LBarSegment("", role: "railAgenda", width: 44),
+        ]
 
         VStack(spacing: LCARSSpec.panelGap) {
-            LSection(theme: t, railWidth: rw, railHex: alertHex ?? t.hexValue("railTop"), code: "01", top: true,
-                     barText: isRed ? "RED ALERT" : alertHex != nil ? "CONDITION AMBER" : "OPERATIONS",
-                     barRight: cfg.registry, pulse: isRed) {
+            // 01: the chrono's top frame, its elbow curving down into the condition bar.
+            LSection(theme: t, railWidth: rw, railHex: alertHex ?? t.hexValue("railTop"),
+                     code: ColumnChrome.clockDigits(model.now), label: "01",
+                     bottomSegments: [
+                        LBarSegment(isRed ? "RED ALERT" : alertHex != nil ? "CONDITION AMBER" : "OPERATIONS",
+                                    role: isRed ? "alert" : alertHex != nil ? "warn" : "railTop"),
+                        LBarSegment(cfg.registry, role: "railCore", width: 96),
+                     ],
+                     outerTop: true, pulse: isRed) {
                 ChronoPanel(model: model)
             }
             .fixedSize(horizontal: false, vertical: true)
 
-            if cfg.atmosEnabled {
-                LSection(theme: t, railWidth: rw, railHex: isRed ? t.hexValue("alert") : (alertHex ?? t.hexValue("railAtmos")),
-                         code: "ATMOS", pulse: isRed) {
-                    AtmosPanel(model: model)
+            // The main frame: its top elbow takes ATMOS's rail color and its sections hang off it.
+            VStack(spacing: LCARSSpec.panelGap) {
+                if cfg.atmosEnabled {
+                    LSection(theme: t, railWidth: rw,
+                             railHex: isRed ? t.hexValue("alert") : (alertHex ?? t.hexValue("railAtmos")),
+                             code: "02-0045", label: "ATMOS",
+                             topSegments: firstMain == 0 ? mainTopBar : [],
+                             bottomSegments: lastMain == 0 ? bottomBar : [],
+                             outerTop: firstMain == 0, outerBottom: lastMain == 0, pulse: isRed) {
+                        AtmosPanel(model: model)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .fixedSize(horizontal: false, vertical: true)
-            }
 
-            if cfg.claudeEnabled {
-                LSection(theme: t, railWidth: rw, railHex: t.hexValue("railCore"), code: "CLAUDE") {
-                    ClaudePanel(model: model)
+                if cfg.claudeEnabled {
+                    LSection(theme: t, railWidth: rw, railHex: t.hexValue("railCore"),
+                             code: "03-1701", label: "CLAUDE",
+                             topSegments: firstMain == 1 ? mainTopBar : [],
+                             bottomSegments: lastMain == 1 ? bottomBar : [],
+                             outerTop: firstMain == 1, outerBottom: lastMain == 1) {
+                        ClaudePanel(model: model)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .fixedSize(horizontal: false, vertical: true)
-            }
 
-            if model.showAntigravity {
-                LSection(theme: t, railWidth: rw, railHex: t.hexValue("cap"), code: "AGY") {
-                    AntigravityPanel(model: model)
+                if model.showAntigravity {
+                    LSection(theme: t, railWidth: rw, railHex: t.hexValue("cap"),
+                             code: "04-2601", label: "AGY",
+                             topSegments: firstMain == 2 ? mainTopBar : [],
+                             bottomSegments: lastMain == 2 ? bottomBar : [],
+                             outerTop: firstMain == 2, outerBottom: lastMain == 2) {
+                        AntigravityPanel(model: model)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .fixedSize(horizontal: false, vertical: true)
-            }
 
-            if model.showComms {
-                // Below the AI agents, above the agenda. The TALK button and status are drawn by CommsSlotWindow over
-                // this section's slot.
-                LSection(theme: t, railWidth: rw, railHex: t.hexValue("railCore"), code: "COMMS") {
-                    CommsSlot()
+                if model.showComms {
+                    // Below the AI agents, above the agenda. The TALK button and status are drawn by
+                    // CommsSlotWindow over this section's slot.
+                    LSection(theme: t, railWidth: rw, railHex: t.hexValue("accent"), label: "COMMS",
+                             topSegments: firstMain == 3 ? mainTopBar : [],
+                             bottomSegments: lastMain == 3 ? bottomBar : [],
+                             outerTop: firstMain == 3, outerBottom: lastMain == 3) {
+                        CommsSlot()
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .fixedSize(horizontal: false, vertical: true)
-            }
 
-            // The last section carries the bottom elbow and the stardate bar.
-            let media = model.showMedia
-            let tasks = model.showTasks
-            let stardateBar = "STARDATE \(stardate(model.now))"
-            LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAgenda"), code: "AGENDA",
-                     sub: "04", subHex: t.hexValue("subAgenda"), bottom: !media && !tasks,
-                     barHex: t.hexValue("railAgenda"), barText: stardateBar, barRight: "READY ROOM") {
-                AgendaPanel(model: model)
+                LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAgenda"),
+                         code: "06-1206", label: "AGENDA", sub: "04", subHex: t.hexValue("subAgenda"),
+                         topSegments: firstMain == 4 ? mainTopBar : [],
+                         bottomSegments: lastMain == 4 ? bottomBar : [],
+                         outerTop: firstMain == 4, outerBottom: lastMain == 4) {
+                    AgendaPanel(model: model)
+                }
+                .frame(maxHeight: .infinity)
+
+                if tasks {
+                    // The rows are drawn by TodoRowsWindow over this section's slot.
+                    LSection(theme: t, railWidth: rw, railHex: t.hexValue("railCore"),
+                             code: "07-0007", label: "TASKS",
+                             topSegments: firstMain == 5 ? mainTopBar : [],
+                             bottomSegments: lastMain == 5 ? bottomBar : [],
+                             outerTop: firstMain == 5, outerBottom: lastMain == 5) {
+                        TodoSlot(model: model)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if media {
+                    // The AUDIO / VIDEO (and DECK in VIDEO mode) tabs are drawn here; MediaTabsWindow
+                    // takes their clicks.
+                    let tabs = [
+                        RailTab(label: "AUDIO", active: cfg.media == .audio),
+                        RailTab(label: "VIDEO", active: cfg.media == .video),
+                    ] + (cfg.media == .video ? [RailTab(label: "DECK", active: model.deckOpen, activeHex: "pillNext")] : [])
+                    LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAtmos"),
+                             code: "08-0405", label: cfg.media.tab,
+                             topSegments: firstMain == 6 ? mainTopBar : [],
+                             bottomSegments: lastMain == 6 ? bottomBar : [],
+                             outerTop: firstMain == 6, outerBottom: lastMain == 6,
+                             flush: true, tabs: tabs) {
+                        MediaPanel(model: model)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
             }
+            .padding(.top, LCARSSpec.frameDivider - LCARSSpec.panelGap)
             .frame(maxHeight: .infinity)
-
-            if tasks {
-                // The rows are drawn by TodoRowsWindow over this section's slot.
-                LSection(theme: t, railWidth: rw, railHex: t.hexValue("railCore"), code: "TASKS", bottom: !media,
-                         barText: stardateBar, barRight: "READY ROOM") {
-                    TodoSlot(model: model)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if media {
-                // No barHex: the elbow and stardate bar take the rail's color, as the agenda's do.
-                // The AUDIO / VIDEO (and DECK in VIDEO mode) tabs are drawn here; MediaTabsWindow takes their clicks.
-                let tabs = [
-                    RailTab(label: "AUDIO", active: cfg.media == .audio),
-                    RailTab(label: "VIDEO", active: cfg.media == .video),
-                ] + (cfg.media == .video ? [RailTab(label: "DECK", active: model.deckOpen, activeHex: "pillNext")] : [])
-                LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAtmos"), code: "MEDIA", bottom: true,
-                         barText: stardateBar, barRight: "READY ROOM",
-                         topBarText: cfg.media == .video ? "PLEX" : "SPOTIFY", flush: true, tabs: tabs) {
-                    MediaPanel(model: model)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
         }
         .foregroundColor(t("text"))
         .padding(PanelBackdrop.inset(cfg))
@@ -365,30 +415,57 @@ struct ChronoPanel: View {
         let t = model.theme
         let now = model.now
         let c = parts(now)
-        let date = "\(dow(now)) \(p2(c.day ?? 1)) \(MON[max(0, (c.month ?? 1) - 1)]) "
+        let date = "\(dow(now)) \(p2(c.day ?? 1)) \(MON[max(0, (c.month ?? 1) - 1)])"
+        let week = ColumnChrome.weekNumber(now)
 
-        HStack(alignment: .center, spacing: 12) {
-            Text(clockText(now, model.cfg.hour24))
-                .font(lfont(44)).tracking(0.8).fixedSize()
-            VStack(alignment: .leading, spacing: 2) {
-                (Text(date).foregroundColor(t("accent")) + Text(String(c.year ?? 0)).foregroundColor(t("dim")))
-                    .font(lfont(15)).tracking(0.9).lineLimit(1)
-                if let cur = model.currentEvent {
-                    Text("IN PROGRESS · \(duration(cur.end.timeIntervalSince(now))) LEFT")
-                        .font(lfont(10)).tracking(1).foregroundColor(t("dim")).lineLimit(1)
-                    Text(cur.title.uppercased()).font(lfont(14)).foregroundColor(t("accent")).lineLimit(1)
-                } else if let next = model.nextEvent {
-                    Text("NEXT · T-\(duration(next.start.timeIntervalSince(now)))")
-                        .font(lfont(10)).tracking(1).foregroundColor(t("dim")).lineLimit(1)
-                    Text(next.title.uppercased()).font(lfont(14)).foregroundColor(t("info")).lineLimit(1)
-                } else {
-                    Text("NO SCHEDULED ENGAGEMENTS").font(lfont(14)).foregroundColor(t("dim")).lineLimit(1)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text(clockText(now, model.cfg.hour24))
+                    .font(lfont(65)).tracking(0.8).foregroundColor(t("numeral")).fixedSize()
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(date).font(lfont(22)).tracking(0.9).foregroundColor(t("accent")).lineLimit(1)
+                    Text("\(String(c.year ?? 0)) · WEEK \(week)")
+                        .font(lfont(12)).tracking(1).foregroundColor(t("labelHi")).lineLimit(1)
                 }
+                Spacer(minLength: 0)
             }
-            .padding(.leading, 8)
-            .overlay(alignment: .leading) { Rectangle().fill(t("line")).frame(width: 3) }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            if let cur = model.currentEvent {
+                Text("IN PROGRESS · \(duration(cur.end.timeIntervalSince(now))) LEFT")
+                    .font(lfont(10, 700)).tracking(1).foregroundColor(t("labelHi")).lineLimit(1)
+                Text(cur.title.uppercased()).font(lfont(15, 600)).foregroundColor(t("accent")).lineLimit(1)
+            } else if let next = model.nextEvent {
+                Text("NEXT · T-\(duration(next.start.timeIntervalSince(now)))")
+                    .font(lfont(10, 700)).tracking(1).foregroundColor(t("labelHi")).lineLimit(1)
+                Text(next.title.uppercased()).font(lfont(15, 600)).foregroundColor(t("info")).lineLimit(1)
+            } else {
+                Text("NO SCHEDULED ENGAGEMENTS").font(lfont(14)).foregroundColor(t("dim")).lineLimit(1)
+            }
+            LCascade(theme: t, rows: cascade(now: now, week: week), alignment: .trailing)
+                .padding(.top, 4)
         }
+    }
+
+    /// The chrono's data cascade: every token is live, from the stardate and clock to the rail codes
+    /// and the meters' percentages. No filler.
+    private func cascade(now: Date, week: Int) -> [String] {
+        var tokens = [stardate(now).replacingOccurrences(of: ".", with: ""),
+                      model.cfg.registry.filter(\.isNumber),
+                      "0045", "1701", "2601", "1206", "0007", "0405",
+                      ColumnChrome.clockDigits(now), "\(week)"]
+        if let u = model.usage {
+            if let s = u.session { tokens.append("\(Int(s.utilization.rounded()))") }
+            if let w = u.weekly { tokens.append("\(Int(w.utilization.rounded()))") }
+        }
+        if let a = model.antigravity {
+            for g in a.groups.prefix(2) {
+                if let s = g.session { tokens.append("\(Int(s.used.rounded()))") }
+                if let w = g.weekly { tokens.append("\(Int(w.used.rounded()))") }
+            }
+        }
+        if let cur = model.currentEvent {
+            tokens.append("\(max(0, Int(cur.end.timeIntervalSince(now) / 60)))")
+        }
+        return ColumnChrome.cascadeRows(tokens)
     }
 }
 
@@ -433,16 +510,16 @@ struct AtmosPanel: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .center, spacing: 10) {
                     HStack(alignment: .top, spacing: 1) {
-                        Text(temp.map { "\(Int($0.rounded()))" } ?? "–").font(lfont(38))
-                        Text("°").font(lfont(16)).foregroundColor(t("info"))
+                        Text(temp.map { "\(Int($0.rounded()))" } ?? "–")
+                            .font(lfont(54)).foregroundColor(t("numeral"))
+                        Text("°").font(lfont(20)).foregroundColor(t("info"))
                     }
                     .fixedSize()
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 5) {
-                            Image(systemName: Weather.symbol(f?.code, day: f?.isDay ?? true)).font(.system(size: 13))
-                            Text((f?.code.flatMap { Weather.wmo[$0] } ?? "").uppercased()).font(lfont(15))
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Text((f?.code.flatMap { Weather.wmo[$0] } ?? "–").uppercased()).font(lfont(18))
                             if let hi, let lo, hi.isFinite, lo.isFinite {
-                                Text("H \(Int(hi.rounded()))° L \(Int(lo.rounded()))°").font(lfont(12)).foregroundColor(t("text"))
+                                Text("H \(Int(hi.rounded()))° L \(Int(lo.rounded()))°").font(lfont(13)).foregroundColor(t("text"))
                             }
                         }
                         .foregroundColor(t("info")).lineLimit(1)
@@ -453,14 +530,14 @@ struct AtmosPanel: View {
                 if !hours.isEmpty {
                     HStack(spacing: 3) {
                         ForEach(hours, id: \.at) { h in
-                            HStack(spacing: 3) {
-                                Text(p2(parts(h.at).hour ?? 0)).font(lfont(10)).foregroundColor(t("dim"))
-                                Image(systemName: Weather.symbol(h.code, day: h.isDay)).font(.system(size: 9)).foregroundColor(t("info"))
-                                Text("\(Int(h.temp.rounded()))°").font(lfont(12))
+                            VStack(spacing: 3) {
+                                RoundedRectangle(cornerRadius: 2).fill(t("lineDim")).frame(height: 4)
+                                HStack(spacing: 3) {
+                                    Text(p2(parts(h.at).hour ?? 0)).font(lfont(10)).foregroundColor(t("dim"))
+                                    Text("\(Int(h.temp.rounded()))°").font(lfont(12))
+                                }
                             }
                             .frame(maxWidth: .infinity)
-                            .padding(.top, 4)
-                            .overlay(alignment: .top) { Rectangle().fill(t("lineDim")).frame(height: 3) }
                         }
                     }
                 }
@@ -614,7 +691,7 @@ struct UsageMeter: View {
                     Text("↻ " + reset).font(lfont(10)).foregroundColor(t("dim")).lineLimit(1)
                 }
                 Spacer(minLength: 2)
-                Text("\(Int(used.rounded()))%").font(lfont(17)).foregroundColor(color).fixedSize()
+                Text("\(Int(used.rounded()))%").font(lfont(22)).foregroundColor(color).fixedSize()
             }
             Meter(percent: used, color: color, off: t("dim").opacity(0.28),
                   marker: model.cfg.paceEnabled ? expected : nil, markerColor: t("text"))
@@ -860,8 +937,8 @@ struct AgendaPanel: View {
 
     private func header(day: Date, label: String, color: Color, t: Theme) -> some View {
         HStack(spacing: 8) {
-            Text(label).font(lfont(15, 600)).tracking(0.9).foregroundColor(color).fixedSize()
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(height: 4)
+            Text(label).font(lfont(17)).tracking(0.9).foregroundColor(color).fixedSize()
+            RoundedRectangle(cornerRadius: 3).fill(color).frame(height: 6)
             if let fc = model.dayForecast(day), fc.hi.isFinite, fc.lo.isFinite {
                 HStack(spacing: 4) {
                     Image(systemName: Weather.symbol(fc.code)).font(.system(size: 10))
@@ -884,10 +961,10 @@ struct AgendaPanel: View {
 
         return HStack(spacing: 8) {
             LPill(theme: t, label: join ? "JOIN" : e.allDay ? "ALL" : hhmm(e.start, h24),
-                  role: pillRole, height: 21, width: 52)
+                  role: pillRole, height: 20, width: 54)
                 .modifier(Pulse(active: join, low: 0.35, period: 0.5))
             Text(e.title.isEmpty ? "(NO TITLE)" : e.title.uppercased())
-                .font(lfont(16)).italic(tentative)
+                .font(lfont(15)).italic(tentative)
                 .foregroundColor(isNow ? t("accent") : t("text"))
                 .lineLimit(1).truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
