@@ -13,13 +13,22 @@ final class TerminalSession: ObservableObject {
     var onClose: (() -> Void)?
     var onFocusRequest: (() -> Void)?
     weak var flyout: TerminalFlyoutWindow?
+    /// The running program's OSC 0/2 window title, empty when it hasn't set one.
+    private(set) var title = ""
+
+    var isRunning: Bool { state.isRunning }
 
     init() {
         let screen = TerminalScreen(cols: 96, rows: 32)
         screen.setCursorVisible(true)
         let emulator = TerminalEmulator(screen: screen)
         self.emulator = emulator
-        emulator.onScreenUpdate = { [weak self] in self?.objectWillChange.send() }
+        emulator.onScreenUpdate = { [weak self] in
+            guard let self else { return }
+            let next = self.screen.title
+            if next != self.title { self.title = next }
+            self.objectWillChange.send()
+        }
         emulator.setOnClose { [weak self] in
             guard let self, self.state.close() else { return }
             self.onClose?()
@@ -79,7 +88,7 @@ final class TerminalSession: ObservableObject {
         return gridSize(forViewport: content, screenScale: screenScale)
     }
 
-    func start(home: String, argv: [String] = QuickTerminalKind.tui.argv) {
+    func start(home: String, argv: [String] = ["/bin/zsh", "-l", "-i"]) {
         guard state.start() else { return }
         do {
             try emulator.start(home: home, cols: pendingCols, rows: pendingRows, argv: argv)

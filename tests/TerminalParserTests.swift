@@ -8,6 +8,8 @@ let terminalParserTests: [(String, () throws -> Void)] = [
     ("testSplitUTF8", testParserSplitUTF8),
     ("testSplitCSI", testParserSplitCSI),
     ("testSplitOSC", testParserSplitOSC),
+    ("testOSCTitles", testParserOSCTitles),
+    ("testOSCTitleSplitAndST", testParserOSCTitleSplitAndST),
     ("testScrollRegion", testParserScrollRegion),
     ("testAlternateScreen", testParserAlternateScreen),
     ("testCursorVisibility", testParserCursorVisibility),
@@ -83,6 +85,29 @@ func testParserSplitOSC() {
     parser.feed(Data("title\u{0007}".utf8))
     parser.feed(Data("x".utf8))
     check(screen.cellAt(row: 0, col: 0)?.char == "x", "osc consumed")
+}
+
+/// OSC 0 and 2 name the window; the tab strip shows it. OSC 1 is icon-only and everything else is ignored.
+func testParserOSCTitles() {
+    let named = parse("\u{001B}]0;claude\u{0007}x")
+    check(named.title == "claude", "OSC 0 sets the title: \(named.title)")
+    check(named.cellAt(row: 0, col: 0)?.char == "x", "the payload is consumed")
+    let titled = parse("\u{001B}]2;zsh\u{0007}")
+    check(titled.title == "zsh", "OSC 2 sets the title: \(titled.title)")
+    let iconOnly = parse("\u{001B}]1;icon\u{0007}y")
+    check(iconOnly.title == "", "OSC 1 is icon-only and ignored: \(iconOnly.title)")
+    let other = parse("\u{001B}]7;file:///tmp\u{0007}z")
+    check(other.title == "", "other OSC commands don't rename the tab: \(other.title)")
+    let noisy = parse("\u{001B}]2;  hi\u{0001} there  \u{0007}")
+    check(noisy.title == "hi there", "control characters are stripped and the title trimmed: \(noisy.title)")
+}
+
+func testParserOSCTitleSplitAndST() {
+    let screen = TerminalScreen(cols: 80, rows: 24)
+    let parser = TerminalParser(screen: screen)
+    parser.feed(Data("\u{001B}]2;josh@ho".utf8))
+    parser.feed(Data("st: ~\u{001B}\\".utf8))
+    check(screen.title == "josh@host: ~", "a split OSC title with an ST terminator lands whole: \(screen.title)")
 }
 
 func testParserScrollRegion() {

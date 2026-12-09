@@ -215,13 +215,28 @@ final class TerminalParser {
         while i < buffer.count {
             let b = buffer[i]
             // Returned counts are relative to `base`.
-            if b == 0x07 { return i + 1 - base }
+            if b == 0x07 {
+                applyOSC(buffer[(base + 2)..<i])
+                return i + 1 - base
+            }
             if b == 0x1B && i + 1 < buffer.count && buffer[i + 1] == 0x5C {
+                applyOSC(buffer[(base + 2)..<i])
                 return i + 2 - base
             }
             i += 1
         }
         return nil
+    }
+
+    /// OSC 0 names both the icon and the window; OSC 2 names the window alone. The rest (colors, cwd,
+    /// clipboard and so on) are consumed silently, as before.
+    private func applyOSC(_ payload: ArraySlice<UInt8>) {
+        guard let separator = payload.firstIndex(of: 0x3B) else { return }
+        let command = String(decoding: payload[payload.startIndex..<separator], as: UTF8.self)
+        guard command == "0" || command == "2" else { return }
+        let raw = String(decoding: payload[(separator + 1)...], as: UTF8.self)
+        let clean = raw.filter { !$0.unicodeScalars.contains { $0.properties.generalCategory == .control } }
+        screen.setTitle(clean.trimmingCharacters(in: .whitespaces))
     }
 
     private func processUntilST(prefix: Int, at base: Int) -> Int? {

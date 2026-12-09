@@ -192,13 +192,15 @@ struct TerminalFlyoutOfflineScene: View {
     /// `.underlay` draws just the glass, `.content` the frame and terminal; the renderer composites them.
     var layer = GlassLayer.content
     private let state: TerminalFlyoutState
-    private let session: TerminalSession
+    private let tabs: TerminalTabsModel
 
     init(model: Model, layer: GlassLayer = .content, pinned: Bool = false) {
         self.model = model
         self.layer = layer
-        session = TerminalSession()
+        let session = TerminalSession()
         TerminalDemo.load(session.screen)
+        tabs = TerminalTabsModel()
+        tabs.adopt(session)
         state = TerminalFlyoutState()
         state.pinned = pinned
         state.phase = .open
@@ -209,7 +211,7 @@ struct TerminalFlyoutOfflineScene: View {
     }
 
     var body: some View {
-        TerminalFlyoutRoot(model: model, state: state, session: session, layer: layer)
+        TerminalFlyoutRoot(model: model, state: state, tabs: tabs, layer: layer)
             .frame(width: Self.size.width, height: Self.size.height)
             .background { if layer == .underlay { TerminalRenderWallpaper() } }
     }

@@ -50,7 +50,7 @@ struct CommsSidePanelRoot: View {
     /// The ops sub-panel's model, for its OPS pill. Nil where there's no sub-panel to open.
     var daxPanel: DaxPanelModel? = nil
     var layer = GlassLayer.inline
-    var onQuickTerminal: (QuickTerminalKind) -> Void = { _ in }
+    var onQuickTerminal: () -> Void = {}
     var onMissionLogs: () -> Void = {}
 
     var body: some View {
@@ -84,7 +84,8 @@ struct CommsSidePanelRoot: View {
                         }
                         .modifier(SidePanelReveal(section: CommsSidePanelMetrics.quickIndex - 1, revealed: state.revealed))
                         RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "QUICK") {
-                            QuickAccessButtons(theme: t, statuses: state.quickTerminals,
+                            QuickAccessButtons(theme: t, status: state.quickTerminal,
+                                               tabCount: state.quickTerminalTabs,
                                                onQuickTerminal: onQuickTerminal)
                         }
                         .modifier(SidePanelReveal(section: CommsSidePanelMetrics.quickIndex, revealed: state.revealed))
@@ -299,43 +300,34 @@ private struct PanelVisualizer: View {
     }
 }
 
-/// The QUICK section's launcher pills: the TUI terminal, Claude Code, Gemini and OpenCode. Each opens its own
-/// terminal, and its style says where that session stands: highlighted while open, blue while running minimized,
-/// neutral when there's none. They wrap onto another row when the panel is too narrow for the next pill.
+/// The QUICK section's TUI pill. Its style says where the pane stands: highlighted while open, blue while
+/// running minimized, neutral when there's none. It also holds the anchor the pane's connector arm follows.
 struct QuickAccessButtons: View {
     let theme: Theme
-    var statuses: [QuickTerminalKind: QuickTerminalStatus] = [:]
-    var onQuickTerminal: (QuickTerminalKind) -> Void = { _ in }
+    var status: QuickTerminalStatus = .idle
+    var tabCount = 0
+    var onQuickTerminal: () -> Void = {}
     @Environment(\.glassLayer) private var glassLayer
 
-    var body: some View {
-        QuickPillFlow(spacing: 6) {
-            ForEach(QuickTerminalKind.allCases, id: \.self) { kind in
-                pill(kind)
-            }
-        }
-    }
+    private var label: String { tabCount > 1 ? "TUI \(tabCount)" : "TUI" }
 
-    private func pill(_ kind: QuickTerminalKind) -> some View {
-        let status = statuses[kind] ?? .idle
-        return TodoPill(theme: theme, label: kind.label, hex: hex(status), on: status != .idle) {
-            onQuickTerminal(kind)
+    var body: some View {
+        TodoPill(theme: theme, label: label, hex: hex, on: status != .idle) {
+            onQuickTerminal()
         }
-        .help(tooltip(kind, status))
+        .help(tooltip)
         .fixedSize()
         .background {
-            if kind == .tui {
-                // The terminal flyout's connector arm anchors to the TUI pill's midpoint.
-                GeometryReader { geo in
-                    Color.clear.preference(key: TUIAnchorKey.self,
-                                           value: glassLayer == .underlay
-                                               ? nil : geo.frame(in: .named(CommsSidePanelRoot.space)).midY)
-                }
+            // The terminal flyout's connector arm anchors to the TUI pill's midpoint.
+            GeometryReader { geo in
+                Color.clear.preference(key: TUIAnchorKey.self,
+                                       value: glassLayer == .underlay
+                                           ? nil : geo.frame(in: .named(CommsSidePanelRoot.space)).midY)
             }
         }
     }
 
-    private func hex(_ status: QuickTerminalStatus) -> String {
+    private var hex: String {
         switch status {
         case .open: return theme.hexValue("pillNow")
         case .minimized: return theme.hexValue("pillNext")
@@ -343,65 +335,12 @@ struct QuickAccessButtons: View {
         }
     }
 
-    private func tooltip(_ kind: QuickTerminalKind, _ status: QuickTerminalStatus) -> String {
+    private var tooltip: String {
         switch status {
-        case .open: return "\(kind.tooltip). Click to minimize"
-        case .minimized: return "\(kind.tooltip). Running in the background; click to restore"
-        case .idle: return kind.tooltip
+        case .open: return "TUI pane open. Click to minimize"
+        case .minimized: return "TUI running in the background; click to restore"
+        case .idle: return "Open the TUI pane"
         }
-    }
-}
-
-/// Lays pills left to right, wrapping onto a new row when the next one doesn't fit the available width.
-struct QuickPillFlow: Layout {
-    var spacing: CGFloat = 6
-    var rowSpacing: CGFloat = 6
-
-    private struct Row {
-        var indices: [Int] = []
-        var width: CGFloat = 0
-        var height: CGFloat = 0
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let rows = rows(subviews, width: proposal.width ?? .infinity)
-        let height = rows.reduce(0) { $0 + $1.height } + rowSpacing * CGFloat(max(0, rows.count - 1))
-        return CGSize(width: proposal.width ?? rows.map(\.width).max() ?? 0, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for row in rows(subviews, width: bounds.width) {
-            var x = bounds.minX
-            for index in row.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
-                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-                x += size.width + spacing
-            }
-            y += row.height + rowSpacing
-        }
-    }
-
-    private func rows(_ subviews: Subviews, width: CGFloat) -> [Row] {
-        var rows: [Row] = []
-        var row = Row()
-        for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
-            let needed = row.indices.isEmpty ? size.width : row.width + spacing + size.width
-            if !row.indices.isEmpty && needed > width {
-                rows.append(row)
-                row = Row()
-                row.indices = [index]
-                row.width = size.width
-                row.height = size.height
-            } else {
-                row.indices.append(index)
-                row.width = needed
-                row.height = max(row.height, size.height)
-            }
-        }
-        if !row.indices.isEmpty { rows.append(row) }
-        return rows
     }
 }
 

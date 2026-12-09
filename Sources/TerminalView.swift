@@ -70,6 +70,9 @@ final class TerminalKeyView: NSView {
     var screen: TerminalScreen?
     var send: ((Data) -> Void)?
     var close: (() -> Void)?
+    var newTab: (() -> Void)?
+    var selectTab: ((Int) -> Void)?
+    var cycleTab: ((Int) -> Void)?
     var bracketedPaste = false
     /// Draw over the glass underlay. Off: paint a dark backing so text stays readable.
     var overGlass = true
@@ -168,14 +171,29 @@ final class TerminalKeyView: NSView {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return false }
-        if event.modifierFlags.contains(.command) {
-            switch event.keyCode {
-            case 0x0D: // ⌘W
-                close?()
-                return true
-            default:
-                break
-            }
+        guard event.modifierFlags.contains(.command) else { return false }
+        switch event.keyCode {
+        case 0x0D: // ⌘W: the current tab, not the whole pane
+            close?()
+            return true
+        case 0x11: // ⌘T
+            newTab?()
+            return true
+        case 0x21: // ⌘⇧[ previous tab
+            guard event.modifierFlags.contains(.shift) else { return false }
+            cycleTab?(-1)
+            return true
+        case 0x1E: // ⌘⇧] next tab
+            guard event.modifierFlags.contains(.shift) else { return false }
+            cycleTab?(1)
+            return true
+        default:
+            break
+        }
+        // ⌘1-9: the nth tab from the left.
+        if let characters = event.charactersIgnoringModifiers, let n = Int(characters), (1...9).contains(n) {
+            selectTab?(n)
+            return true
         }
         return false
     }
@@ -477,6 +495,9 @@ struct TerminalView: NSViewRepresentable {
     /// The terminal sits on the glass underlay; glass off keeps its own dark backing.
     var overGlass = true
     var onClose: (() -> Void)?
+    var onNewTab: (() -> Void)?
+    var onSelectTab: ((Int) -> Void)?
+    var onCycleTab: ((Int) -> Void)?
 
     func makeNSView(context: Context) -> TerminalKeyView {
         let view = TerminalKeyView()
@@ -485,6 +506,9 @@ struct TerminalView: NSViewRepresentable {
         view.overGlass = overGlass
         view.send = { [weak session] in session?.send($0) }
         view.close = onClose
+        view.newTab = onNewTab
+        view.selectTab = onSelectTab
+        view.cycleTab = onCycleTab
         session.flyout?.setViewRef(view)
         return view
     }
@@ -493,6 +517,10 @@ struct TerminalView: NSViewRepresentable {
         nsView.screen = session.screen
         nsView.bracketedPaste = bracketedPaste
         nsView.overGlass = overGlass
+        nsView.close = onClose
+        nsView.newTab = onNewTab
+        nsView.selectTab = onSelectTab
+        nsView.cycleTab = onCycleTab
         nsView.setNeedsDisplay(nsView.bounds)
     }
 }

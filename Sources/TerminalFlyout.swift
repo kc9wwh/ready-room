@@ -13,14 +13,14 @@ final class TerminalFlyoutState: ObservableObject, FlyoutAnimating {
     @Published var pinned = false
 }
 
+/// The one TUI pane: a single flyout hosting every shell tab. Tabs are live PTYs of their own, so
+/// shrinking the pane or switching tabs never ends one.
 @MainActor
 final class TerminalFlyoutWindow {
     private let model: Model
     private let state: TerminalFlyoutState
     private let window: FlyoutWindow
-    private let session: TerminalSession
-    /// What this flyout runs: the plain shell, or one of the CLI quick launches.
-    let kind: QuickTerminalKind
+    let tabs: TerminalTabsModel
     private var shown = false
     private var viewRef: TerminalKeyView?
     private var retainedUntilClosed: TerminalFlyoutWindow?
@@ -29,21 +29,26 @@ final class TerminalFlyoutWindow {
     var onClose: (() -> Void)?
     var onMinimize: (() -> Void)?
     var onPinChange: ((Bool) -> Void)?
+    /// The tab count changed, for the QUICK pill.
+    var onTabsChange: ((Int) -> Void)?
 
     var isOpen: Bool { window.isOpen }
     var isFocused: Bool { window.panel?.isKeyWindow == true }
     var isPinned: Bool { state.pinned }
 
-    init(model: Model, session: TerminalSession, kind: QuickTerminalKind = .tui) {
+    init(model: Model) {
         self.model = model
         self.state = TerminalFlyoutState()
-        self.session = session
-        self.kind = kind
+        let tabs = TerminalTabsModel()
+        self.tabs = tabs
         self.window = FlyoutWindow(state: state,
-                                   content: TerminalFlyoutRoot(model: model, state: state, session: session, kind: kind),
-                                   glass: TerminalFlyoutRoot(model: model, state: state, session: session, kind: kind,
+                                   content: TerminalFlyoutRoot(model: model, state: state, tabs: tabs),
+                                   glass: TerminalFlyoutRoot(model: model, state: state, tabs: tabs,
                                                              layer: .underlay))
-        session.flyout = self
+        tabs.flyout = self
+        tabs.onEmpty = { [weak self] in self?.paneEmptied() }
+        tabs.onActiveChange = { [weak self] _ in self?.focus() }
+        tabs.onTabsChange = { [weak self] count in self?.onTabsChange?(count) }
         window.floatsUnfocused = state.pinned
         // @Published fires before the value is stored: use the value handed over.
         pinWatch = state.$pinned.removeDuplicates().sink { [weak self] pinned in
@@ -52,15 +57,13 @@ final class TerminalFlyoutWindow {
             self.onPinChange?(pinned)
         }
         window.onCancel = { }
-        // Another flyout took the slot: shrink, never end the PTY. CLOSE ✕, ⌘W, exit or shutdown end it.
+        // Another flyout took the slot: shrink, never end the tabs. CLOSE ✕, the last ⌘W, exit or shutdown end them.
         window.onDisplaced = { [weak self] in self?.minimize() }
         window.onBecomeKey = { [weak self] in
             self?.onFocusChange?(true)
             self?.focusTerminalView()
         }
         window.onResignKey = { [weak self] in self?.onFocusChange?(false) }
-        session.onClose = { [weak self] in self?.close() }
-        session.onFocusRequest = { [weak self] in self?.focus() }
     }
 
     func open(commsPanel: CGRect, tuiAnchorY: CGFloat, on screen: NSScreen) {
@@ -71,12 +74,9 @@ final class TerminalFlyoutWindow {
         }
         shown = true
         retainedUntilClosed = nil
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        session.start(home: home, argv: kind.argv)
-        guard shown else { return } // Startup failure closes the flyout so the next click retries.
-        let viewport = TerminalGeometry.viewportRect(in: state.panelRect, rail: CGFloat(model.cfg.railWidth),
-                                                     inset: PanelBackdrop.inset(model.cfg), scale: state.scale)
-        session.resize(viewportSize: viewport.size, screenScale: screen.backingScaleFactor)
+        if tabs.isEmpty { tabs.openTab() }
+        // A shell that failed to start closed the pane again: keep the window away so the next click retries.
+        guard shown else { return }
         window.open(focus: true) { [weak self] in
             self?.onFocusChange?(true)
             self?.focus()
@@ -121,8 +121,8 @@ final class TerminalFlyoutWindow {
         return nil
     }
 
-    /// Shrinks the panel back into the sidebar without ending the session: the shell keeps running,
-    /// so the next TUI tap continues it.
+    /// Shrinks the panel back into the sidebar without ending any tab: every shell keeps running,
+    /// so the next TUI tap continues where it was.
     func minimize() {
         guard shown, window.isOpen else { return }
         shown = false
@@ -131,16 +131,17 @@ final class TerminalFlyoutWindow {
         onMinimize?()
     }
 
+    /// CLOSE ✕: ends every tab and puts the pane away.
     func close() {
         guard shown || window.isOpen else {
-            // The shell exited while the panel was minimized; the owner must still learn,
-            // so the next tap starts a fresh session instead of reopening a dead one.
+            // The last shell exited while the panel was minimized; the owner must still learn,
+            // so the next tap starts a fresh pane.
             onClose?()
             return
         }
         guard shown else { return }
         shown = false
-        session.close()
+        tabs.closeAll()
         if window.isOpen {
             retainedUntilClosed = self
             window.close { [weak self] in self?.retainedUntilClosed = nil }
@@ -148,13 +149,22 @@ final class TerminalFlyoutWindow {
         onClose?()
     }
 
-    /// Ends the session wherever the panel is, so another launcher can start clean in its place.
+    /// The last tab ended on its own: the pane has nothing left to show.
+    private func paneEmptied() {
+        if shown {
+            shown = false
+            retainedUntilClosed = self
+            window.close { [weak self] in self?.retainedUntilClosed = nil }
+        }
+        onClose?()
+    }
+
+    /// Ends the tabs wherever the panel is. Only closing or shutdown does this.
     func terminate() {
         if shown {
             close()
         } else {
-            // Minimized: end the shell; its exit runs close(), which reports to the owner.
-            session.close()
+            tabs.closeAll()
         }
     }
 
@@ -172,7 +182,11 @@ final class TerminalFlyoutWindow {
         state.panelRect = placement.panel
         let viewport = TerminalGeometry.viewportRect(in: state.panelRect, rail: CGFloat(model.cfg.railWidth),
                                                      inset: PanelBackdrop.inset(model.cfg), scale: s)
-        session.resize(viewportSize: viewport.size, screenScale: screen.backingScaleFactor)
+        tabs.setViewport(size: viewport.size, screenScale: screen.backingScaleFactor)
+        // Every tab gets the new grid, not just the visible one: a hidden TUI reflows while it waits.
+        for tab in tabs.tabs {
+            tab.session.resize(viewportSize: viewport.size, screenScale: screen.backingScaleFactor)
+        }
     }
 
     func setViewRef(_ view: TerminalKeyView?) {

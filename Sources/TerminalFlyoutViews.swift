@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// The terminal flyout's SwiftUI content: a right-rail LCARS frame with a right-facing connector.
+/// The terminal pane's SwiftUI content: a right-rail LCARS frame with a right-facing connector, the tab
+/// strip under its top bar, and the active tab's terminal below.
 struct TerminalFlyoutRoot: View {
     @ObservedObject var model: Model
     @ObservedObject var state: TerminalFlyoutState
-    let session: TerminalSession
-    var kind: QuickTerminalKind = .tui
+    @ObservedObject var tabs: TerminalTabsModel
     var layer = GlassLayer.content
 
     var body: some View {
@@ -15,22 +15,34 @@ struct TerminalFlyoutRoot: View {
             let inset = PanelBackdrop.inset(model.cfg)
             let rail = CGFloat(model.cfg.railWidth)
             let viewport = TerminalGeometry.viewportRect(in: r, rail: rail, inset: inset, scale: s)
+            let strip = TerminalGeometry.tabStripRect(in: r, rail: rail, inset: inset, scale: s)
             let arm = TodoArm(y: (state.anchorY - r.minY) / s, length: TerminalMetrics.connector / s)
             ZStack(alignment: .topLeading) {
                 Color.clear
                 ZStack(alignment: .topLeading) {
-                    TerminalPanelFrame(model: model, onClose: { session.close() }, arm: arm,
+                    TerminalPanelFrame(model: model, onClose: { tabs.closePane() }, arm: arm,
                                        contentShown: state.phase == .open, pinned: state.pinned,
-                                       title: kind.title, railCode: kind.railCode,
                                        onTogglePin: { state.pinned.toggle() }) {
                         EmptyView()
                     }
                     .flyoutScaled(size: r.size, scale: s)
                     if layer != .underlay {
-                        TerminalView(session: session, bracketedPaste: session.screen.bracketedPaste,
-                                     overGlass: model.cfg.glass.on) { session.close() }
-                            .frame(width: viewport.width, height: viewport.height)
-                            .offset(x: viewport.minX - r.minX, y: viewport.minY - r.minY)
+                        if let active = tabs.activeTab {
+                            TerminalView(session: active.session, bracketedPaste: active.session.screen.bracketedPaste,
+                                         overGlass: model.cfg.glass.on, onClose: { tabs.closeActive() },
+                                         onNewTab: { tabs.openTab() },
+                                         onSelectTab: { tabs.select(numbered: $0) },
+                                         onCycleTab: { tabs.cycle($0) })
+                                .id(active.id)
+                                .frame(width: viewport.width, height: viewport.height)
+                                .offset(x: viewport.minX - r.minX, y: viewport.minY - r.minY)
+                                .opacity(state.phase == .open ? 1 : 0)
+                                .animation(.easeIn(duration: 0.1).delay(state.phase == .open ? 0.2 : 0),
+                                           value: state.phase == .open)
+                        }
+                        TerminalTabStrip(model: model, tabs: tabs)
+                            .frame(width: strip.width, height: strip.height)
+                            .offset(x: strip.minX - r.minX, y: strip.minY - r.minY)
                             .opacity(state.phase == .open ? 1 : 0)
                             .animation(.easeIn(duration: 0.1).delay(state.phase == .open ? 0.2 : 0),
                                        value: state.phase == .open)
@@ -46,6 +58,78 @@ struct TerminalFlyoutRoot: View {
         .environment(\.glassLayer, layer)
     }
 }
+
+/// The pane's tab strip: one pill per shell session, the active one lit, each closable, and a `+` for another.
+struct TerminalTabStrip: View {
+    @ObservedObject var model: Model
+    @ObservedObject var tabs: TerminalTabsModel
+
+    var body: some View {
+        let t = model.theme
+        HStack(spacing: 4) {
+            ForEach(tabs.tabs) { tab in
+                TerminalTabPill(theme: t, session: tab.session, number: tab.number,
+                                active: tabs.activeID == tab.id,
+                                onSelect: { tabs.activate(tab.id) },
+                                onClose: { tabs.close(tab.id) })
+            }
+            Button { tabs.openTab() } label: {
+                Text("+")
+                    .font(lfont(13, 600)).tracking(0.8)
+                    .frame(width: 22, height: 19)
+                    .surface(t, t.hexValue("pill"), RoundedRectangle(cornerRadius: 9))
+            }
+            .buttonStyle(PressDim())
+            .help("New tab (⌘T)")
+            Spacer(minLength: 0)
+        }
+        .frame(maxHeight: .infinity, alignment: .center)
+    }
+}
+
+/// One tab: the shell's own OSC title when it sets one, else TERMINAL plus the tab's number.
+struct TerminalTabPill: View {
+    let theme: Theme
+    @ObservedObject var session: TerminalSession
+    let number: Int
+    let active: Bool
+    let onSelect: () -> Void
+    let onClose: () -> Void
+
+    private var label: String {
+        let title = session.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.isEmpty ? "TERMINAL \(number)" : title
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 9)
+        HStack(spacing: 0) {
+            Button(action: onSelect) {
+                Text(label)
+                    .font(lfont(12, 600)).tracking(0.6).lineLimit(1)
+                    .padding(.leading, 8).padding(.trailing, active ? 4 : 8)
+                    .frame(minWidth: 0, maxWidth: 140, alignment: .leading)
+                    .frame(height: 19)
+                    .contentShape(shape)
+            }
+            .buttonStyle(PressDim())
+            .help("Switch to this tab")
+            if active {
+                Button(action: onClose) {
+                    Text("✕")
+                        .font(lfont(10, 600))
+                        .padding(.trailing, 7)
+                        .frame(height: 19)
+                        .contentShape(shape)
+                }
+                .buttonStyle(PressDim())
+                .help("Close tab (⌘W)")
+            }
+        }
+        .surface(theme, active ? theme.hexValue("pillNow") : theme.hexValue("pillAllDay"), shape, solid: active)
+    }
+}
+
 
 /// Left-growing counterpart to FlyoutGrow: the terminal's connector starts at rect.maxX, not rect.minX.
 struct TerminalGrow: ViewModifier {
@@ -192,7 +276,7 @@ struct TerminalPanelFrame<Content: View>: View {
                     .contentShape(endCap)
             }
             .buttonStyle(PressDim())
-            .help("Close (⌘W)")
+            .help("Close all tabs")
 
             if let onTogglePin {
                 Button(action: onTogglePin) {

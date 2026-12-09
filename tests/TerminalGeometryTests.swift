@@ -18,6 +18,7 @@ let terminalGeometryTests: [(String, () throws -> Void)] = [
     ("testTerminalContentRectMatchesFrameInsets", testTerminalContentRectMatchesFrameInsets),
     ("testConnectorPlacementUsesTopLeftWindowCoordinates", testConnectorPlacementUsesTopLeftWindowCoordinates),
     ("testViewportRectScalesWithPanel", testViewportRectScalesWithPanel),
+    ("testTabStripSitsAboveViewport", testTabStripSitsAboveViewport),
     ("testConnectorPlacementClearsBottomSeamAndElbows", testConnectorPlacementClearsBottomSeamAndElbows),
 ]
 
@@ -141,8 +142,8 @@ func testPanelAvoidsLeftColumn() {
 func testTerminalContentRectMatchesFrameInsets() {
     let rail: CGFloat = 64
     let insets = TerminalMetrics.contentInsets(rail: rail)
-    check(insets.top == 28 && insets.bottom == 28,
-          "grid clears the 20pt top and bottom bars with symmetric 8pt padding")
+    check(insets.top == 28 + TerminalMetrics.tabStripHeight && insets.bottom == 28,
+          "grid clears the 20pt top bar, the tab strip and 8pt padding, and the 20pt bottom bar with 8pt")
     check(insets.left == 18 && insets.right == rail + 14,
           "grid aligns inside the 10pt cap curve plus 8pt padding and stops at the configured rail plus trailing padding")
     let content = TerminalGeometry.contentRect(in: growRect, rail: rail)
@@ -150,6 +151,18 @@ func testTerminalContentRectMatchesFrameInsets() {
           "content starts at the padded origin")
     check(content.width == growRect.width - insets.left - insets.right, "content width excludes rail and paddings")
     check(content.height == growRect.height - insets.top - insets.bottom, "content height excludes top and bottom bars")
+}
+
+func testTabStripSitsAboveViewport() {
+    let rail: CGFloat = 64
+    let inset: CGFloat = 10
+    let scale: CGFloat = 1.5
+    let panel = CGRect(x: 100, y: 50, width: 840 * scale, height: 560 * scale)
+    let strip = TerminalGeometry.tabStripRect(in: panel, rail: rail, inset: inset, scale: scale)
+    let viewport = TerminalGeometry.viewportRect(in: panel, rail: rail, inset: inset, scale: scale)
+    check(strip.minX == viewport.minX && strip.width == viewport.width, "the strip shares the grid's column")
+    check(strip.maxY == viewport.minY, "the strip ends exactly where the grid starts")
+    check(strip.height == TerminalMetrics.tabStripHeight * scale, "the strip scales with the panel")
 }
 
 func testConnectorPlacementUsesTopLeftWindowCoordinates() {
