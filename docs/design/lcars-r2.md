@@ -68,14 +68,14 @@ Theme "titan" matches the TheLCARS Picard palette:
 | --- | --- |
 | railTop | 52596E |
 | railAtmos | 1C3C55 |
-| railCore | 6D748C |
+| railCore | 70778F |
 | railAgenda | 52596E |
 | subAgenda | FF977B |
 | cap | 9EA5BA |
 | accent | FF977B |
 | pillNow | FF6753 |
 | pillNext | 2A7193 |
-| pill | 6D748C |
+| pill | 70778F |
 | pillAllDay | 2F3749 |
 | ruleToday | FF977B |
 | ruleDay | 52596E |
@@ -90,6 +90,9 @@ Theme "titan" matches the TheLCARS Picard palette:
 | dim | 8A90A6 (unchanged) |
 | numeral | F3F4F7 (new) |
 
-Ink on fills: black on light fills; starlight F3F4F7 on 52596E, 2A7193, 1C3C55 and 2F3749.
+Ink on fills: black or starlight, whichever has more contrast (`LCARSInk.inkHex`): starlight on 52596E,
+2A7193, 1C3C55 and 2F3749, black on the light and mid-tone fills. Every fill in every theme reaches 4.5:1
+with its ink (a test checks), which is why railCore and pill sit at 70778F rather than the template's
+6D748C, and why enterprise, grayscale and picard each have one or two fills nudged by a few steps.
 
 Other themes get "numeral" = their "text" value and otherwise stay as they are.

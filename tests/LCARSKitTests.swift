@@ -4,6 +4,8 @@ let lcarsKitTests: [(String, () throws -> Void)] = [
     ("testInkIsBlackOnLightFills", testInkIsBlackOnLightFills),
     ("testInkIsStarlightOnDarkFills", testInkIsStarlightOnDarkFills),
     ("testLuminanceOrdering", testLuminanceOrdering),
+    ("testInkOnEveryFillPassesContrast", testInkOnEveryFillPassesContrast),
+    ("testInkTakesTheStrongerContrast", testInkTakesTheStrongerContrast),
     ("testMonthStepClampsTheDay", testMonthStepClampsTheDay),
     ("testMonthStepKeepsLeapDay", testMonthStepKeepsLeapDay),
     ("testYearStepClampsLeapDay", testYearStepClampsLeapDay),
@@ -74,4 +76,29 @@ func testMakeRejectsImpossibleDates() {
     check(LCARSDate.make(month: 2, day: 29, year: 2024, calendar: utc) != nil, "February 29, 2024 should exist")
     check(LCARSDate.make(month: 13, day: 1, year: 2026, calendar: utc) == nil, "month 13 should not exist")
     check(LCARSDate.make(month: 12, day: 8, year: 2026, calendar: utc).map(ymd) == "2026-12-08", "December 8, 2026")
+}
+
+/// Every role drawn as a fill with bold 13 text on it, in every theme: its ink must reach WCAG AA (4.5:1).
+func testInkOnEveryFillPassesContrast() {
+    let fills = ["railTop", "railAtmos", "railCore", "railAgenda", "subAgenda", "cap", "accent", "pillNow", "pillNext",
+                 "pill", "pillAllDay", "warn", "alert", "info", "meterOk"]
+    for (name, palette) in ThemePalettes.all {
+        let darkInk = palette["numeral"] ?? "#FFFFFF"
+        for role in fills {
+            guard let fill = palette[role] else { continue }
+            let ink = LCARSInk.inkHex(onHex: fill, darkInk: darkInk)
+            let ratio = LCARSInk.contrast(fill, ink)
+            check(ratio >= 4.5, "\(name) \(role) \(fill) with ink \(ink) is \(String(format: "%.2f", ratio)):1")
+        }
+    }
+}
+
+func testInkTakesTheStrongerContrast() {
+    // Mid-tone fills, where a fixed luminance cut picks the weaker ink.
+    for fill in ["#6D748C", "#E7442A", "#F0643C", "#4F7BFF"] {
+        let ink = LCARSInk.inkHex(onHex: fill, darkInk: starlight)
+        let other = ink == LCARSInk.black ? starlight : LCARSInk.black
+        check(LCARSInk.contrast(fill, ink) >= LCARSInk.contrast(fill, other), "\(fill) took the weaker ink \(ink)")
+    }
+    check(abs(LCARSInk.contrast("#FFFFFF", "#000000") - 21) < 0.01, "white on black is 21:1")
 }
