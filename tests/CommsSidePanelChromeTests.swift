@@ -3,6 +3,7 @@ import Foundation
 
 let commsSidePanelChromeTests: [(String, () throws -> Void)] = [
     ("testRailCodesArePaddedCounts", testRailCodesArePaddedCounts),
+    ("testQuickHoldsOnlyTheTUI", testQuickHoldsOnlyTheTUI),
     ("testHeaderCodeIsTheChannelClock", testHeaderCodeIsTheChannelClock),
     ("testAwayTeamsLine", testAwayTeamsLine),
     ("testSidePanelBarsMeetTheirElbows", testSidePanelBarsMeetTheirElbows),
@@ -113,7 +114,6 @@ func testQuickPillsFollowTheirSession() {
     check(C.quickRole(.open) == "pillNow", C.quickRole(.open))
     check(C.quickRole(.minimized) == "pillNext", C.quickRole(.minimized))
     check(C.quickRole(.idle) == "pillAllDay", C.quickRole(.idle))
-    check(CommsQuickLauncher.allCases.map(\.label) == ["TUI", "CLAUDE", "GEMINI", "OPEN CODE"], "launcher order")
     check(C.tuiLabel(tabs: 0) == "TUI" && C.tuiLabel(tabs: 1) == "TUI" && C.tuiLabel(tabs: 3) == "TUI 3", "tab count")
 }
 
@@ -167,4 +167,12 @@ func testSidePanelLayoutLeavesTheFrameDivider() {
     let used = heights.reduce(0, +) + spacing * 4 + divider
     check(used == 900, "sections and gaps fill the panel: \(heights) use \(used)")
     check(heights[2] == 200, "missions keep their natural height: \(heights)")
+}
+
+/// The shell tabs replaced QUICK's CLAUDE, GEMINI and OPEN CODE pills: QUICK keeps only TUI.
+func testQuickHoldsOnlyTheTUI() throws {
+    let quick = try String(contentsOfFile: "Sources/CommsSidePanelQuick.swift", encoding: .utf8)
+    for name in ["CLAUDE", "GEMINI", "OPEN CODE", "CommsQuickLauncher"] {
+        check(!quick.contains(name), "QUICK has no \(name)")
+    }
 }

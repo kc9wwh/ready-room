@@ -6,19 +6,14 @@ struct TerminalTabOrder: Equatable {
     private(set) var ids: [Int] = []
     private(set) var active: Int?
     private var next = 1
-    /// Each tab's place on the rail; a lower rank sits higher.
-    private var ranks: [Int: Int] = [:]
 
     var isEmpty: Bool { ids.isEmpty }
 
-    /// Adds a tab and makes it active. Ranked tabs sit in rank order, after any of the same rank; unranked
-    /// ones append. Ids are never reused, so a tab keeps its number.
-    mutating func open(rank: Int = .max) -> Int {
+    /// Adds a tab at the end and makes it active. Ids are never reused, so a tab keeps its number.
+    mutating func open() -> Int {
         let id = next
         next += 1
-        let index = ids.firstIndex { (ranks[$0] ?? .max) > rank } ?? ids.count
-        ids.insert(id, at: index)
-        ranks[id] = rank
+        ids.append(id)
         active = id
         return id
     }
@@ -36,7 +31,6 @@ struct TerminalTabOrder: Equatable {
         guard let index = ids.firstIndex(of: id) else { return false }
         let wasActive = active == id
         ids.remove(at: index)
-        ranks[id] = nil
         if wasActive {
             active = ids.isEmpty ? nil : ids[min(index, ids.count - 1)]
         }
@@ -49,4 +43,10 @@ struct TerminalTabOrder: Equatable {
         guard let active else { return false }
         return close(active)
     }
+}
+
+/// What every tab runs: a login, interactive zsh, so PATH and prompts come from ~/.zshrc.
+enum TerminalShell {
+    static let path = "/bin/zsh"
+    static let argv = [path, "-l", "-i"]
 }

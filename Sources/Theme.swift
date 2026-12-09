@@ -20,10 +20,8 @@ struct Theme {
     /// `theme("accent")`
     func callAsFunction(_ role: String) -> Color { Color(hex: hexValue(role)) }
 
-    /// Dark text on light surfaces, the theme's text color on dark ones.
-    func ink(onHex h: String) -> Color {
-        Theme.luminance(h) > 0.3 ? Color(hex: "#07080D") : self("text")
-    }
+    /// Black or the theme's text color on a surface, whichever has more contrast.
+    func ink(onHex h: String) -> Color { Color(hex: LCARSInk.inkHex(onHex: h, darkInk: hexValue("text"))) }
 
     static func luminance(_ h: String) -> Double { LCARSInk.luminance(h) }
 }

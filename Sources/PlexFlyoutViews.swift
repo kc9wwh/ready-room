@@ -114,12 +114,9 @@ struct PlexLibraryPane: View {
             }
 
             HStack(spacing: 4) {
-                TextField("SEARCH PLEX…", text: $library.query)
-                    .textFieldStyle(.plain)
-                    .font(lfont(15))
+                LField(theme: t, label: "SEARCH", text: $library.query, focused: state.searchFocused,
+                       onFocus: { state.searchFocused = $0 })
                     .foregroundColor(t("accent"))
-                    .padding(.bottom, 2)
-                    .overlay(alignment: .bottom) { Rectangle().fill(t("lineDim")).frame(height: 2) }
                     .onSubmit { library.runSearch() }
 
                 LPill(theme: t, label: "GO", role: "pillNext",
@@ -135,7 +132,7 @@ struct PlexLibraryPane: View {
                 LPill(theme: t, label: "OUT", lit: false) { library.signOut() }
             }
 
-            Rectangle().fill(t("lineDim")).frame(height: 2)
+            LRule(theme: t)
 
             if let err = library.error {
                 Text(err).font(lfont(12)).tracking(0.8).foregroundColor(t("warn"))

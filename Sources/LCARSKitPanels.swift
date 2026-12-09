@@ -153,13 +153,15 @@ struct LCascade: View {
     var alignment: Alignment = .leading
     /// A fixed width per character, so equal-length rows line up at both edges like a readout.
     var cellWidth: CGFloat? = nil
+    /// Each row's color role, by index, repeating: accent and numeral by default.
+    var roles: [String] = ["accent", "numeral"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: spacing) {
             ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
                 line(row.uppercased())
                     .font(lfont(11, 600).monospacedDigit()).lineLimit(1)
-                    .foregroundColor(theme(i.isMultiple(of: 2) ? "accent" : "numeral"))
+                    .foregroundColor(theme(roles.isEmpty ? "numeral" : roles[i % roles.count]))
                     .frame(maxWidth: .infinity, alignment: alignment)
             }
         }

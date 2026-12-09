@@ -15,25 +15,13 @@ func awayRole(_ status: AwayStatus) -> String {
     }
 }
 
-/// The QUICK section's launchers, left to right.
-enum CommsQuickLauncher: CaseIterable {
-    case tui, claude, gemini, openCode
-
-    var label: String {
-        switch self {
-        case .tui: return "TUI"
-        case .claude: return "CLAUDE"
-        case .gemini: return "GEMINI"
-        case .openCode: return "OPEN CODE"
-        }
-    }
-}
-
 enum CommsSidePanelChrome {
     /// The COMMS log's who-labels; the debrief's log uses the same width.
     static let logWhoWidth: CGFloat = 48
     /// Characters in every row of the header's data cascade.
     static let cascadeWidth = 30
+    /// One cascade character's width, the column's 256 / 34.
+    static let cascadeCell: CGFloat = ColumnChrome.cascadeBlockWidth / CGFloat(ColumnChrome.cascadeWidth)
     /// The shortest a rail panel gets beside an elbow, so its code and label fit.
     static let railPanelMinimum: CGFloat = 44
 
@@ -106,7 +94,7 @@ enum CommsSidePanelChrome {
 
     // MARK: QUICK and SYS
 
-    /// A launcher pill's color: open, running minimized, or nothing running.
+    /// The TUI pill's color: open, running minimized, or nothing running.
     static func quickRole(_ status: QuickTerminalStatus) -> String {
         switch status {
         case .open: return "pillNow"

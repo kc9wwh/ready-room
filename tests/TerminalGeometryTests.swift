@@ -160,7 +160,7 @@ func testTerminalContentRectMatchesFrameInsets() {
 
 /// Session tabs are rail panels under the top elbow, 5 apart, and the quick panel follows the last one.
 func testRailPanelsStackUnderTopElbow() {
-    let frames = TerminalRailLayout.panelFrames(heights: [TerminalRailLayout.tabHeight, TerminalRailLayout.tabHeight,
+    let frames = TerminalRailLayout.panelFrames(heights: [TerminalRailLayout.maxTabHeight, TerminalRailLayout.maxTabHeight,
                                                          TerminalRailLayout.addHeight])
     let top = LCARSElbow.height + LCARSSpec.panelGap
     check(frames.map(\.minY) == [top, top + 65, top + 130], "panels stack 5 apart: \(frames.map(\.minY))")

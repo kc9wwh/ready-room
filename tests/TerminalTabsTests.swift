@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 let terminalTabsTests: [(String, () throws -> Void)] = [
@@ -9,12 +10,12 @@ let terminalTabsTests: [(String, () throws -> Void)] = [
     ("testCloseUnknownChangesNothing", testCloseUnknownChangesNothing),
     ("testIdsAreNotReused", testIdsAreNotReused),
     ("testCloseActive", testCloseActive),
-    ("testRankedTabsSortByLauncher", testRankedTabsSortByLauncher),
-    ("testRailListsTabsInLauncherOrder", testRailListsTabsInLauncherOrder),
+    ("testRailNumbersShellTabsAndOffersPlus", testRailNumbersShellTabsAndOffersPlus),
     ("testSwitchingLightsTheChosenTab", testSwitchingLightsTheChosenTab),
-    ("testPlusPicksFirstIdleLauncher", testPlusPicksFirstIdleLauncher),
     ("testRailClosingActiveHandsOver", testRailClosingActiveHandsOver),
-    ("testLauncherLabels", testLauncherLabels),
+    ("testPlusHidesAtTheRailLimit", testPlusHidesAtTheRailLimit),
+    ("testTabPanelsFitAboveTheQuickPanel", testTabPanelsFitAboveTheQuickPanel),
+    ("testTabsRunALoginShell", testTabsRunALoginShell),
 ]
 
 func testOpenAppendsAndActivates() {
@@ -91,83 +92,68 @@ func testCloseActive() {
     check(!order.closeActive(), "nothing left to close")
 }
 
-// MARK: - Session tabs on the rail
+// MARK: - Shell tabs on the rail
 
-/// Opens launchers in the given order and returns the order plus each tab's launcher.
-private func opened(_ launchers: [TerminalLauncher]) -> (TerminalTabOrder, [Int: TerminalLauncher]) {
+/// Opens `n` tabs and returns the order with the rail's view of them.
+private func opened(_ n: Int) -> TerminalTabOrder {
     var order = TerminalTabOrder()
-    var map: [Int: TerminalLauncher] = [:]
-    for launcher in launchers { map[order.open(rank: launcher.rank)] = launcher }
-    return (order, map)
+    for _ in 0..<n { _ = order.open() }
+    return order
 }
 
-private func railTabs(_ order: TerminalTabOrder, _ map: [Int: TerminalLauncher]) -> [TerminalRailTab] {
-    order.ids.compactMap { id in map[id].map { TerminalRailTab(id: id, launcher: $0) } }
+private func railTabs(_ order: TerminalTabOrder) -> [TerminalRailTab] {
+    order.ids.map { TerminalRailTab(id: $0) }
 }
 
-func testRankedTabsSortByLauncher() {
-    let (order, map) = opened([.gemini, .zsh, .claude])
-    check(order.ids.map { map[$0]! } == [.zsh, .claude, .gemini],
-          "tabs sit in launcher order whatever order they opened in: \(order.ids.map { map[$0]! })")
-    check(map[order.active!] == .claude, "the newest tab is active")
-    var plain = TerminalTabOrder()
-    let first = plain.open()
-    let second = plain.open()
-    check(plain.ids == [first, second], "unranked tabs still append")
-}
-
-func testRailListsTabsInLauncherOrder() {
-    let (order, map) = opened([.claude, .zsh, .gemini])
-    let items = TerminalRail.items(tabs: railTabs(order, map), active: order.active)
-    check(items.map(\.code) == ["01", "02", "03", ""], "codes follow the launcher, the + has none: \(items.map(\.code))")
-    check(items.map(\.label) == ["ZSH", "CLD", "GEM", "+"], "labels: \(items.map(\.label))")
-    check(items.last?.kind == .add(.openCode), "the + starts OPEN CODE, the only idle launcher")
+func testRailNumbersShellTabsAndOffersPlus() {
+    let order = opened(3)
+    let items = TerminalRail.items(tabs: railTabs(order), active: order.active)
+    check(items.map(\.code) == ["01", "02", "03", ""], "panels number down the rail, the + has none: \(items.map(\.code))")
+    check(items.map(\.label) == ["ZSH", "ZSH", "ZSH", "+"], "every tab is a shell: \(items.map(\.label))")
+    check(items.last?.kind == .add, "the + opens another shell")
 }
 
 func testSwitchingLightsTheChosenTab() {
-    var (order, map) = opened([.zsh, .claude, .gemini])
-    let zsh = order.ids[0]
-    order.activate(zsh)
-    check(order.active == zsh, "switching makes the clicked tab active")
-    let items = TerminalRail.items(tabs: railTabs(order, map), active: order.active)
+    var order = opened(3)
+    let first = order.ids[0]
+    order.activate(first)
+    let items = TerminalRail.items(tabs: railTabs(order), active: order.active)
     check(items.map(\.role) == ["accent", "railAgenda", "railAgenda", "pillAllDay"],
-          "the open session is accent, live ones railAgenda, the + pillAllDay: \(items.map(\.role))")
-    map[99] = .openCode
+          "the open tab is accent, the others railAgenda, the + pillAllDay: \(items.map(\.role))")
     order.activate(99)
-    check(order.active == zsh, "switching to a tab that isn't there changes nothing")
-}
-
-func testPlusPicksFirstIdleLauncher() {
-    check(TerminalRail.nextLauncher(live: []) == .zsh, "an empty pane starts the shell")
-    check(TerminalRail.nextLauncher(live: [.zsh, .gemini]) == .claude, "the first idle launcher, in rail order")
-    check(TerminalRail.nextLauncher(live: [.zsh, .claude, .gemini]) == .openCode, "the last one left")
-    check(TerminalRail.nextLauncher(live: Set(TerminalLauncher.allCases)) == nil, "nothing idle, nothing to start")
-    let (order, map) = opened(TerminalLauncher.allCases)
-    let items = TerminalRail.items(tabs: railTabs(order, map), active: order.active)
-    check(!items.contains { if case .add = $0.kind { return true } else { return false } },
-          "with every launcher live the rail shows no +")
+    check(order.active == first, "switching to a tab that isn't there changes nothing")
 }
 
 func testRailClosingActiveHandsOver() {
-    var (order, map) = opened([.zsh, .claude, .gemini])
-    let claude = order.ids[1]
-    order.activate(claude)
-    order.close(claude)
-    map[claude] = nil
-    check(map[order.active!] == .gemini, "closing the open session hands the pane to the next panel down")
-    let items = TerminalRail.items(tabs: railTabs(order, map), active: order.active)
-    check(items.map(\.label) == ["ZSH", "GEM", "+"], "the closed launcher goes idle: \(items.map(\.label))")
-    check(items.last?.kind == .add(.claude), "and the + would start it again")
+    var order = opened(3)
+    let middle = order.ids[1]
+    let last = order.ids[2]
+    order.activate(middle)
+    order.close(middle)
+    check(order.active == last, "closing the open tab hands the pane to the next panel down")
+    let items = TerminalRail.items(tabs: railTabs(order), active: order.active)
+    check(items.map(\.code) == ["01", "02", ""], "the rail renumbers, as \u{2318}1-9 do: \(items.map(\.code))")
 }
 
-func testLauncherLabels() {
-    check(TerminalLauncher.allCases.map(\.code) == ["01", "02", "03", "04"], "codes 01 to 04")
-    check(TerminalLauncher.allCases.map(\.railLabel) == ["ZSH", "CLD", "GEM", "OPC"], "rail labels")
-    check(TerminalLauncher.allCases.map(\.title) == ["TERMINAL", "CLAUDE", "GEMINI", "OPEN CODE"],
-          "top-bar titles keep the QUICK names")
-    check(TerminalLauncher.zsh.argv == ["/bin/zsh", "-l", "-i"], "the shell is a login, interactive zsh")
-    let claude = TerminalLauncher.claude.argv
-    check(claude.prefix(4) == ["/bin/zsh", "-l", "-i", "-c"] && claude.last?.contains("exec claude") == true,
-          "a CLI starts through a login zsh so PATH comes from ~/.zshrc")
-    check(claude.last?.contains("exec /bin/zsh -l -i") == true, "a missing CLI leaves a shell, not a vanished tab")
+func testPlusHidesAtTheRailLimit() {
+    let order = opened(TerminalRail.maxTabs)
+    let items = TerminalRail.items(tabs: railTabs(order), active: order.active)
+    check(!items.contains { $0.kind == .add }, "a full rail shows no +")
+    check(TerminalRail.canOpen(count: TerminalRail.maxTabs - 1) && !TerminalRail.canOpen(count: TerminalRail.maxTabs),
+          "\u{2318}T stops at the limit too")
+}
+
+func testTabPanelsFitAboveTheQuickPanel() {
+    for n in 1...TerminalRail.maxTabs {
+        let h = TerminalRailLayout.tabHeight(count: n)
+        let add = n < TerminalRail.maxTabs ? TerminalRailLayout.addHeight + LCARSSpec.panelGap : 0
+        let used = CGFloat(n) * h + CGFloat(n - 1) * LCARSSpec.panelGap + add
+        check(used <= TerminalRailLayout.tabBudget + 0.5, "\(n) tabs fit the rail: \(used) of \(TerminalRailLayout.tabBudget)")
+        check(h >= TerminalRailLayout.minTabHeight && h <= TerminalRailLayout.maxTabHeight, "\(n) tabs: \(h) high")
+    }
+    check(TerminalRailLayout.tabHeight(count: 1) == TerminalRailLayout.maxTabHeight, "a lone tab is full height")
+}
+
+func testTabsRunALoginShell() {
+    check(TerminalShell.argv == ["/bin/zsh", "-l", "-i"], "a tab is a login, interactive zsh")
 }

@@ -69,9 +69,9 @@ func testFloatFollowsFocusAndPin() {
 }
 
 func testBottomBarSizeReadout() {
-    check(TerminalBarText.size(cols: 120, rows: 27, shell: "zsh") == "120 × 27 · ZSH · UTF-8",
-          "the size segment reads <cols> × <rows> · <shell> · UTF-8")
-    check(TerminalBarText.size(cols: 89, rows: 32, shell: "/bin/zsh") == "89 × 32 · ZSH · UTF-8",
+    check(TerminalBarText.size(cols: 120, rows: 27, shell: "zsh") == "120 X 27 · ZSH · UTF-8",
+          "the size segment reads <cols> X <rows> · <shell> · UTF-8 (Antonio's × is too small at 13 pt)")
+    check(TerminalBarText.size(cols: 89, rows: 32, shell: "/bin/zsh") == "89 X 32 · ZSH · UTF-8",
           "a shell path shows its name")
 }
 
@@ -92,3 +92,4 @@ func testTopBarTitleAndCwd() {
           "a sibling that only starts like home stays whole")
     check(TerminalBarText.title("TERMINAL", cwd: nil, home: "/Users/josh") == "TERMINAL", "no cwd yet, the title alone")
 }
+

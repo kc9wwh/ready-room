@@ -6,7 +6,7 @@ import WebKit
 // VIDEO: Plex Web in a window of its own, laid flush over the gap the MEDIA section leaves (VideoSlot).
 // It takes the keyboard, so it follows the flyouts' level rule: floating while it has the keyboard,
 // otherwise on the desktop. A CAShapeLayer shutter mask grows and shrinks it alongside MEDIA's height
-// and hugs the 22 pt concave InnerCorner at the bottom-left. See .claude/skills/lcars-overlay-windows/SKILL.md.
+// and hugs the elbow's 44 pt inner corner at the bottom-left. See .claude/skills/lcars-overlay-windows/SKILL.md.
 
 /// A web view that takes the first click and the keyboard with it, though Ready Room is never the active app.
 final class ViewscreenWebView: WKWebView {
@@ -178,7 +178,7 @@ final class VideoWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
         return w
     }
 
-    /// Bottom-up CoreGraphics path matching the live shutter height and hugging the 22 pt concave InnerCorner.
+    /// Bottom-up CoreGraphics path matching the live shutter height and hugging the elbow's 44 pt inner corner.
     private static func maskPath(width w: CGFloat, height h: CGFloat, bottomLeftRadius r: CGFloat) -> CGPath {
         guard w > 0, h > 0 else { return CGMutablePath() }
         guard r > 0 else { return CGPath(rect: CGRect(x: 0, y: 0, width: w, height: h), transform: nil) }

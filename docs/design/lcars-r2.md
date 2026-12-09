@@ -68,14 +68,14 @@ Theme "titan" matches the TheLCARS Picard palette:
 | --- | --- |
 | railTop | 52596E |
 | railAtmos | 1C3C55 |
-| railCore | 6D748C |
+| railCore | 70778F |
 | railAgenda | 52596E |
 | subAgenda | FF977B |
 | cap | 9EA5BA |
 | accent | FF977B |
 | pillNow | FF6753 |
 | pillNext | 2A7193 |
-| pill | 6D748C |
+| pill | 70778F |
 | pillAllDay | 2F3749 |
 | ruleToday | FF977B |
 | ruleDay | 52596E |
@@ -90,6 +90,22 @@ Theme "titan" matches the TheLCARS Picard palette:
 | dim | 8A90A6 (unchanged) |
 | numeral | F3F4F7 (new) |
 
-Ink on fills: black on light fills; starlight F3F4F7 on 52596E, 2A7193, 1C3C55 and 2F3749.
+Ink on fills: black or starlight, whichever has more contrast (`LCARSInk.inkHex`): starlight on 52596E,
+2A7193, 1C3C55 and 2F3749, black on the light and mid-tone fills. Every fill in every theme reaches 4.5:1
+with its ink (a test checks), which is why railCore and pill sit at 70778F rather than the template's
+6D748C, and why enterprise, grayscale and picard each have one or two fills nudged by a few steps.
 
 Other themes get "numeral" = their "text" value and otherwise stay as they are.
+
+## Implemented
+
+- [x] Tokens: `Sources/LCARSSpec.swift`, palettes in `Sources/ThemePalettes.swift` (checked by `tests/LCARSSpecTests.swift`, `tests/ThemePalettesTests.swift`).
+- [x] One-path elbows and flush first segments: `Sources/LCARSElbow.swift`, `LElbowView` in `Sources/LCARSKitPanels.swift` (`tests/LCARSElbowTests.swift`).
+- [x] Pills, groups, bars and end caps: `Sources/LCARSKit.swift`; fields and date readouts: `Sources/LCARSKitFields.swift`; rail panels, indicators, rules and the cascade: `Sources/LCARSKitPanels.swift`.
+- [x] Ink on fills reaches 4.5:1 in every theme: `LCARSInk` in `Sources/LCARSKitLogic.swift` (`tests/LCARSKitTests.swift`).
+- [x] Column double frame: `LSection` and `RootView` in `Sources/Views.swift`, bars and cascade in `Sources/ColumnChrome.swift`.
+- [x] Backlog and task detail: `Sources/TodoFlyoutFrame.swift` (the shared flyout frame), `Sources/TodoBacklogPane.swift`, `Sources/TodoDetailPane.swift`, `Sources/TodoFlyoutLogic.swift`.
+- [x] Dax side panel, mission cards, ops and mission logs: `Sources/RightRailSection.swift`, `Sources/CommsSidePanel*.swift`, `Sources/CommsMissionsView.swift`, `Sources/DaxPanelViews.swift`, `Sources/MissionLogsFlyoutViews.swift`.
+- [x] Debrief: `Sources/DebriefShell.swift`, `Sources/DebriefContent.swift`, `Sources/DebriefChrome.swift`, `Sources/DebriefFrame.swift`.
+- [x] Terminal with its shell tabs as rail panels: `Sources/TerminalFrameViews.swift`, `Sources/TerminalRailViews.swift`, `Sources/TerminalRail.swift`, `Sources/TerminalBarText.swift`. QUICK holds only TUI.
+- [x] Renders: `tools/promo` (`variants` adds the outline theme, paused spectrum and backlog) and `tools/comms`.

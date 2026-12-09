@@ -65,14 +65,11 @@ private struct DaxAwayReadout: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(CommsSidePanelChrome.awayTeamsLine(teams: cards.count, debriefsOpen: debrief.openID == nil ? 0 : 1))
                 .font(lfont(16)).tracking(0.8).foregroundColor(t("text")).lineLimit(1)
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
-                    Text(row)
-                        .font(lfont(11, 600).monospacedDigit()).tracking(1.54).lineLimit(1)
-                        .foregroundColor(t(i < 2 ? "info" : "numeral"))
-                        .frame(height: 14)
-                }
-            }
+            // A character grid, as in the column, so the rows line up at both edges.
+            LCascade(theme: t, rows: rows, spacing: 0, cellWidth: CommsSidePanelChrome.cascadeCell,
+                     roles: ["info", "info", "numeral"])
+                .frame(width: CommsSidePanelChrome.cascadeCell * CGFloat(CommsSidePanelChrome.cascadeWidth),
+                       alignment: .leading)
         }
     }
 }

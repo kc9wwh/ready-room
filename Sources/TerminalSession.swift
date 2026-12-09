@@ -13,15 +13,12 @@ final class TerminalSession: ObservableObject {
     var onClose: (() -> Void)?
     var onFocusRequest: (() -> Void)?
     weak var flyout: TerminalFlyoutWindow?
-    /// What this tab runs, and so its rail panel and bar labels.
-    let launcher: TerminalLauncher
     /// The child's working directory, for the top bar. Renders may set it; the live one reads the process.
     var cwd: String?
 
     var isRunning: Bool { state.isRunning }
 
-    init(launcher: TerminalLauncher = .zsh) {
-        self.launcher = launcher
+    init() {
         let screen = TerminalScreen(cols: 96, rows: 32)
         screen.setCursorVisible(true)
         let emulator = TerminalEmulator(screen: screen)
@@ -92,11 +89,10 @@ final class TerminalSession: ObservableObject {
         return gridSize(forViewport: content, screenScale: screenScale)
     }
 
-    /// Starts the launcher's program, or `argv` when given.
-    func start(home: String, argv: [String]? = nil) {
+    func start(home: String, argv: [String] = TerminalShell.argv) {
         guard state.start() else { return }
         do {
-            try emulator.start(home: home, cols: pendingCols, rows: pendingRows, argv: argv ?? launcher.argv)
+            try emulator.start(home: home, cols: pendingCols, rows: pendingRows, argv: argv)
             cwd = home
         } catch {
             NSLog("Ready Room: terminal startup failed: %@", String(describing: error))

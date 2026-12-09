@@ -47,30 +47,6 @@ extension View {
     }
 }
 
-/// The concave fill where a horizontal bar meets the rail.
-struct InnerCorner: Shape {
-    let top: Bool
-    func path(in r: CGRect) -> Path {
-        let k: CGFloat = 0.5523, w = r.width, h = r.height
-        var p = Path()
-        if top {
-            p.move(to: CGPoint(x: r.minX, y: r.minY))
-            p.addLine(to: CGPoint(x: r.minX + w, y: r.minY))
-            p.addCurve(to: CGPoint(x: r.minX, y: r.minY + h),
-                       control1: CGPoint(x: r.minX + w * (1 - k), y: r.minY),
-                       control2: CGPoint(x: r.minX, y: r.minY + h * (1 - k)))
-        } else {
-            p.move(to: CGPoint(x: r.minX, y: r.maxY))
-            p.addLine(to: CGPoint(x: r.minX + w, y: r.maxY))
-            p.addCurve(to: CGPoint(x: r.minX, y: r.minY),
-                       control1: CGPoint(x: r.minX + w * (1 - k), y: r.maxY),
-                       control2: CGPoint(x: r.minX, y: r.minY + h * k))
-        }
-        p.closeSubpath()
-        return p
-    }
-}
-
 /// Fades its content in and out; used for red alert and the JOIN pill.
 /// Driven by a timeline rather than SwiftUI's State property wrapper, which on current SDKs is a macro that needs full Xcode to build.
 struct Pulse: ViewModifier {

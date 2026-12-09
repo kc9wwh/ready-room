@@ -85,10 +85,18 @@ func testEveryPaletteHasNumeral() {
     }
 }
 
+/// The few fills moved by a few steps so their ink reaches 4.5:1 (see docs/design/lcars-r2.md).
+private let contrastNudges: [String: [String: String]] = [
+    "enterprise": ["railTop": "#6F7796", "railAgenda": "#6F7796"],
+    "grayscale": ["railCore": "#6E6E6E"],
+    "picard": ["railTop": "#DB3C3C", "pillNow": "#DB3C3C"],
+]
+
 func testNonTitanPalettesAreUnchanged() {
     for (name, base) in preR2Palettes {
         var expected = base
         expected["numeral"] = base["text"]
+        expected.merge(contrastNudges[name] ?? [:]) { _, new in new }
         guard let palette = ThemePalettes.all[name] else {
             check(false, "missing palette \(name)")
             continue

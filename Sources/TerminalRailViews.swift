@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The terminal's right rail below the top elbow: a panel per live session (01 ZSH, 02 CLD, ...), a + that
-/// starts the next idle launcher, and the quick panel, which takes the QUICK pill's color, runs into the bottom
+/// The terminal's right rail below the top elbow: a panel per shell tab (01 ZSH, 02 ZSH, ...), a + that
+/// opens another, and the quick panel, which takes the QUICK pill's color, runs into the bottom
 /// elbow as one path and receives the bridge. Drawn `armEnd` wide at the frame's trailing edge.
 struct TerminalRailPanels: View {
     let theme: Theme
@@ -13,7 +13,8 @@ struct TerminalRailPanels: View {
 
     var body: some View {
         let items = tabs.railItems
-        let frames = TerminalRailLayout.panelFrames(heights: items.map(height))
+        let tabHeight = TerminalRailLayout.tabHeight(count: tabs.tabs.count)
+        let frames = TerminalRailLayout.panelFrames(heights: items.map { height($0, tab: tabHeight) })
         let quickTop = TerminalRailLayout.quickTop(after: frames)
         let quickHex = theme.hexValue(TerminalMetrics.quickRole)
         ZStack(alignment: .topLeading) {
@@ -23,7 +24,9 @@ struct TerminalRailPanels: View {
                 .allowsHitTesting(false)
             quickLabel(hex: quickHex, top: quickTop)
             ForEach(Array(zip(items, frames)), id: \.0.code) { item, frame in
-                TerminalRailButton(theme: theme, item: item) { act(item.kind) }
+                TerminalRailButton(theme: theme, item: item, session: session(item.kind),
+                                   labelled: frame.height >= TerminalRailLayout.labelledHeight,
+                                   onClose: close(item.kind)) { act(item.kind) }
                     .frame(width: rail, height: frame.height)
                     .offset(x: armEnd - rail, y: frame.minY)
             }
@@ -32,16 +35,26 @@ struct TerminalRailPanels: View {
         .animation(.easeOut(duration: 0.15), value: items)
     }
 
-    private func height(_ item: TerminalRailItem) -> CGFloat {
-        if case .add = item.kind { return TerminalRailLayout.addHeight }
-        return TerminalRailLayout.tabHeight
+    private func height(_ item: TerminalRailItem, tab: CGFloat) -> CGFloat {
+        item.kind == .add ? TerminalRailLayout.addHeight : tab
     }
 
     private func act(_ kind: TerminalRailItem.Kind) {
         switch kind {
         case .tab(let id): tabs.activate(id)
-        case .add: tabs.launchNext()
+        case .add: tabs.openTab()
         }
+    }
+
+    private func session(_ kind: TerminalRailItem.Kind) -> TerminalSession? {
+        guard case .tab(let id) = kind else { return nil }
+        return tabs.tabs.first { $0.id == id }?.session
+    }
+
+    /// A tab panel's menu: close that tab.
+    private func close(_ kind: TerminalRailItem.Kind) -> (() -> Void)? {
+        guard case .tab(let id) = kind else { return nil }
+        return { tabs.close(id) }
     }
 
     /// The quick panel's words: TUI at the top, QUICK small above the elbow's curve.
@@ -61,10 +74,14 @@ struct TerminalRailPanels: View {
     }
 }
 
-/// One rail panel: the small code at the top, the label at the bottom, both on the rail's open side.
+/// One rail panel: the small code at the top, the label at the bottom, both on the rail's open side. A short
+/// panel shows only its code. Right-click a tab to close it; its tooltip is the shell's own title.
 struct TerminalRailButton: View {
     let theme: Theme
     let item: TerminalRailItem
+    var session: TerminalSession? = nil
+    var labelled = true
+    var onClose: (() -> Void)? = nil
     let action: () -> Void
 
     private var lit: Bool { item.role == "accent" || !theme.outline }
@@ -74,11 +91,13 @@ struct TerminalRailButton: View {
         let hex = theme.hexValue(item.role)
         Button(action: action) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(item.code).font(lfont(10, 600)).tracking(0.8)
-                Spacer(minLength: 2)
-                // Antonio draws "+" too small; the system face reads at rail size.
-                Text(item.label).font(isAdd ? .system(size: 17, weight: .bold) : lfont(12, 700))
-                    .tracking(isAdd ? 0 : 0.6)
+                if !item.code.isEmpty { Text(item.code).font(lfont(10, 600)).tracking(0.8) }
+                if labelled || isAdd {
+                    Spacer(minLength: 2)
+                    // Antonio draws "+" too small; the system face reads at rail size.
+                    Text(item.label).font(isAdd ? .system(size: 17, weight: .bold) : lfont(12, 700))
+                        .tracking(isAdd ? 0 : 0.6)
+                }
             }
             .lineLimit(1)
             .padding(.horizontal, 5)
@@ -89,12 +108,15 @@ struct TerminalRailButton: View {
         }
         .buttonStyle(PressDim())
         .help(tooltip)
+        .contextMenu {
+            if let onClose { Button("Close Tab", action: onClose) }
+        }
     }
 
     private var tooltip: String {
-        switch item.kind {
-        case .tab: return "Switch to \(item.label) (\(item.code))"
-        case .add(let launcher): return "Start \(launcher.title.capitalized) (⌘T)"
-        }
+        guard item.kind != .add else { return "New tab (⌘T)" }
+        let title = session?.screen.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let name = title.isEmpty ? "tab \(item.code)" : title
+        return "Switch to \(name). Right-click to close"
     }
 }

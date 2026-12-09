@@ -1,15 +1,13 @@
 import AppKit
 import Foundation
 
-/// The TUI pane's session tabs: one live PTY per launcher (ZSH, CLAUDE, GEMINI, OPEN CODE), each with its own
-/// screen and scrollback, listed down the frame's right rail. Minimizing the pane keeps them all running; only
-/// closing a tab (or its program exiting) ends one.
+/// The TUI pane's tabs: each one is a live login shell with its own PTY, screen and scrollback, listed down the
+/// frame's right rail. Minimizing the pane keeps them all running; only closing a tab (or its shell exiting) ends one.
 @MainActor
 final class TerminalTabsModel: ObservableObject {
     struct Tab: Identifiable {
         let id: Int
         let session: TerminalSession
-        var launcher: TerminalLauncher { session.launcher }
     }
 
     @Published private(set) var tabs: [Tab] = []
@@ -37,9 +35,9 @@ final class TerminalTabsModel: ObservableObject {
 
     var activeTab: Tab? { tabs.first { $0.id == activeID } }
 
-    /// The rail's panels: the tabs in rail order, then a + while a launcher is idle.
+    /// The rail's panels: the tabs in order, then a + while there's room.
     var railItems: [TerminalRailItem] {
-        TerminalRail.items(tabs: tabs.map { TerminalRailTab(id: $0.id, launcher: $0.launcher) }, active: activeID)
+        TerminalRail.items(tabs: tabs.map { TerminalRailTab(id: $0.id) }, active: activeID)
     }
 
     /// The viewport the pane last laid out, so a tab opened while the pane is out starts at the right grid.
@@ -48,19 +46,10 @@ final class TerminalTabsModel: ObservableObject {
         self.screenScale = screenScale
     }
 
-    /// The + and ⌘T: starts the first idle launcher. Nothing happens when every launcher is live.
-    func launchNext() {
-        guard let next = TerminalRail.nextLauncher(live: Set(tabs.map(\.launcher))) else { return }
-        launch(next)
-    }
-
-    /// Shows `launcher`'s tab, starting it if it isn't live. The one path the rail, the + and ⌘T share.
-    func launch(_ launcher: TerminalLauncher) {
-        if let tab = tabs.first(where: { $0.launcher == launcher }) {
-            activate(tab.id)
-            return
-        }
-        let session = TerminalSession(launcher: launcher)
+    /// The + and ⌘T: opens a login shell in a new tab and makes it active. Nothing happens on a full rail.
+    func openTab() {
+        guard TerminalRail.canOpen(count: tabs.count) else { return }
+        let session = TerminalSession()
         add(session)
         if viewportSize.width > 0 && viewportSize.height > 0 {
             session.resize(viewportSize: viewportSize, screenScale: screenScale)
@@ -74,8 +63,8 @@ final class TerminalTabsModel: ObservableObject {
     }
 
     private func add(_ session: TerminalSession) {
-        let id = order.open(rank: session.launcher.rank)
-        tabs.insert(Tab(id: id, session: session), at: order.ids.firstIndex(of: id) ?? tabs.count)
+        let id = order.open()
+        tabs.append(Tab(id: id, session: session))
         activeID = id
         session.flyout = flyout
         session.onClose = { [weak self] in self?.ended(id) }
@@ -93,7 +82,7 @@ final class TerminalTabsModel: ObservableObject {
         if let tab = tabs.first(where: { $0.id == id }) { onActiveChange?(tab.session) }
     }
 
-    /// Ends a tab's program. The exit path removes the tab.
+    /// A tab's Close: ends its shell. The exit path removes the tab.
     func close(_ id: Int) {
         guard let tab = tabs.first(where: { $0.id == id }) else { return }
         if tab.session.isRunning {
@@ -114,7 +103,7 @@ final class TerminalTabsModel: ObservableObject {
         flyout?.close()
     }
 
-    /// The pane is closing: end every program and forget the tabs.
+    /// The pane is closing: end every shell and forget the tabs.
     func closeAll() {
         let sessions = tabs.map(\.session)
         tabs = []
@@ -138,7 +127,7 @@ final class TerminalTabsModel: ObservableObject {
         activate(tabs[next].id)
     }
 
-    /// A program ended (CLOSE, ⌘W, exit, or shutdown): drop its tab and hand over to the neighbor.
+    /// A shell ended (Close, ⌘W, exit, or shutdown): drop its tab and hand over to the neighbor.
     private func ended(_ id: Int) {
         guard tabs.contains(where: { $0.id == id }) else { return }
         let wasActive = activeID == id

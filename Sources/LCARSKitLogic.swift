@@ -3,16 +3,21 @@ import Foundation
 // The parts of the LCARS R2 kit that don't need SwiftUI: the ink rule and the date stepping behind
 // LDateSegments. tests/LCARSKitTests.swift covers both.
 
-/// Ink for a fill, by the R2 luminance rule: black on light fills, the theme's dark ink on dark ones.
+/// Ink for a fill: black or the theme's light ink, whichever reads better on it. That is black on light
+/// fills and starlight on dark ones, and for mid-tones (slate, coral, red) the one with more contrast.
 enum LCARSInk {
-    /// Relative luminance at or under this reads as a dark fill.
-    static let threshold = 0.3
-    /// The ink on every light fill.
+    /// The ink on light fills.
     static let black = "#07080D"
 
     /// `darkInk` is the theme's `numeral` role: starlight on titan, the text color elsewhere.
     static func inkHex(onHex fill: String, darkInk: String) -> String {
-        luminance(fill) > threshold ? black : darkInk
+        contrast(fill, black) >= contrast(fill, darkInk) ? black : darkInk
+    }
+
+    /// WCAG contrast ratio between two colors, 1...21.
+    static func contrast(_ a: String, _ b: String) -> Double {
+        let la = luminance(a), lb = luminance(b)
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
     }
 
     /// WCAG relative luminance of `#RRGGBB`.

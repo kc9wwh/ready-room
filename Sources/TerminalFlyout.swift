@@ -74,7 +74,7 @@ final class TerminalFlyoutWindow {
         }
         shown = true
         retainedUntilClosed = nil
-        if tabs.isEmpty { tabs.launchNext() }
+        if tabs.isEmpty { tabs.openTab() }
         // A shell that failed to start closed the pane again: keep the window away so the next click retries.
         guard shown else { return }
         window.open(focus: true) { [weak self] in
