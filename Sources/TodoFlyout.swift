@@ -52,7 +52,7 @@ final class TodoFlyoutState: ObservableObject, FlyoutAnimating {
     // Backlog view settings, kept while the app runs.
     @Published var sort = TodoSort.priority
     @Published var ascending = false
-    @Published var showDone = false
+    @Published var filter = TodoBacklogFilter.all
 
     /// The same target again closes the flyout; another one switches to it.
     func toggle(_ t: TodoFlyoutTarget) { target = target == t ? nil : t }
@@ -95,7 +95,7 @@ final class TodoFlyoutWindow {
         watches.append(model.todos.$list.sink { [weak self] list in
             DispatchQueue.main.async { self?.listChanged(list) }
         })
-        watches.append(state.$showDone.removeDuplicates().sink { [weak self] _ in
+        watches.append(state.$filter.removeDuplicates().sink { [weak self] _ in
             DispatchQueue.main.async { self?.relayout() }
         })
         rows.onMove = { [weak self] in self?.relayout() }
@@ -209,17 +209,12 @@ final class TodoFlyoutWindow {
         state.panelRect = CGRect(x: rect.minX - win.minX, y: win.maxY - rect.maxY, width: rect.width, height: rect.height)
     }
 
-    /// About 20 rows of backlog, unscaled: title bar, controls, rows, bottom bar, padding. Clamped to the
-    /// column's height by the caller; longer lists scroll.
+    /// Tall enough for the rows the filter shows, up to `TodoBacklogLayout.maxRows`, unscaled. Clamped to
+    /// the column's height by the caller; longer lists scroll.
     private func backlogHeight() -> CGFloat {
-        20 + 66 + CGFloat(TodoBacklogMetrics.visibleRows) * TodoBacklogMetrics.rowHeight + 20 + 24
+        TodoBacklogLayout.height(model.todos.list.backlog(state.filter, sort: state.sort, ascending: state.ascending))
     }
 
     private func screenY(_ viewY: CGFloat, _ win: CGRect) -> CGFloat { win.maxY - viewY }
     private func scaled(_ size: CGSize, _ s: CGFloat) -> CGSize { CGSize(width: size.width * s, height: size.height * s) }
-}
-
-enum TodoBacklogMetrics {
-    static let rowHeight: CGFloat = 26
-    static let visibleRows = 20
 }
