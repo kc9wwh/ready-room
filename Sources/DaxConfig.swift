@@ -57,6 +57,8 @@ struct DaxConfig: Equatable {
     var missionTimeoutMinutes: Double = 30
     /// What Dax and her missions may use without asking: `--allowedTools` rules, added to Dax's own settings.
     var allow: [String] = DaxConfig.defaultAllow
+    /// Rules saved by ALWAYS ALLOW. Kept apart from `allow`, whose configured list replaces the defaults.
+    var allowExtra: [String] = []
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         workdir = Self.expand("~/repos/dax", home: home)
@@ -92,6 +94,7 @@ struct DaxConfig: Equatable {
         if let m = str(d["missionModel"])?.trimmingCharacters(in: .whitespaces), !m.isEmpty { missionModel = m }
         missionTimeoutMinutes = max(5, min(240, num(d["missionTimeoutMinutes"]) ?? missionTimeoutMinutes))
         if let a = d["allow"] as? [Any] { allow = a.compactMap { str($0) }.filter { !$0.isEmpty } }
+        if let a = d["allowExtra"] as? [Any] { allowExtra = a.compactMap { $0 as? String }.filter { !$0.isEmpty } }
     }
 
     /// `~` and `~/…` become absolute, and a trailing slash goes.

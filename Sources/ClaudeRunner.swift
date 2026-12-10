@@ -109,7 +109,7 @@ final class ClaudeRunner: CommsAgent {
         // Closed meanwhile: don't start a turn nobody wants.
         guard !Task.isCancelled else { throw ClaudeRunError.cancelled }
         let run = ClaudeProcess(executable: path, arguments: Self.arguments(resume: resume, spokenStyle: Self.spokenStyle, missions: missionsConfig,
-                                                                                allow: cfg.allow),
+                                                                                allow: cfg.allow + cfg.allowExtra),
                                 workdir: cfg.workdir, prompt: prompt, timeout: cfg.turnTimeoutSeconds,
                                 permissions: { event in DispatchQueue.main.async { MainActor.assumeIsolated { permissions(event) } } },
                                 progress: { event in DispatchQueue.main.async { MainActor.assumeIsolated { progress(event) } } })

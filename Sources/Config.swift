@@ -162,6 +162,17 @@ struct AppConfig {
               let updated = DaxConfig.settingKey(key, to: literal, in: text) else { return }
         try? updated.write(to: url, atomically: true, encoding: .utf8)
     }
+
+    /// Adds an ALWAYS ALLOW rule to `dax.allowExtra`, unless a saved rule already covers it, then calls `tick`
+    /// so the app reads the file again.
+    static func addDaxAllow(_ rule: String, tick: () -> Void = {}) {
+        let current = load().dax.allowExtra
+        guard !AllowRules.covered(rule, by: current) else { return }
+        guard let data = try? JSONSerialization.data(withJSONObject: current + [rule], options: [.withoutEscapingSlashes]),
+              let literal = String(data: data, encoding: .utf8) else { return }
+        setDax("allowExtra", literal)
+        tick()
+    }
 }
 
 /// Title rules from `agenda.excludeTitles`: plain text matches anywhere in the title (case-insensitive);

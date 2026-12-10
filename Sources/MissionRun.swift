@@ -137,7 +137,7 @@ final class MissionRunner: MissionAgent {
         let args = MissionArguments.make(resume: resume, model: cfg.missionModel,
                                          rules: MissionRules.forRun(folder: folder, briefFile: briefFile, leader: leader,
                                                                     missionNumber: id, stardate: stardate, mode: mode),
-                                         allow: cfg.allow, mcpConfig: mcp)
+                                         allow: cfg.allow + cfg.allowExtra, mcpConfig: mcp)
         let run = ClaudeProcess(executable: path, arguments: args, workdir: cfg.workdir, prompt: prompt,
                                 timeout: cfg.missionTimeoutMinutes * 60,
                                 permissions: { event in DispatchQueue.main.async { MainActor.assumeIsolated { permissions(event) } } },

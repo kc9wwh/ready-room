@@ -8,6 +8,7 @@ let daxPanelModelTests: [(String, () throws -> Void)] = [
     ("testApprovalPanelClosesWhenLastApprovalClears", testApprovalPanelClosesWhenLastApprovalClears),
     ("testPanelContentPerMessage", testPanelContentPerMessage),
     ("testCloseKeepsPayloadForReopen", testCloseKeepsPayloadForReopen),
+    ("testMissionQuestionInSharedQueue", testMissionQuestionInSharedQueue),
 ]
 
 func samplePanelPayload(_ id: String = "p1", kind: DaxPanelKind = .brief, title: String = "Status") -> DaxPanelPayload {
@@ -128,6 +129,19 @@ func testPanelContentPerMessage() {
         check(opened == 4, "notified per open: \(opened)")
         model.clear()
         check(model.byMessage.isEmpty && model.payload == nil, "clear forgets messages")
+    }
+}
+
+func testMissionQuestionInSharedQueue() {
+    onMain {
+        let model = DaxPanelModel()
+        let mission = sampleMission("M1", .waiting)
+        let daxAsk = ask("r1")
+        let missionAsk = ask("r2", "Bash", "gh pr create")
+        model.syncApprovals(dax: daxAsk, missions: [mission], questions: ["M1": [missionAsk]])
+        check(model.pendingApprovals.map(\.request.requestID) == ["r1", "r2"], "queue \(model.pendingApprovals)")
+        check(model.pendingApprovals.last?.source == .mission(id: "M1", leader: nil), "mission source")
+        check(model.pendingApprovals.last?.id == "M1:r2", "mission id")
     }
 }
 

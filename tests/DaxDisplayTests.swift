@@ -7,6 +7,7 @@ let daxDisplayTests: [(String, () throws -> Void)] = [
     ("testSettingKeyNeedsDaxBlock", testSettingKeyNeedsDaxBlock),
     ("testSettingKeyKeepsCRLF", testSettingKeyKeepsCRLF),
     ("testSettingKeyAfterBOM", testSettingKeyAfterBOM),
+    ("testAllowExtraParsesAndSplices", testAllowExtraParsesAndSplices),
 ]
 
 func testDisplayKeysDefault() {
@@ -60,6 +61,20 @@ func testSettingKeyKeepsCRLF() {
     check(DaxConfig.settingKey("visualizer", to: "\"bloom\"", in: text).map { Array($0.utf8) } == Array(want.utf8), "insert with CRLF")
     let replaced = "{\r\n  \"dax\": {\r\n    \"visualizer\": \"mesh\",\r\n    \"enabled\": true\r\n  }\r\n}\r\n"
     check(DaxConfig.settingKey("visualizer", to: "\"mesh\"", in: want).map { Array($0.utf8) } == Array(replaced.utf8), "replace with CRLF")
+}
+
+func testAllowExtraParsesAndSplices() {
+    let d = DaxConfig(json: ["allowExtra": ["Write(/a/b)", 7, "Bash(ls)", ""]])
+    check(d.allowExtra == ["Write(/a/b)", "Bash(ls)"], "allowExtra \(d.allowExtra)")
+    check(DaxConfig(json: [:]).allowExtra.isEmpty, "allowExtra isn't added by default")
+    // allow and allowExtra are separate: a configured allow list doesn't replace the saved rules.
+    let both = DaxConfig(json: ["allow": ["X"], "allowExtra": ["Write(/a)"]])
+    check(both.allow == ["X"] && both.allowExtra == ["Write(/a)"], "allow \(both.allow) extra \(both.allowExtra)")
+
+    let text = "{\"dax\": {\"enabled\": true}}"
+    let literal = #"["Write(/a/b)","Bash(ls)"]"#
+    check(DaxConfig.settingKey("allowExtra", to: literal, in: text)
+          == #"{"dax": {"allowExtra": ["Write(/a/b)","Bash(ls)"], "enabled": true}}"#, "insert an array")
 }
 
 func testSettingKeyAfterBOM() {

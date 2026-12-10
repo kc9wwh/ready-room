@@ -183,6 +183,10 @@ private struct DebriefMissionColumn: View {
                 HStack(spacing: 6) {
                     LPill(theme: t, label: "APPROVE", role: "warn") { missions.approve(id: mission.id) }
                     LPill(theme: t, label: "DENY", role: "pill") { missions.deny(id: mission.id) }
+                    if let rule = AllowRules.rule(for: q) {
+                        LPill(theme: t, label: "ALWAYS", role: "pillNext") { missions.alwaysAllow(id: mission.id) }
+                            .help(rule)
+                    }
                 }
             }
             .padding(.bottom, 6)

@@ -94,6 +94,7 @@ final class CommsController {
         let serverRef = WeakRef<MissionServer>()
         missionRunner = MissionRunner(config: cfg, missionConfig: { serverRef.value?.missionConfig(for: $0) })
         missions = MissionControl(agent: missionRunner, store: .standard, root: cfg.workdir + "/missions", voices: leaderVoices)
+        missions.allowExtra = cfg.allowExtra
         missionServer = MissionServer(control: missions, panel: daxPanel, browser: browser)
         serverRef.value = missionServer
         let player = VoicePlayer(spectrum: spectrum)
@@ -280,6 +281,8 @@ final class CommsController {
         }
         // New panel content is filed under the exchange in flight, for its LOG pill.
         daxPanel.messageID = { [weak comms] in comms?.currentExchange }
+        // ALWAYS ALLOW on a mission card or its debrief: save the rule once the question is approved.
+        missions.onAlwaysAllow = { [weak self] request in self?.saveAllow(request) }
         // The row's only move hook: the flyout follows the row, and the side panel the column's screen and scale.
         slot.onMove = { [weak self] in
             guard let self else { return }
@@ -368,6 +371,7 @@ final class CommsController {
         speech.config = cfg
         runner.config = cfg
         missionRunner.config = cfg
+        missions.allowExtra = cfg.allowExtra
         startMissions(cfg)
         if cfg.display == .panel || !cfg.enabled { missionsShowing = false }
         recorder.maxSeconds = cfg.maxRecordSeconds
@@ -513,12 +517,39 @@ final class CommsController {
             model: app, daxPanel: daxPanel, missions: missions, state: daxPanelState, sidePanelState: sidePanelState,
             onApproveDax: { [weak self] in self?.comms.approve() },
             onDenyDax: { [weak self] in self?.comms.deny() },
+            onAlwaysAllowDax: { [weak self] in self?.alwaysAllowDax() },
             onApproveMission: { [weak self] id in self?.missions.approve(id: id) },
             onDenyMission: { [weak self] id in self?.missions.deny(id: id) },
+            onAlwaysAllowMission: { [weak self] id in self?.alwaysAllowMission(id: id) },
             onCancelMission: { [weak self] id in _ = self?.missions.cancel(id: id) },
             onOpenDebrief: { [weak self] id in self?.debrief.open(id: id) },
             layer: layer
         )
+    }
+
+    /// ALWAYS ALLOW on Dax's own question: approve it, then save its rule.
+    private func alwaysAllowDax() {
+        guard let request = comms.approveAlways() else { return }
+        saveAllow(request)
+    }
+
+    /// ALWAYS ALLOW on a mission's question: approve it, then save its rule.
+    private func alwaysAllowMission(id: String) {
+        guard let request = missions.approveAlways(id: id) else { return }
+        saveAllow(request)
+    }
+
+    /// Saves the exact rules for a question you always-allowed, then answers any other open question they cover.
+    private func saveAllow(_ request: PermissionRequest) {
+        let saved = AllowRules.rules(for: request)
+        guard !saved.isEmpty else { return }
+        for rule in saved {
+            AppConfig.addDaxAllow(rule) { [weak self] in self?.app.tick(force: true) }
+        }
+        // The config reload lands a moment later: check with the rules we just saved, not the old list.
+        let rules = comms.config.allowExtra + saved
+        comms.approveSavedRules(rules)
+        missions.approveSavedRules(rules)
     }
 
     /// Shows the surface that matches `open` and `dax.display`, hides the other, and keeps the viz driver
