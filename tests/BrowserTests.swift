@@ -350,8 +350,14 @@ func testRailPanelPlacement() {
     check(r.minX == 380 + LCARSSpec.bridgeGap, "a bridge from the column")
     check(r.minY >= visible.minY && r.maxY <= visible.maxY, "on screen")
     check(r.minY < 500 && r.maxY > 500, "level with the WEB row")
+    check(r.maxX <= visible.maxX, "never past the screen edge")
     let low = BrowserRailGeometry.panel(columnMaxX: 380, anchorY: 20, visible: visible, scale: 1)
     check(low.minY == visible.minY, "kept on screen near the bottom")
+    let roomy = CGRect(x: 0, y: 0, width: 2560, height: 1400)
+    let full = BrowserRailGeometry.panel(columnMaxX: 380, anchorY: 700, visible: roomy, scale: 1)
+    check(full.width == BrowserRailGeometry.size.width, "the fixed width when the screen has room")
+    let scaled = BrowserRailGeometry.panel(columnMaxX: 380, anchorY: 700, visible: visible, scale: 1.5)
+    check(scaled.maxX <= visible.maxX, "the scale can't push it off the screen either")
 }
 
 func testLauncherFindsItsTab() {
@@ -369,6 +375,7 @@ func testRailPageClearsTheFrame() {
     check(page.minY >= LCARSSpec.bar + BrowserRailGeometry.toolbarHeight, "under the top bar and toolbar")
     check(page.maxY <= size.height - LCARSSpec.bar, "above the bottom bar")
     check(page.maxX <= size.width, "inside the frame")
+    check(page.width >= 900, "wide enough to use a web app")
     let bar = BrowserRailGeometry.toolbarRect(frame: size)
     check(bar.maxY < page.minY && bar.minX == page.minX, "the toolbar sits over the page, flush left")
 }

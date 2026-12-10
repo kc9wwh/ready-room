@@ -13,7 +13,8 @@ struct BrowserScreen: Equatable {
 
 /// Where the rail's panel goes: right of the column, a bridge away, level with the WEB row.
 enum BrowserRailGeometry {
-    static let size = CGSize(width: 560, height: 760)
+    /// Wide enough for a web app: the rail and toolbar take about 56, leaving over 1000 for the page.
+    static let size = CGSize(width: 1120, height: 760)
     static let toolbarHeight: CGFloat = 24
     /// Between the bars and what's inside the frame.
     static let gap: CGFloat = 8
@@ -33,10 +34,12 @@ enum BrowserRailGeometry {
     }
 
     static func panel(columnMaxX: CGFloat, anchorY: CGFloat, visible: CGRect, scale: CGFloat) -> CGRect {
-        let w = size.width * scale
+        let x = columnMaxX + LCARSSpec.bridgeGap * scale
+        // As wide as asked, but never off the screen (the flyout window ends there too).
+        let w = max(0, min(size.width * scale, visible.maxX - x))
         let h = min(size.height * scale, visible.height)
         let y = max(visible.minY, min(anchorY - h / 2, visible.maxY - h))
-        return CGRect(x: columnMaxX + LCARSSpec.bridgeGap * scale, y: y, width: w, height: h)
+        return CGRect(x: x, y: y, width: w, height: h)
     }
 }
 
