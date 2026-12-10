@@ -83,7 +83,7 @@ final class CommsController {
     private var wakeObserver: NSObjectProtocol?
     private var noteWatch: AnyCancellable?
 
-    init(app: Model) {
+    init(app: Model, browser: BrowserToolSource? = nil) {
         self.app = app
         let cfg = app.cfg.dax
         speech = MLXAudio(config: cfg)
@@ -94,7 +94,7 @@ final class CommsController {
         let serverRef = WeakRef<MissionServer>()
         missionRunner = MissionRunner(config: cfg, missionConfig: { serverRef.value?.missionConfig(for: $0) })
         missions = MissionControl(agent: missionRunner, store: .standard, root: cfg.workdir + "/missions", voices: leaderVoices)
-        missionServer = MissionServer(control: missions, panel: daxPanel)
+        missionServer = MissionServer(control: missions, panel: daxPanel, browser: browser)
         serverRef.value = missionServer
         let player = VoicePlayer(spectrum: spectrum)
         comms = CommsModel(config: cfg, speech: speech, agent: runner, recorder: recorder, player: player)
@@ -170,6 +170,11 @@ final class CommsController {
             missionsShowing = true
             syncSurfaces(open: comms.isOpen)
         }
+    }
+
+    /// A browser page handed to Dax: the model opens the right COMMS surface and starts a normal text turn.
+    func sendText(_ text: String) {
+        comms.sendText(text)
     }
 
     /// Her mission tools, once COMMS is on. If the server can't start, she runs without them.

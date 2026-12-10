@@ -1,6 +1,8 @@
 import AppKit
+import Combine
 import CoreText
 import SwiftUI
+import WebKit
 
 /// Ready Room: a transparent LCARS panel pinned to the desktop, with a menu bar item for settings.
 @MainActor
@@ -17,7 +19,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let todoFlyout = TodoFlyoutState()
     private lazy var todoRows = TodoRowsWindow(model: model, flyout: todoFlyout)
     private lazy var todoFlyoutWindow = TodoFlyoutWindow(model: model, state: todoFlyout, rows: todoRows)
-    private lazy var comms = CommsController(app: model)
+    private lazy var comms = CommsController(app: model, browser: browserStore)
+    private lazy var browserStore: BrowserStore = {
+        // The drawer's own cookies only when asked for; the stable identifier keeps them across launches.
+        let drawer = BrowserDataStore.drawer(separate: model.cfg.browser.separateSession)
+        return BrowserStore(engine: WebKitBrowserEngine(),
+                            drawerEngine: drawer.map { WebKitBrowserEngine(dataStore: $0) },
+                            config: { [weak self] in self?.model.cfg.browser ?? BrowserConfig() },
+                            bookmarksFile: .standard, sessionFile: .standard)
+    }()
+    private lazy var browserRail = BrowserRailFlyout(model: model, store: browserStore)
+    private lazy var browserDrawer = BrowserDrawer(model: model, store: browserStore)
+    /// The drawer's key; id 2, apart from COMMS's hold-to-talk.
+    private let browserHotkey = GlobalHotkey(id: 2)
+    /// What the key was last registered from, and the config watch that re-registers it.
+    private var browserHotkeyConfig: BrowserConfig?
+    private var browserHotkeyWatch: AnyCancellable?
+    private lazy var browserSlot = BrowserSlotWindow(model: model, store: browserStore, rail: browserRail.state) {
+        [weak self] in self?.toggleWebRail()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         registerFonts()
@@ -101,6 +121,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         todoRows.host = w
         _ = todoFlyoutWindow
+        browserSlot.host = w
+        browserSlot.onMove = { [weak self] in self?.relayoutWebRail() }
+        browserStore.onShowDrawer = { [weak self] in self?.browserDrawer.show() }
+        browserStore.onHideWindow = { [weak self] window in
+            if window == .rail { self?.browserRail.hide() } else { self?.browserDrawer.retract() }
+        }
+        browserStore.onAskDax = { [weak self] tab, selection in
+            self?.comms.sendText(BrowserDaxPrompt.make(tabID: tab.id, url: tab.url, title: tab.title, selectedText: selection))
+        }
+        // config.json is re-read by the model's tick; apply the drawer's key from the value handed over.
+        browserHotkeyWatch = model.$cfg.map(\.browser).removeDuplicates().sink { [weak self] browser in
+            DispatchQueue.main.async { self?.applyBrowserHotkey(browser) }
+        }
+        applyBrowserHotkey(model.cfg.browser)
         comms.onDuckVideo = { [weak self] on, factor in self?.video.setDucked(on, factor: factor) }
         comms.attach(host: w)
         placeWindow()
@@ -124,6 +158,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         video.place()
         plexFlyoutWindow.relayout()
         todoRows.place()
+        browserSlot.place()
+        browserDrawer.place()
         comms.place()
     }
 
@@ -170,6 +206,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(talk)
             menu.addItem(action("New Mission", #selector(newConversation)))
             addDaxChoices(to: menu)
+            menu.addItem(.separator())
+        }
+
+        if model.showBrowser {
+            menu.addItem(action("Web Rail", #selector(toggleWebRail)))
+            let drawer = action("Browser Drawer", #selector(toggleBrowserDrawer))
+            if let key = browserDrawer.state.hotkey { drawer.title += "  (\(key))" }
+            menu.addItem(drawer)
             menu.addItem(.separator())
         }
 
@@ -432,6 +476,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func talkToDax() { comms.comms.toggle() }
     @objc private func newConversation() { comms.comms.newConversation() }
     @objc private func newTask() { todoFlyout.open(.new) }
+
+    /// The WEB pill and the menu: the web rail out, or back in.
+    @objc private func toggleWebRail() {
+        guard let y = browserSlot.anchorY, let screen = browserSlot.screen else { return }
+        browserRail.toggle(anchorY: y, on: screen)
+    }
+
+    @objc private func toggleBrowserDrawer() { browserDrawer.toggle() }
+
+    /// ⌃⌥B (browser.hotkey) drops or retracts the drawer from anywhere. A config change that touches the key
+    /// or WEB's enabled state re-registers or releases it, without a relaunch.
+    private func applyBrowserHotkey(_ browser: BrowserConfig) {
+        let change = BrowserHotkey.change(from: browserHotkeyConfig, to: browser, registered: browserHotkey.spec)
+        browserHotkeyConfig = browser
+        switch change {
+        case .keep:
+            return
+        case .unregister:
+            browserHotkey.unregister()
+            browserDrawer.state.hotkey = nil
+        case .register(let spec):
+            browserHotkey.onPress = { [weak self] in self?.browserDrawer.toggle() }
+            browserDrawer.state.hotkey = browserHotkey.register(spec) ? spec.display : nil
+        }
+    }
+
+    private func relayoutWebRail() {
+        guard browserRail.isOpen, let y = browserSlot.anchorY, let screen = browserSlot.screen else { return }
+        browserRail.relayout(anchorY: y, on: screen)
+    }
     @objc private func openBacklog() { todoFlyout.open(.backlog) }
     @objc private func openOnDeck() { plexFlyout.toggle() }
 

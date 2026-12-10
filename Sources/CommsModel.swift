@@ -242,6 +242,21 @@ final class CommsModel: ObservableObject {
     /// Whether TALK and the hotkey start listening: always, except while a question waits for APPROVE or DENY.
     var canTalk: Bool { config.enabled && !isAwaiting }
 
+    /// Browser DAX and other typed input: same turn, briefing, session and cancellation path as a spoken question.
+    func sendText(_ text: String) {
+        let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canTalk, !said.isEmpty else { return }
+        cancelAutoClose()
+        notice = nil
+        if state.isBusy || state == .listening { cutIn() }
+        onTurnStarts?()
+        open()
+        setFocus(true)
+        turnID += 1
+        let id = turnID
+        turnTask = Task { [weak self] in await self?.runTurn(id, said) }
+    }
+
     /// The close cap or Esc: ends the turn (mic, Claude, her voice) and puts the surface away.
     func close() {
         endTurn()
@@ -436,6 +451,15 @@ final class CommsModel: ObservableObject {
     private func runTurn(_ id: Int, _ wav: Data) async {
         do {
             let said = try await speech.transcribe(wav).trimmingCharacters(in: .whitespacesAndNewlines)
+            await runTurn(id, said)
+        } catch {
+            guard isCurrent(id) else { return }
+            fail(Self.problem(for: error, config: config))
+        }
+    }
+
+    private func runTurn(_ id: Int, _ said: String) async {
+        do {
             guard isCurrent(id) else { return }
             if standbyNote == Self.offlineNote { standbyNote = nil }
             guard !said.isEmpty else { return fail(CommsProblem(title: "DIDN'T CATCH THAT", fix: nil)) }

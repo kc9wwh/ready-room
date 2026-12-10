@@ -37,6 +37,7 @@
   "spotify": { "enabled": true, "analyzer": true },
   "media": "audio",
   "tasks": { "enabled": true },
+  "browser": { "enabled": true, "hotkey": "ctrl+opt+b", "separateSession": false },
   "pace": { "enabled": true, "warnWithin": 5, "alertOver": 10 },
 
   "dax": {
