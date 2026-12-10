@@ -39,6 +39,8 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testPutAwayPanelStaysAway", testPutAwayPanelStaysAway),
     ("testFlyoutDoesntReopen", testFlyoutDoesntReopen),
     ("testCommsTurnStartsAndYield", testCommsTurnStartsAndYield),
+    ("testSendTextSkipsMicAndUsesBriefing", testSendTextSkipsMicAndUsesBriefing),
+    ("testSendTextCutsInAndRejectsBlank", testSendTextCutsInAndRejectsBlank),
 ]
 
 func testCommsTurnStartsAndYield() {
@@ -54,6 +56,41 @@ func testCommsTurnStartsAndYield() {
         check(rig.agent.cancelled && rig.model.state == .standby, "yieldVoice didn't end turn")
         rig.model.yieldVoice()
         check(rig.model.state == .standby && starts.value == 1, "idle yieldVoice changed state")
+    }
+}
+
+func testSendTextSkipsMicAndUsesBriefing() {
+    onMain {
+        let rig = CommsRig()
+        let starts = Box(0)
+        rig.model.onTurnStarts = { starts.value += 1 }
+        rig.model.briefing = { "READY ROOM BRIEFING" }
+        rig.agent.turns = [turn("Page answered")]
+        rig.model.sendText("  Help with this page  ")
+        check(spin { rig.agent.calls.count == 1 }, "text didn't reach Claude")
+        check(rig.recorder.started == 0, "browser text opened the microphone")
+        check(rig.model.isOpen && rig.model.exchanges.first?.you == "Help with this page", "COMMS shows the typed exchange")
+        check(rig.agent.calls.first?.prompt == "READY ROOM BRIEFING\n\nHelp with this page", "normal briefing path \(rig.agent.calls)")
+        check(starts.value == 1, "other voices yield for a typed turn")
+        check(spin { rig.model.state == .standby }, "typed turn didn't finish")
+        check(rig.model.exchanges.first?.dax == "Page answered", "typed answer missing")
+    }
+}
+
+func testSendTextCutsInAndRejectsBlank() {
+    onMain {
+        let rig = CommsRig()
+        rig.agent.hang = true
+        rig.model.sendText("first")
+        check(spin { rig.agent.calls.count == 1 }, "first turn didn't start")
+        rig.agent.hang = false
+        rig.agent.turns = [turn("second answer")]
+        rig.model.sendText("second")
+        check(spin { rig.agent.calls.count == 2 }, "second turn didn't replace the first")
+        check(rig.model.exchanges.last?.you == "second", "old exchange wasn't ended")
+        rig.model.sendText("   ")
+        check(rig.agent.calls.count == 2, "blank text started a turn")
+        check(spin { rig.model.state == .standby }, "second turn didn't finish")
     }
 }
 

@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 // The seam between the browser's LCARS chrome and the web engine. The chrome only asks for a tab's page view
-// and sends it commands; the engine (CEF, added on the backend branch) owns the pages, the shared profile and
-// extensions such as 1Password. Until then the placeholder engine draws an LCARS standby page.
+// and sends it commands; the engine owns the pages and shared profile. The placeholder draws an LCARS standby
+// page for offline renders and engine-free previews.
 
 /// What the chrome needs from a web engine. Tab ids are the store's; a page is made on the first ask and kept,
 /// live, until its tab closes, whichever window shows it.
@@ -15,26 +15,43 @@ protocol BrowserEngine: AnyObject {
     func goBack(_ tab: UUID)
     func goForward(_ tab: UUID)
     func reload(_ tab: UUID)
+    /// Returns keyboard focus to a page after chrome commands and tab changes.
+    func focus(_ tab: UUID)
     /// Ends the tab's page.
     func close(_ tab: UUID)
-    /// Opens the password manager's popup over the tab (1PASS), when the engine runs extensions.
+    /// Opens the password manager over the tab (1PASS), then puts the page back in focus.
     func showPasswordManager(for tab: UUID)
+    /// Text selected on the page, or the page's readable text for Dax.
+    func selectedText(for tab: UUID) async -> String
+    func pageText(for tab: UUID) async -> String
     /// The page's address or title changed: tab, url, title.
     var onChange: ((UUID, URL?, String) -> Void)? { get set }
+    /// Popup opener, new tab and initial URL; false when the window is full.
+    var onPopup: ((UUID, UUID, URL?) -> Bool)? { get set }
+    /// window.close(): popup and opener.
+    var onPageClose: ((UUID, UUID?) -> Void)? { get set }
+    /// A browser command from the focused native page.
+    var onKey: ((UUID, BrowserKeyCommand) -> Void)? { get set }
 }
 
 /// No web engine yet: every load just reports its address back, so the chrome behaves end to end.
 @MainActor
 final class PlaceholderBrowserEngine: BrowserEngine {
     var onChange: ((UUID, URL?, String) -> Void)?
+    var onPopup: ((UUID, UUID, URL?) -> Bool)?
+    var onPageClose: ((UUID, UUID?) -> Void)?
+    var onKey: ((UUID, BrowserKeyCommand) -> Void)?
 
     func pageView(for tab: UUID) -> NSView? { nil }
     func load(_ url: URL, in tab: UUID) { onChange?(tab, url, "") }
     func goBack(_ tab: UUID) {}
     func goForward(_ tab: UUID) {}
     func reload(_ tab: UUID) {}
+    func focus(_ tab: UUID) {}
     func close(_ tab: UUID) {}
     func showPasswordManager(for tab: UUID) {}
+    func selectedText(for tab: UUID) async -> String { "" }
+    func pageText(for tab: UUID) async -> String { "" }
 }
 
 /// A tab's page: the engine's view when it has one, else the LCARS standby page.
@@ -52,12 +69,14 @@ struct BrowserPage: View {
     }
 }
 
-/// Hosts the engine's NSView as it is; the engine sizes its page to it.
+private final class BrowserPageContainer: NSView {}
+
+/// Hosts the engine's NSView as it is; the engine sizes its page to it. WebKit-owned fullscreen parents are left alone.
 struct BrowserPageHost: NSViewRepresentable {
     let view: NSView
 
     func makeNSView(context: Context) -> NSView {
-        let box = NSView()
+        let box = BrowserPageContainer()
         place(view, in: box)
         return box
     }
@@ -67,6 +86,7 @@ struct BrowserPageHost: NSViewRepresentable {
     }
 
     private func place(_ page: NSView, in box: NSView) {
+        guard page.superview == nil || page.superview is BrowserPageContainer else { return }
         box.subviews.forEach { $0.removeFromSuperview() }
         page.removeFromSuperview()
         page.frame = box.bounds

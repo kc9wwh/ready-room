@@ -17,10 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let todoFlyout = TodoFlyoutState()
     private lazy var todoRows = TodoRowsWindow(model: model, flyout: todoFlyout)
     private lazy var todoFlyoutWindow = TodoFlyoutWindow(model: model, state: todoFlyout, rows: todoRows)
-    private lazy var comms = CommsController(app: model)
-    private lazy var browserStore = BrowserStore(engine: PlaceholderBrowserEngine()) { [weak self] in
+    private lazy var comms = CommsController(app: model, browser: browserStore)
+    private lazy var browserStore = BrowserStore(engine: WebKitBrowserEngine(), config: { [weak self] in
         self?.model.cfg.browser ?? BrowserConfig()
-    }
+    }, bookmarksFile: .standard, sessionFile: .standard)
     private lazy var browserRail = BrowserRailFlyout(model: model, store: browserStore)
     private lazy var browserDrawer = BrowserDrawer(model: model, store: browserStore)
     /// The drawer's key; id 2, apart from COMMS's hold-to-talk.
@@ -114,6 +114,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         browserSlot.host = w
         browserSlot.onMove = { [weak self] in self?.relayoutWebRail() }
         browserStore.onShowDrawer = { [weak self] in self?.browserDrawer.show() }
+        browserStore.onHideWindow = { [weak self] window in
+            if window == .rail { self?.browserRail.hide() } else { self?.browserDrawer.retract() }
+        }
+        browserStore.onAskDax = { [weak self] tab, selection in
+            self?.comms.sendText(BrowserDaxPrompt.make(tabID: tab.id, url: tab.url, title: tab.title, selectedText: selection))
+        }
         registerBrowserHotkey()
         comms.onDuckVideo = { [weak self] on, factor in self?.video.setDucked(on, factor: factor) }
         comms.attach(host: w)

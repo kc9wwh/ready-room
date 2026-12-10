@@ -20,7 +20,7 @@ func demoModel() -> Model {
 @MainActor
 func demoStore(_ window: BrowserWindowKind, titles: [(String, String)], active: Int) -> BrowserStore {
     let engine = PlaceholderBrowserEngine()
-    let store = BrowserStore(engine: engine) { BrowserConfig() }
+    let store = BrowserStore(engine: engine, config: { BrowserConfig() })
     for (url, _) in titles { store.open(URL(string: url), in: window) }
     for (tab, (url, title)) in zip(store.tabs(window).tabs, titles) { engine.onChange?(tab.id, URL(string: url), title) }
     let tabs = store.tabs(window).tabs

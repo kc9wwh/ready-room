@@ -3,21 +3,26 @@ import Foundation
 // The browser's pure model: links, tabs and a window's tab set. The rail (v1) and the drawer (v2) each hold a
 // tab set; tab ids are unique across both, so a tab keeps its live page when it moves between them.
 
+/// Commands a focused native page sends back to the LCARS chrome.
+enum BrowserKeyCommand: Equatable {
+    case address, newTab, close, reload, back, forward, select(Int), cancel
+}
+
 /// A launcher, quick link or Library bookmark.
-struct BrowserLink: Equatable {
+struct BrowserLink: Codable, Equatable {
     let label: String
     let url: URL
 }
 
 /// One Library group: a name, its color role and its links.
-struct BrowserLibraryGroup: Equatable {
+struct BrowserLibraryGroup: Codable, Equatable {
     let name: String
     let role: String
     let links: [BrowserLink]
 }
 
 /// One page.
-struct BrowserTab: Equatable, Identifiable {
+struct BrowserTab: Codable, Equatable, Identifiable {
     let id: UUID
     let url: URL?
     let title: String

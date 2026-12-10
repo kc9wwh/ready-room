@@ -76,8 +76,7 @@ final class ClaudeRunner: CommsAgent {
         """
 
     /// Her mission tools, as Claude Code names them from the `ready-room` server.
-    nonisolated static let missionTools = ["start_mission", "list_missions", "message_mission", "cancel_mission", "show_panel"]
-        .map { "mcp__\(MissionTools.daxServer)__\($0)" }
+    nonisolated static let missionTools = MissionTools.dax.map { "mcp__\(MissionTools.daxServer)__\($0.name)" }
 
     /// How long a turn waits for the last one's CLI to finish saving the conversation before stopping it.
     nonisolated static let saveGrace: TimeInterval = 5

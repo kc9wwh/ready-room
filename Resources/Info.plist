@@ -38,6 +38,8 @@
   <key>NSCalendarsUsageDescription</key>
   <string>Ready Room shows your upcoming events on the desktop panel.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Ready Room listens only while you hold the COMMS hotkey or after you click TALK, and sends what you say to the speech server on this Mac to turn it into text.</string>
+  <string>Ready Room listens only while you hold the COMMS hotkey or after you click TALK, and sends what you say to the speech server on this Mac to turn it into text. Browser calls use the microphone only after you allow them.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Ready Room uses the camera for video calls in browser tabs only after you allow them.</string>
 </dict>
 </plist>

@@ -30,6 +30,19 @@ let browserTests: [(String, () throws -> Void)] = [
     ("testRailPageClearsTheFrame", testRailPageClearsTheFrame),
     ("testDrawerPageBetweenTheRails", testDrawerPageBetweenTheRails),
     ("testHandleText", testHandleText),
+    ("testSafariUserAgent", testSafariUserAgent),
+    ("testPopupOpensInSameTabSet", testPopupOpensInSameTabSet),
+    ("testPopupCloseReturnsToOpener", testPopupCloseReturnsToOpener),
+    ("testPopupCloseWithoutOpenerUsesNeighbour", testPopupCloseWithoutOpenerUsesNeighbour),
+    ("testBookmarksFallBackToConfig", testBookmarksFallBackToConfig),
+    ("testBookmarksRoundTripAndAdd", testBookmarksRoundTripAndAdd),
+    ("testUnreadableBookmarksFallBack", testUnreadableBookmarksFallBack),
+    ("testRailSessionRoundTrip", testRailSessionRoundTrip),
+    ("testRailSessionDropsInvalidActiveTab", testRailSessionDropsInvalidActiveTab),
+    ("testDownloadNeverOverwrites", testDownloadNeverOverwrites),
+    ("testMediaCaptureOnlyAllowsWebOrigins", testMediaCaptureOnlyAllowsWebOrigins),
+    ("testBrowserDaxPromptIncludesPageContext", testBrowserDaxPromptIncludesPageContext),
+    ("testQuickAccessShortcutMatchesMacOS", testQuickAccessShortcutMatchesMacOS),
 ]
 
 private func url(_ s: String) -> URL { URL(string: s)! }
@@ -288,4 +301,142 @@ func testDrawerPageBetweenTheRails() {
 func testHandleText() {
     check(BrowserDrawerGeometry.handleTitle(tabs: 5, open: false) == "RR-01 BROWSER · 05 TABS ▾", "closed")
     check(BrowserDrawerGeometry.handleTitle(tabs: 0, open: true) == "RR-01 BROWSER ▴", "open, no tabs")
+}
+
+func testSafariUserAgent() {
+    let expected = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+        + "(KHTML, like Gecko) Version/27.2 Safari/605.1.15"
+    check(BrowserUserAgent.current == expected, "the installed Safari 27.2 token, not an embedded-browser UA")
+    check(BrowserUserAgent.make(safariVersion: "18.6").contains("Version/18.6 Safari/605.1.15"), "one version constant")
+}
+
+func testPopupOpensInSameTabSet() {
+    let opener = set(1)
+    let id = opener.activeID!
+    let popup = BrowserTab(url: url("https://github.com/login/oauth/authorize"))
+    let opened = BrowserPopupRules.opened(popup, opener: id, in: opener)
+    check(opened.tabs.count == 2 && opened.activeID == popup.id, "the popup is a new, selected tab")
+    check(opened.tabs.first?.id == id, "its opener stays in the same tab set")
+    check(BrowserPopupRules.opened(BrowserTab(url: nil), opener: id, in: set(BrowserTabSet.maxTabs)).tabs.count
+          == BrowserTabSet.maxTabs, "the tab limit still applies")
+}
+
+func testPopupCloseReturnsToOpener() {
+    let opener = set(2)
+    let id = opener.activeID!
+    let popup = BrowserTab(url: url("https://slack.com/oauth"))
+    let opened = BrowserPopupRules.opened(popup, opener: id, in: opener)
+    let other = opened.tabs[0].id
+    let closed = BrowserPopupRules.closed(popup.id, opener: id, in: opened.activating(other))
+    check(closed.activeID == id, "window.close shows the opener, even if another tab was selected")
+    check(!closed.contains(popup.id), "the popup tab is gone")
+}
+
+func testPopupCloseWithoutOpenerUsesNeighbour() {
+    let tabs = set(2)
+    let popup = tabs.activeID!
+    let closed = BrowserPopupRules.closed(popup, opener: UUID(), in: tabs)
+    check(closed.activeID == tabs.tabs[0].id, "a missing opener falls back to the normal close rule")
+}
+
+private func scratch(_ name: String) -> URL {
+    FileManager.default.temporaryDirectory.appendingPathComponent("rr-browser-\(name)-\(UUID().uuidString)")
+}
+
+func testBookmarksFallBackToConfig() {
+    var config = BrowserConfig()
+    config.quickLinks = [BrowserLink(label: "ONE", url: url("https://one.example"))]
+    let file = BrowserBookmarksFile(url: scratch("missing").appendingPathComponent("bookmarks.json"))
+    check(file.load(fallback: config) == BrowserBookmarks(config: config), "a missing file uses the browser config")
+}
+
+func testBookmarksRoundTripAndAdd() throws {
+    let dir = scratch("roundtrip")
+    let file = BrowserBookmarksFile(url: dir.appendingPathComponent("bookmarks.json"))
+    var bookmarks = BrowserBookmarks(config: BrowserConfig())
+    let originalQuickLinks = bookmarks.quickLinks
+    bookmarks.add(BrowserTab(url: url("https://fleetdm.com/hosts"), title: "Hosts"))
+    try file.save(bookmarks)
+    let fileMode = (try? FileManager.default.attributesOfItem(atPath: file.url.path)[.posixPermissions] as? NSNumber)?.intValue
+    let directoryMode = (try? FileManager.default.attributesOfItem(atPath: dir.path)[.posixPermissions] as? NSNumber)?.intValue
+    check(fileMode == 0o600 && directoryMode == 0o700, "bookmarks and their folder are private")
+    let loaded = file.load(fallback: BrowserConfig())
+    check(loaded.quickLinks == originalQuickLinks, "quick links are kept in bookmarks.json")
+    check(loaded.library.first?.links.last == BrowserLink(label: "HOSTS", url: url("https://fleetdm.com/hosts")),
+          "+ ADD THIS PAGE adds to the first Library group")
+    let count = loaded.library.first?.links.count
+    check(loaded.adding(BrowserTab(url: url("https://fleetdm.com/hosts"), title: "Again")).library.first?.links.count == count,
+          "the same page isn't bookmarked twice")
+    try? FileManager.default.removeItem(at: dir)
+}
+
+func testUnreadableBookmarksFallBack() throws {
+    let dir = scratch("corrupt")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let location = dir.appendingPathComponent("bookmarks.json")
+    try Data("not json".utf8).write(to: location)
+    let file = BrowserBookmarksFile(url: location)
+    check(file.load(fallback: BrowserConfig()) == BrowserBookmarks(config: BrowserConfig()), "bad JSON doesn't hide the config links")
+    try? FileManager.default.removeItem(at: dir)
+}
+
+func testRailSessionRoundTrip() throws {
+    let dir = scratch("session")
+    let file = BrowserSessionFile(url: dir.appendingPathComponent("browser-tabs.json"))
+    let base = set(3)
+    let tabs = base.activating(base.tabs[1].id)
+    try file.save(tabs)
+    let loaded = file.load()
+    check(loaded == tabs, "tab ids, URLs, titles and the selected tab survive relaunch")
+    try? FileManager.default.removeItem(at: dir)
+}
+
+func testRailSessionDropsInvalidActiveTab() throws {
+    let dir = scratch("session-active")
+    let file = BrowserSessionFile(url: dir.appendingPathComponent("browser-tabs.json"))
+    let tabs = set(2)
+    try file.save(BrowserTabSet(tabs: tabs.tabs, activeID: UUID()))
+    check(file.load().activeID == tabs.tabs[0].id, "an unknown saved selection falls back to the first tab")
+    try? FileManager.default.removeItem(at: dir)
+}
+
+func testDownloadNeverOverwrites() {
+    let dir = URL(fileURLWithPath: "/tmp/Downloads")
+    let existing = ["report.pdf", "report-2.pdf", "archive.tar.gz"].map { dir.appendingPathComponent($0).path }
+    let destination = BrowserDownload.destination(in: dir, suggestedFilename: "report.pdf") { existing.contains($0) }
+    check(destination.lastPathComponent == "report-3.pdf", "a free suffix keeps every existing download")
+    var inFlight: Set<String> = []
+    let first = BrowserDownload.destination(in: dir, suggestedFilename: "same.txt") { inFlight.contains($0) }
+    inFlight.insert(first.path)
+    let second = BrowserDownload.destination(in: dir, suggestedFilename: "same.txt") { inFlight.contains($0) }
+    check(second.lastPathComponent == "same-2.txt", "concurrent downloads reserve different names before either file exists")
+    let nested = BrowserDownload.destination(in: dir, suggestedFilename: "../../unsafe.txt") { _ in false }
+    check(nested.deletingLastPathComponent().path == dir.path && nested.lastPathComponent == "unsafe.txt", "a suggested path can't escape Downloads")
+    let unnamed = BrowserDownload.destination(in: dir, suggestedFilename: "") { _ in false }
+    check(unnamed.lastPathComponent == "download", "an empty name gets a safe default")
+    check(BrowserDownload.isAttachment("attachment; filename=report.pdf"), "Content-Disposition attachment downloads")
+    check(BrowserDownload.isAttachment("ATTACHMENT"), "header matching is case-insensitive")
+    check(!BrowserDownload.isAttachment("inline; filename=report.pdf") && !BrowserDownload.isAttachment(nil),
+          "ordinary pages aren't forced into downloads")
+}
+
+func testMediaCaptureOnlyAllowsWebOrigins() {
+    check(BrowserMedia.allows(scheme: "https") && BrowserMedia.allows(scheme: "HTTP"), "http(s) reaches the macOS prompt")
+    check(!BrowserMedia.allows(scheme: "file") && !BrowserMedia.allows(scheme: "about"), "other origins are denied")
+}
+
+func testBrowserDaxPromptIncludesPageContext() {
+    let id = UUID()
+    let prompt = BrowserDaxPrompt.make(tabID: id, url: url("https://example.com/docs"), title: "Docs", selectedText: "A selected sentence.")
+    check(prompt.contains("https://example.com/docs") && prompt.contains("Docs"), "URL and title")
+    check(prompt.contains(id.uuidString), "the initiating tab id lets Dax read the right page")
+    check(prompt.contains("A selected sentence."), "selected text")
+    check(prompt.contains("browser_list_tabs") && prompt.contains("browser_page_text"), "Dax can read the rest of the page")
+}
+
+func testQuickAccessShortcutMatchesMacOS() {
+    let current = BrowserPasswordShortcut.quickAccess(macOSMajor: 27)
+    check(current.keyCode == 42 && current.command && current.option && !current.shift, "macOS 27 uses option-command-backslash")
+    let earlier = BrowserPasswordShortcut.quickAccess(macOSMajor: 26)
+    check(earlier.keyCode == 49 && earlier.command && !earlier.option && earlier.shift, "macOS 26 uses shift-command-space")
 }

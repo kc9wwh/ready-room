@@ -64,7 +64,8 @@ func testNotificationNoReply() {
 
 func testToolsList() {
     let tools = (rpc(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)?["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []
-    check(tools.compactMap { $0["name"] as? String } == ["start_mission", "list_missions", "message_mission", "cancel_mission", "show_panel"],
+    check(tools.compactMap { $0["name"] as? String } == ["start_mission", "list_missions", "message_mission", "cancel_mission", "show_panel",
+                                                        "browser_list_tabs", "browser_page_text"],
           "names \(tools.map { $0["name"] ?? "" })")
     check(tools.allSatisfy { ($0["inputSchema"] as? [String: Any])?["type"] as? String == "object" && $0["description"] is String },
           "schemas")

@@ -21,6 +21,9 @@ let missionToolsTests: [(String, () throws -> Void)] = [
     ("testShowPanelPresentsStructuredPayload", testShowPanelPresentsStructuredPayload),
     ("testShowPanelCapsAndDefaults", testShowPanelCapsAndDefaults),
     ("testShowPanelRejectsMissingTitle", testShowPanelRejectsMissingTitle),
+    ("testBrowserToolsListAndReadPage", testBrowserToolsListAndReadPage),
+    ("testBrowserToolRejectsBadRequests", testBrowserToolRejectsBadRequests),
+    ("testEveryDaxToolIsPreapproved", testEveryDaxToolIsPreapproved),
 ]
 
 private let longCommand = "gh issue list -R fleetdm/fleet --label customer-acme --state open --json number,title,labels,assignees --limit 200 | jq '.[] | .number'"
@@ -49,6 +52,24 @@ private let rawFR = "https://raw.githubusercontent.com/fleetdm/fleet/HEAD/.githu
 private let templateList = "https://api.github.com/repos/fleetdm/fleet/contents/.github/ISSUE_TEMPLATE"
 
 private func object(_ text: String) -> Any? { try? JSONSerialization.jsonObject(with: Data(text.utf8)) }
+
+@MainActor
+private final class FakeBrowserTools: BrowserToolSource {
+    let id = UUID()
+    var asked: UUID?
+
+    func browserToolTabs() -> [BrowserToolTab] {
+        [BrowserToolTab(id: id, window: "rail", active: true,
+                        url: URL(string: "https://example.com/docs"), title: "Docs")]
+    }
+
+    func browserToolPageText(id: UUID) async -> (tab: BrowserToolTab, text: String)? {
+        asked = id
+        await Task.yield()
+        guard id == self.id else { return nil }
+        return (browserToolTabs()[0], "Readable page text")
+    }
+}
 
 private let resultReply = """
 Done.
@@ -305,4 +326,40 @@ func testShowPanelRejectsMissingTitle() {
         check(r.isError && r.text.contains("title"), "missing title \(r)")
         check(!panel.isOpen && panel.payload == nil, "panel opened on a bad call")
     }
+}
+
+func testBrowserToolsListAndReadPage() {
+    onMain {
+        let source = FakeBrowserTools()
+        let listed = blocking { await BrowserTools.call(BrowserTools.listTabs, [:], source: source) } ?? (text: "never", isError: true)
+        let tabs = object(listed.text) as? [[String: Any]]
+        check(!listed.isError && tabs?.count == 1, "list \(listed)")
+        check(tabs?.first?["window"] as? String == "rail" && tabs?.first?["active"] as? Bool == true,
+              "window and active \(String(describing: tabs))")
+        check(tabs?.first?["url"] as? String == "https://example.com/docs" && tabs?.first?["title"] as? String == "Docs",
+              "page metadata \(String(describing: tabs))")
+        let read = blocking { await BrowserTools.call(BrowserTools.pageText, ["id": source.id.uuidString], source: source) } ?? (text: "never", isError: true)
+        let page = object(read.text) as? [String: Any]
+        check(!read.isError && page?["text"] as? String == "Readable page text", "async page text \(read)")
+        check(source.asked == source.id, "the requested UUID reached the browser")
+    }
+}
+
+func testBrowserToolRejectsBadRequests() {
+    onMain {
+        let source = FakeBrowserTools()
+        let missing = blocking { await BrowserTools.call(BrowserTools.pageText, [:], source: source) } ?? (text: "never", isError: true)
+        let malformed = blocking { await BrowserTools.call(BrowserTools.pageText, ["id": "not-a-uuid"], source: source) } ?? (text: "never", isError: true)
+        let unknown = blocking { await BrowserTools.call(BrowserTools.pageText, ["id": UUID().uuidString], source: source) } ?? (text: "never", isError: true)
+        let unavailable = blocking { await BrowserTools.call(BrowserTools.listTabs, [:], source: nil) } ?? (text: "never", isError: true)
+        check(missing.isError && malformed.isError && unknown.isError && unavailable.isError, "all bad requests fail clearly")
+        check(source.asked != nil && !unknown.text.isEmpty, "unknown ids don't return page data")
+    }
+}
+
+func testEveryDaxToolIsPreapproved() {
+    for tool in MissionTools.dax {
+        check(ClaudeRunner.missionTools.contains("mcp__\(MissionTools.daxServer)__\(tool.name)"), "\(tool.name) not allowed")
+    }
+    check(MissionTools.dax.filter { BrowserTools.handles($0.name) }.count == 2, "exactly the two browser reads")
 }

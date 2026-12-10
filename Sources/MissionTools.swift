@@ -30,6 +30,12 @@ enum MissionTools {
         MCPTool(name: "show_panel",
                 description: "Show a structured OPS panel beside COMMS (not the conversation log) instead of reading a list aloud: telemetry fields, a checklist, tagged items, or links. Use it whenever the answer has a table, several items, numbers to compare or links, and whenever Josh asks to see something on the panel. Then speak one short pointer sentence. Not for a trivial one-sentence answer.",
                 schema: showPanelSchema),
+        MCPTool(name: BrowserTools.listTabs,
+                description: "List Ready Room's open browser tabs: id, rail or drawer window, active state, URL and title. Read-only.",
+                schema: schema([:], required: [])),
+        MCPTool(name: BrowserTools.pageText,
+                description: "Read the visible text of one Ready Room browser tab. Read-only; use an id returned by browser_list_tabs.",
+                schema: schema(["id": "The tab UUID returned by browser_list_tabs"], required: ["id"])),
     ]
 
     /// `show_panel` takes objects in its arrays, which `schema` doesn't cover, so it's written out.
@@ -118,6 +124,15 @@ enum MissionTools {
         default:
             return ("Unknown tool \(name).", true)
         }
+    }
+
+    /// Browser reads need to await WebKit. Everything else keeps the synchronous mission/panel path above.
+    @MainActor
+    static func callDaxAsync(_ name: String, _ args: [String: Any], control: MissionControl,
+                             panel: DaxPanelModel? = nil, browser: BrowserToolSource? = nil,
+                             now: Date = Date()) async -> (text: String, isError: Bool) {
+        if BrowserTools.handles(name) { return await BrowserTools.call(name, args, source: browser) }
+        return callDax(name, args, control: control, panel: panel, now: now)
     }
 
     /// The reply to a mission that just started or queued, and the dispatch confirmation on the ops panel.

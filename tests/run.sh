@@ -22,6 +22,7 @@ swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name TodoT
   Sources/TerminalTabs.swift Sources/TerminalRail.swift Sources/TerminalBarText.swift \
   Sources/QuickTerminal.swift \
   Sources/BrowserModel.swift Sources/BrowserAddress.swift Sources/BrowserConfig.swift Sources/BrowserRail.swift Sources/BrowserGeometry.swift \
+  Sources/BrowserUserAgent.swift Sources/BrowserRules.swift Sources/BrowserFiles.swift Sources/BrowserTools.swift \
   Sources/DebriefChrome.swift Sources/DebriefFrame.swift \
   tests/*.swift -o build/todo-tests
 build/todo-tests

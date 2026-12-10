@@ -53,7 +53,7 @@ struct BrowserToolbar: View {
             LGroup(theme: theme, items: [
                 LGroupItem("1PASS", role: "info", enabled: tab != nil, alwaysLit: true) { store.passwords(in: window) },
                 LGroupItem("DAX", role: "accent", enabled: tab != nil && store.onAskDax != nil, alwaysLit: true) {
-                    if let tab { store.onAskDax?(tab) }
+                    if let tab { store.askDax(tab) }
                 },
             ] + extra, height: height)
             .fixedSize()

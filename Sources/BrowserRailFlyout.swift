@@ -40,6 +40,7 @@ final class BrowserRailFlyout {
 
     func show(anchorY: CGFloat, on screen: NSScreen) {
         relayout(anchorY: anchorY, on: screen)
+        store.restoreRailPages()
         window.open(focus: true) { [weak self] in
             guard let self, self.store.rail.isEmpty else { return }
             self.store.focusAddress(in: .rail)
