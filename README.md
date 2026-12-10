@@ -112,6 +112,8 @@ The first time, macOS asks whether Ready Room may use the microphone. To change 
 | `name` | `"DAX"` | Her name on the panel. |
 | `workdir` | `~/repos/dax` | The folder `claude` runs in. Its `CLAUDE.md` is her persona; its `.claude/settings.json` says which tools she may use. |
 | `claudePath` | `""` | Where `claude` is. Empty tries `~/.local/bin/claude`, then your login shell's `PATH`. |
+| `model` | `""` | The model her own turns run on. Empty uses Claude Code's default. |
+| `effort` | unset | How hard her turns think: `low`, `medium`, `high`, `xhigh` or `max`. Unset uses Claude Code's default; set it only if your `claude` supports `--effort`. |
 | `hotkey` | `"ctrl+option+d"` | Hold to talk. One key plus at least one of `ctrl`, `option`, `cmd` (`shift` allowed too). |
 | `mlxAudioURL` | `http://127.0.0.1:8890/v1` | The mlx-audio server. |
 | `sttModel`, `ttsModel` | Parakeet v3, Qwen3-TTS 1.7B | The speech-to-text and text-to-speech models it loads. |
@@ -127,7 +129,8 @@ The first time, macOS asks whether Ready Room may use the microphone. To change 
 | `visualizerInFlyout` | `true` | The flyout uses the visualizer instead of bars. |
 | `briefing` | `true` | Start each message with what the panel shows, so she can answer from it. |
 | `preload` | `true` | Load the speech models in mlx-audio at launch, after wake and when it comes back. |
-| `missionModel` | `"sonnet"` | The model away missions run on. |
+| `missionModel` | `"sonnet"` | The model away missions run on, including a debrief talk turn. |
+| `missionEffort` | unset | The same for away missions, debrief talk turns included. |
 | `missionTimeoutMinutes` | `30` | How long one mission run gets before it's stopped, from 5 to 240. |
 | `allow` | read-only tools | The tools Dax and her missions use without asking, added to Dax's own settings: reads and searches in Gong, Meetings, Zoom, GitHub, Slack, Gmail, Calendar, Drive, Docs, Sheets, Slides, Claude Docs and Data, Salesforce, Pylon, Fleet and MacWhisper, skills, and the gong-snippet skill's link script if it's installed. A list here replaces all of it. |
 | `allowExtra` | `[]` | Rules saved by **ALWAYS ALLOW** on an approval: the exact command, file path, domain or tool you allowed. Ready Room answers a question a saved rule covers itself, in the run that's going and every later one. A list here adds to `allow`; it doesn't replace it. |

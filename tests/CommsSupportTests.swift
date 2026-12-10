@@ -7,6 +7,8 @@ let commsSupportTests: [(String, () throws -> Void)] = [
     ("testAllowReadsGitHubWithGh", testAllowReadsGitHubWithGh),
     ("testMissionKeysParse", testMissionKeysParse),
     ("testMissionTimeoutCap", testMissionTimeoutCap),
+    ("testModelAndEffortParse", testModelAndEffortParse),
+    ("testArgumentsPassModelAndEffort", testArgumentsPassModelAndEffort),
     ("testAllowFindsGongScript", testAllowFindsGongScript),
     ("testDaxConfigLegacyPauseSpotifyFallback", testDaxConfigLegacyPauseSpotifyFallback),
     ("testWAVRoundTrip", testWAVRoundTrip),
@@ -70,6 +72,23 @@ func testMissionKeysParse() {
 
 func testMissionTimeoutCap() {
     check(DaxConfig(json: ["missionTimeoutMinutes": 999], home: home).missionTimeoutMinutes == 240, "cap")
+}
+
+func testModelAndEffortParse() {
+    let d = DaxConfig(json: [:], home: home)
+    check(d.model.isEmpty && d.effort == nil && d.missionEffort == nil, "model/effort defaults")
+    let set = DaxConfig(json: ["model": "opus", "effort": " High ", "missionEffort": "xhigh"], home: home)
+    check(set.model == "opus" && set.effort == .high && set.missionEffort == .xhigh, "parsed \(set.model) \(String(describing: set.effort))")
+    let bad = DaxConfig(json: ["model": " ", "effort": "maximum", "missionEffort": 3], home: home)
+    check(bad.model.isEmpty && bad.effort == nil && bad.missionEffort == nil, "invalid values ignored")
+}
+
+func testArgumentsPassModelAndEffort() {
+    let args = ClaudeRunner.arguments(resume: nil, spokenStyle: "S", model: "opus", effort: .high)
+    check(Array(args.drop { $0 != "--model" }.prefix(2)) == ["--model", "opus"], "model: \(args)")
+    check(Array(args.drop { $0 != "--effort" }.prefix(2)) == ["--effort", "high"], "effort: \(args)")
+    let plain = ClaudeRunner.arguments(resume: nil, spokenStyle: "S")
+    check(!plain.contains("--model") && !plain.contains("--effort"), "flags without settings: \(plain)")
 }
 
 func testAllowFindsGongScript() throws {

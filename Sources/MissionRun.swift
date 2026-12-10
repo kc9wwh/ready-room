@@ -69,13 +69,15 @@ enum MissionArguments {
     /// Missions can't ask Josh anything, and VoiceMode isn't theirs to use.
     static let disallowed = ["AskUserQuestion", "mcp__plugin_voicemode_voicemode__converse", "mcp__plugin_voicemode_voicemode__service"]
 
-    static func make(resume: String?, model: String, rules: String, allow: [String], mcpConfig: String) -> [String] {
+    static func make(resume: String?, model: String, effort: DaxEffort? = nil, rules: String, allow: [String], mcpConfig: String) -> [String] {
         var args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                     "--include-partial-messages", "--permission-prompt-tool", "stdio",
-                    "--model", model, "--append-system-prompt", rules,
-                    "--allowedTools", allow.joined(separator: ","),
-                    "--disallowedTools", disallowed.joined(separator: ","),
-                    "--mcp-config", mcpConfig]
+                    "--model", model]
+        if let effort { args += ["--effort", effort.rawValue] }
+        args += ["--append-system-prompt", rules,
+                 "--allowedTools", allow.joined(separator: ","),
+                 "--disallowedTools", disallowed.joined(separator: ","),
+                 "--mcp-config", mcpConfig]
         if let resume { args += ["--resume", resume] }
         return args
     }
@@ -134,7 +136,7 @@ final class MissionRunner: MissionAgent {
             if saving[id] === last { saving[id] = nil }
         }
         guard !Task.isCancelled else { throw ClaudeRunError.cancelled }
-        let args = MissionArguments.make(resume: resume, model: cfg.missionModel,
+        let args = MissionArguments.make(resume: resume, model: cfg.missionModel, effort: cfg.missionEffort,
                                          rules: MissionRules.forRun(folder: folder, briefFile: briefFile, leader: leader,
                                                                     missionNumber: id, stardate: stardate, mode: mode),
                                          allow: cfg.allow + cfg.allowExtra, mcpConfig: mcp)
