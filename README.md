@@ -133,7 +133,7 @@ The first time, macOS asks whether Ready Room may use the microphone. To change 
 | `missionEffort` | unset | The same for away missions, debrief talk turns included. |
 | `missionTimeoutMinutes` | `30` | How long one mission run gets before it's stopped, from 5 to 240. |
 | `allow` | read-only tools | The tools Dax and her missions use without asking, added to Dax's own settings: reads and searches in Gong, Meetings, Zoom, GitHub, Slack, Gmail, Calendar, Drive, Docs, Sheets, Slides, Claude Docs and Data, Salesforce, Pylon, Fleet and MacWhisper, skills, and the gong-snippet skill's link script if it's installed. A list here replaces all of it. |
-| `allowExtra` | `[]` | Rules saved by **ALWAYS ALLOW** on an approval: the exact command, file path, domain or tool you allowed. Ready Room answers a question a saved rule covers itself, in the run that's going and every later one. A list here adds to `allow`; it doesn't replace it. |
+| `allowExtra` | `[]` | Rules saved by **ALWAYS ALLOW** on an approval: the exact command, file path, domain or tool you allowed. Ready Room answers a question a saved rule covers itself, in the run that's going and every later one. A list here adds to `allow`; it doesn't replace it. Patterns work too: `Bash(git *)`, or `Edit(//Users/you/repos/dax/**)` to let Dax and her missions create and change files anywhere in her folder (`Edit` covers Write, and `//` makes the path absolute). Ready Room's own matching understands exact paths and Bash patterns; a path pattern is left to Claude Code. |
 
 ### Away missions
 
