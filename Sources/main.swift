@@ -1,6 +1,8 @@
 import AppKit
+import Combine
 import CoreText
 import SwiftUI
+import WebKit
 
 /// Ready Room: a transparent LCARS panel pinned to the desktop, with a menu bar item for settings.
 @MainActor
@@ -18,13 +20,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var todoRows = TodoRowsWindow(model: model, flyout: todoFlyout)
     private lazy var todoFlyoutWindow = TodoFlyoutWindow(model: model, state: todoFlyout, rows: todoRows)
     private lazy var comms = CommsController(app: model, browser: browserStore)
-    private lazy var browserStore = BrowserStore(engine: WebKitBrowserEngine(), config: { [weak self] in
-        self?.model.cfg.browser ?? BrowserConfig()
-    }, bookmarksFile: .standard, sessionFile: .standard)
+    private lazy var browserStore: BrowserStore = {
+        // The drawer's own cookies only when asked for; the stable identifier keeps them across launches.
+        let drawer = BrowserDataStore.drawer(separate: model.cfg.browser.separateSession)
+        return BrowserStore(engine: WebKitBrowserEngine(),
+                            drawerEngine: drawer.map { WebKitBrowserEngine(dataStore: $0) },
+                            config: { [weak self] in self?.model.cfg.browser ?? BrowserConfig() },
+                            bookmarksFile: .standard, sessionFile: .standard)
+    }()
     private lazy var browserRail = BrowserRailFlyout(model: model, store: browserStore)
     private lazy var browserDrawer = BrowserDrawer(model: model, store: browserStore)
     /// The drawer's key; id 2, apart from COMMS's hold-to-talk.
     private let browserHotkey = GlobalHotkey(id: 2)
+    /// What the key was last registered from, and the config watch that re-registers it.
+    private var browserHotkeyConfig: BrowserConfig?
+    private var browserHotkeyWatch: AnyCancellable?
     private lazy var browserSlot = BrowserSlotWindow(model: model, store: browserStore, rail: browserRail.state) {
         [weak self] in self?.toggleWebRail()
     }
@@ -120,7 +130,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         browserStore.onAskDax = { [weak self] tab, selection in
             self?.comms.sendText(BrowserDaxPrompt.make(tabID: tab.id, url: tab.url, title: tab.title, selectedText: selection))
         }
-        registerBrowserHotkey()
+        // config.json is re-read by the model's tick; apply the drawer's key from the value handed over.
+        browserHotkeyWatch = model.$cfg.map(\.browser).removeDuplicates().sink { [weak self] browser in
+            DispatchQueue.main.async { self?.applyBrowserHotkey(browser) }
+        }
+        applyBrowserHotkey(model.cfg.browser)
         comms.onDuckVideo = { [weak self] on, factor in self?.video.setDucked(on, factor: factor) }
         comms.attach(host: w)
         placeWindow()
@@ -471,14 +485,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleBrowserDrawer() { browserDrawer.toggle() }
 
-    /// ⌃⌥B (browser.hotkey) drops or retracts the drawer from anywhere.
-    private func registerBrowserHotkey() {
-        browserHotkey.onPress = { [weak self] in self?.browserDrawer.toggle() }
-        guard model.showBrowser, let spec = HotkeySpec(model.cfg.browser.hotkey), browserHotkey.register(spec) else {
-            browserDrawer.state.hotkey = nil
+    /// ⌃⌥B (browser.hotkey) drops or retracts the drawer from anywhere. A config change that touches the key
+    /// or WEB's enabled state re-registers or releases it, without a relaunch.
+    private func applyBrowserHotkey(_ browser: BrowserConfig) {
+        let change = BrowserHotkey.change(from: browserHotkeyConfig, to: browser, registered: browserHotkey.spec)
+        browserHotkeyConfig = browser
+        switch change {
+        case .keep:
             return
+        case .unregister:
+            browserHotkey.unregister()
+            browserDrawer.state.hotkey = nil
+        case .register(let spec):
+            browserHotkey.onPress = { [weak self] in self?.browserDrawer.toggle() }
+            browserDrawer.state.hotkey = browserHotkey.register(spec) ? spec.display : nil
         }
-        browserDrawer.state.hotkey = spec.display
     }
 
     private func relayoutWebRail() {

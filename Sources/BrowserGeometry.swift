@@ -60,16 +60,20 @@ enum BrowserDrawerGeometry {
     }
 
     static func drawerRect(_ s: BrowserScreen) -> CGRect {
-        let top = notch(s) == nil ? s.visible.maxY : s.frame.maxY
+        let exposed = notch(s)
+        let top = exposed == nil ? s.visible.maxY : s.frame.maxY
         let w = min(maxWidth, s.visible.width - 2 * margin)
         let h = ((top - s.visible.minY) * heightFraction).rounded()
-        return CGRect(x: (s.frame.midX - w / 2).rounded(), y: top - h, width: w, height: h)
+        // Over an exposed notch the bar must straddle it, so center on the screen; otherwise on what's usable.
+        let center = exposed == nil ? s.visible.midX : s.frame.midX
+        let x = min(max(center - w / 2, s.visible.minX + margin), s.visible.maxX - margin - w)
+        return CGRect(x: x.rounded(), y: top - h, width: w, height: h)
     }
 
     static func handleRect(_ s: BrowserScreen) -> CGRect {
         let size = handleSize
         guard let gap = notch(s) else {
-            return CGRect(x: (s.frame.midX - size.width / 2).rounded(), y: s.visible.maxY - size.height,
+            return CGRect(x: (s.visible.midX - size.width / 2).rounded(), y: s.visible.maxY - size.height,
                           width: size.width, height: size.height)
         }
         let w = max(size.width, gap.upperBound - gap.lowerBound + 2 * notchPad)

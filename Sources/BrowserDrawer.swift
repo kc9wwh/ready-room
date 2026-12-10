@@ -62,12 +62,22 @@ final class BrowserDrawer: NSObject, NSWindowDelegate {
         watch = model.$cfg.map(\.browser.enabled).removeDuplicates().sink { [weak self] _ in
             DispatchQueue.main.async { self?.place() }
         }
+        // A display added, removed or rearranged: the pod and the handle follow it.
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.place() }
+        }
     }
 
     /// The hot key, the handle and the menu.
     func toggle() { isOpen ? retract() : show() }
 
     /// Drops the drawer on the screen under the pointer: the top bar first, then the pod.
+    ///
+    /// Ready Room stays an accessory app while the drawer is open. Switching to `.regular` for it would
+    /// flash a Dock icon and a menu bar in and out each time the drawer drops, for a window that is mostly
+    /// driven by a global hotkey; the drawer still takes the keyboard because the app activates and the
+    /// window can become key. ⌘-Tab doesn't list it, as with every other surface here.
     func show() {
         closing?.cancel()
         closing = nil
@@ -113,7 +123,9 @@ final class BrowserDrawer: NSObject, NSWindowDelegate {
         }
         handle.setFrame(BrowserDrawerGeometry.handleRect(Self.browserScreen(screen)), display: true)
         handle.orderFrontRegardless()
-        if isOpen, let current = window.screen { layout(on: current) }
+        if isOpen, let current = window.screen ?? columnScreen() ?? NSScreen.screens.first {
+            layout(on: current)
+        }
     }
 
     private func layout(on screen: NSScreen) {

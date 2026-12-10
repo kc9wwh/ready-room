@@ -55,16 +55,37 @@ struct BrowserDrawerFrame: View {
     /// One page, or SPLIT's two with the frame divider between.
     @ViewBuilder
     private func pages(t: Theme, in page: CGRect) -> some View {
-        if let second = store.splitTab {
-            let (a, b) = BrowserDrawerGeometry.splitPanes(page, ratio: store.splitRatio)
-            BrowserPage(theme: t, engine: store.engine, tab: store.drawer.active)
-                .frame(width: a.width, height: a.height).offset(x: a.minX, y: a.minY)
-            BrowserPage(theme: t, engine: store.engine, tab: second)
-                .frame(width: b.width, height: b.height).offset(x: b.minX, y: b.minY)
-        } else {
-            BrowserPage(theme: t, engine: store.engine, tab: store.drawer.active)
-                .frame(width: page.width, height: page.height).offset(x: page.minX, y: page.minY)
+        let content = CGRect(origin: .zero, size: page.size)
+        ZStack(alignment: .topLeading) {
+            if let second = store.splitTab {
+                let (a, b) = BrowserDrawerGeometry.splitPanes(content, ratio: store.splitRatio)
+                pane(t: t, tab: store.drawer.active, rect: a, pane: .left)
+                pane(t: t, tab: second, rect: b, pane: .right)
+                BrowserSplitDivider(theme: t, store: store, width: content.width, height: page.height, x: a.maxX)
+            } else {
+                BrowserPage(theme: t, engine: store.pageEngine(store.drawer.active, in: .drawer),
+                            tab: store.drawer.active)
+                    .frame(width: content.width, height: content.height)
+            }
         }
+        .frame(width: page.width, height: page.height, alignment: .topLeading)
+        .offset(x: page.minX, y: page.minY)
+    }
+
+    /// A split page: the engine's live view (or standby), with an accent edge while its pane has the keys.
+    private func pane(t: Theme, tab: BrowserTab?, rect: CGRect, pane: BrowserPane) -> some View {
+        ZStack(alignment: .topLeading) {
+            BrowserPage(theme: t, engine: store.pageEngine(tab, in: .drawer), tab: tab)
+                .frame(width: rect.width, height: rect.height)
+            if store.splitFocus == pane {
+                Rectangle().strokeBorder(Color(hex: t.hexValue("accent")).opacity(0.85), lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
+        }
+        .frame(width: rect.width, height: rect.height)
+        .offset(x: rect.minX, y: rect.minY)
+        // Standby pages take clicks; a live WKWebView reports its own through the engine.
+        .simultaneousGesture(TapGesture().onEnded { store.focusPane(pane) })
     }
 
     private func shell(t: Theme, size: CGSize) -> some View {
@@ -107,6 +128,39 @@ struct BrowserDrawerFrame: View {
         .frame(width: rail, alignment: .trailing)
         .offset(y: LCARSElbow.height + 6)
         .allowsHitTesting(false)
+    }
+}
+
+/// The draggable divider between SPLIT's two pages: a frame-colored bar with an accent grip.
+private struct BrowserSplitDivider: View {
+    let theme: Theme
+    @ObservedObject var store: BrowserStore
+    /// The content's width, so a drag is a share of it.
+    let width: CGFloat
+    let height: CGFloat
+    let x: CGFloat
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(Color(hex: theme.hexValue("pillAllDay")))
+            VStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { _ in
+                    Rectangle().fill(Color(hex: theme.hexValue("accent")))
+                        .frame(width: 2, height: 18)
+                }
+            }
+            .allowsHitTesting(false)
+        }
+        .frame(width: LCARSSpec.frameDivider, height: height)
+        .offset(x: x)
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 1)
+            .onChanged { value in
+                store.dragSplit(translation: value.translation.width,
+                                width: max(1, width - LCARSSpec.frameDivider))
+            }
+            .onEnded { _ in store.endSplitDrag() })
+        .help("Drag to resize the split")
     }
 }
 
@@ -169,7 +223,7 @@ struct BrowserDrawerTabBar: View {
     }
 
     private func tabButton(_ tab: BrowserTab, number: Int) -> some View {
-        let on = tab.id == store.drawer.activeID
+        let on = tab.id == store.drawer.activeID || (store.split && tab.id == store.splitSecond)
         let text = String(format: "%02d ", number) + BrowserAddress.label(tab)
         return Button { store.activate(tab.id, in: .drawer) } label: {
             Text(text).font(lfont(13, 700)).tracking(0.78).lineLimit(1).truncationMode(.tail)

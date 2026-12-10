@@ -32,6 +32,8 @@ protocol BrowserEngine: AnyObject {
     var onPageClose: ((UUID, UUID?) -> Void)? { get set }
     /// A browser command from the focused native page.
     var onKey: ((UUID, BrowserKeyCommand) -> Void)? { get set }
+    /// A page took a click: its pane has the keys now.
+    var onFocus: ((UUID) -> Void)? { get set }
 }
 
 /// No web engine yet: every load just reports its address back, so the chrome behaves end to end.
@@ -41,6 +43,7 @@ final class PlaceholderBrowserEngine: BrowserEngine {
     var onPopup: ((UUID, UUID, URL?) -> Bool)?
     var onPageClose: ((UUID, UUID?) -> Void)?
     var onKey: ((UUID, BrowserKeyCommand) -> Void)?
+    var onFocus: ((UUID) -> Void)?
 
     func pageView(for tab: UUID) -> NSView? { nil }
     func load(_ url: URL, in tab: UUID) { onChange?(tab, url, "") }
@@ -83,6 +86,11 @@ struct BrowserPageHost: NSViewRepresentable {
 
     func updateNSView(_ box: NSView, context: Context) {
         if view.superview !== box { place(view, in: box) }
+    }
+
+    /// A page leaving this host goes with the engine, not the view tree: the next host re-parents it.
+    static func dismantleNSView(_ box: NSView, coordinator: ()) {
+        box.subviews.forEach { $0.removeFromSuperview() }
     }
 
     private func place(_ page: NSView, in box: NSView) {

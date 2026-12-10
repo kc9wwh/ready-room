@@ -8,6 +8,11 @@ let browserTests: [(String, () throws -> Void)] = [
     ("testBrowserChangesLeaveTheOriginal", testBrowserChangesLeaveTheOriginal),
     ("testBrowserMoveKeepsTheTab", testBrowserMoveKeepsTheTab),
     ("testBrowserMoveRefusesFullOrMissing", testBrowserMoveRefusesFullOrMissing),
+    ("testPopupFollowsOpener", testPopupFollowsOpener),
+    ("testSplitCommandTarget", testSplitCommandTarget),
+    ("testSplitSelectingPanes", testSplitSelectingPanes),
+    ("testSplitRatioDrag", testSplitRatioDrag),
+    ("testBrowserHotkeyChange", testBrowserHotkeyChange),
     ("testBrowserUpdateTitle", testBrowserUpdateTitle),
     ("testAddressKeepsWebURLs", testAddressKeepsWebURLs),
     ("testAddressAddsScheme", testAddressAddsScheme),
@@ -105,6 +110,78 @@ func testBrowserMoveRefusesFullOrMissing() {
           "a full window takes no more")
 }
 
+func testPopupFollowsOpener() {
+    let opener = set(1)
+    let id = opener.activeID!
+    let popup = BrowserTab(url: url("https://slack.com/oauth"))
+    let withPopup = BrowserPopupRules.opened(popup, opener: id, in: opener)
+    let child = BrowserTab(url: url("https://slack.com/oauth/next"))
+    let chain = BrowserPopupRules.opened(child, opener: popup.id, in: withPopup)
+    let openers = [popup.id: id, child.id: popup.id]
+    guard let moved = BrowserTabMove.move(id, from: chain, to: set(1), openers: openers) else {
+        return check(false, "the move happens")
+    }
+    check(moved.moved == [id, popup.id, child.id], "the popup, then its popup, follow: \(moved.moved)")
+    check(!moved.from.contains(popup.id) && !moved.from.contains(child.id), "they leave the old window")
+    check(moved.to.contains(popup.id) && moved.to.contains(child.id), "and arrive with the opener")
+    check(moved.to.activeID == id, "the opener is the one shown")
+    let almost = set(BrowserTabSet.maxTabs - 1)
+    let room = BrowserTabSet(tabs: almost.tabs, activeID: almost.activeID)
+    let tight = BrowserTabMove.move(id, from: chain, to: room, openers: openers)
+    check(tight?.moved == [id], "no room: only the opener goes")
+}
+
+func testSplitCommandTarget() {
+    let a = UUID(), b = UUID()
+    check(BrowserSplit.target(left: a, right: b, split: false, focus: .right) == a, "unsplit: the active tab")
+    check(BrowserSplit.target(left: a, right: b, split: true, focus: .left) == a, "split left")
+    check(BrowserSplit.target(left: a, right: b, split: true, focus: .right) == b, "split right")
+    check(BrowserSplit.target(left: a, right: nil, split: true, focus: .right) == a, "no second page: the active tab")
+    check(BrowserSplit.target(left: a, right: a, split: true, focus: .right) == a, "one page twice: still that tab")
+    check(BrowserSplit.pane(of: b, left: a, right: b) == .right, "the second is the right pane")
+    check(BrowserSplit.pane(of: UUID(), left: a, right: b) == nil, "an unmounted tab has no pane")
+}
+
+func testSplitSelectingPanes() {
+    let a = UUID(), b = UUID(), c = UUID()
+    var s = BrowserSplit.selecting(c, left: a, right: b, split: true, focus: .right)
+    check(s.left == a && s.right == c && s.focus == .right, "a new tab takes the focused pane")
+    s = BrowserSplit.selecting(a, left: a, right: b, split: true, focus: .right)
+    check(s.left == a && s.right == b && s.focus == .left, "picking a shown tab focuses its pane")
+    s = BrowserSplit.selecting(c, left: a, right: b, split: true, focus: .left)
+    check(s.left == c && s.right == b && s.focus == .left, "the left pane takes it when focused")
+    s = BrowserSplit.selecting(c, left: a, right: b, split: false, focus: .right)
+    check(s.left == c && s.focus == .left, "unsplit: the picked tab is the active one")
+}
+
+func testSplitRatioDrag() {
+    check(BrowserSplit.ratio(start: 0.5, translation: 100, in: 1000) == 0.6, "drag right")
+    check(BrowserSplit.ratio(start: 0.5, translation: -1000, in: 1000) == 0.25, "clamped thin")
+    check(BrowserSplit.ratio(start: 0.5, translation: 1000, in: 1000) == 0.75, "clamped wide")
+    check(BrowserSplit.ratio(start: 0.5, translation: 100, in: 0) == 0.5, "no width, no change")
+    check(BrowserSplit.ratio(at: 500, in: 1000) == 0.5, "the divider's x")
+    check(BrowserSplit.ratio(at: 10, in: 1000) == 0.25, "x is clamped too")
+}
+
+func testBrowserHotkeyChange() {
+    let base = BrowserConfig()
+    guard let spec = HotkeySpec(base.hotkey) else { return check(false, "the default key parses") }
+    check(BrowserHotkey.change(from: nil, to: base, registered: nil) == .register(spec), "the first config registers")
+    check(BrowserHotkey.change(from: base, to: base, registered: spec) == .keep, "the same key stays")
+    check(BrowserHotkey.change(from: base, to: base, registered: nil) == .register(spec), "a failed register retries")
+    var changed = base
+    changed.hotkey = "ctrl+opt+w"
+    check(BrowserHotkey.change(from: base, to: changed, registered: spec) == .register(HotkeySpec("ctrl+opt+w")!),
+          "a new key re-registers")
+    var off = base
+    off.enabled = false
+    check(BrowserHotkey.change(from: base, to: off, registered: spec) == .unregister, "turning WEB off releases the key")
+    check(BrowserHotkey.change(from: off, to: off, registered: nil) == .keep, "nothing registered, nothing to release")
+    var bad = base
+    bad.hotkey = "nope"
+    check(BrowserHotkey.change(from: base, to: bad, registered: spec) == .unregister, "an unreadable key releases the old one")
+}
+
 func testBrowserUpdateTitle() {
     let tabs = set(1)
     let id = tabs.tabs[0].id
@@ -148,17 +225,19 @@ func testBrowserConfigDefaults() {
     check(c.launchers.map(\.label) == ["FLEET", "GITHUB", "GMAIL", "CAL", "SLACK"], "the five pinned launchers")
     check(!c.quickLinks.isEmpty && !c.library.isEmpty, "quick links and a library")
     check(c.hotkey == "ctrl+opt+b", "the drawer's key")
+    check(!c.separateSession, "one shared session by default")
 }
 
 func testBrowserConfigParses() {
     let c = BrowserConfig(json: [
-        "enabled": false, "hotkey": "ctrl+opt+w",
+        "enabled": false, "hotkey": "ctrl+opt+w", "separateSession": true,
         "launchers": [["label": "Pylon", "url": "https://app.usepylon.com"]],
         "quickLinks": [["label": "Docs", "url": "fleetdm.com/docs"]],
         "library": [["name": "Customers", "role": "info", "links": [["label": "Gong", "url": "https://gong.io"]]]],
     ])
     check(!c.enabled, "enabled read")
     check(c.hotkey == "ctrl+opt+w", "hotkey read")
+    check(c.separateSession, "the drawer's own session read")
     check(c.launchers == [BrowserLink(label: "PYLON", url: url("https://app.usepylon.com"))], "launchers read")
     check(c.quickLinks.first?.url == url("https://fleetdm.com/docs"), "a bare host gets https")
     check(c.library.first?.name == "CUSTOMERS" && c.library.first?.role == "info", "group read")

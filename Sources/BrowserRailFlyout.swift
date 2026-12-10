@@ -87,7 +87,8 @@ struct BrowserRailRoot: View {
                     }
                     .flyoutScaled(size: r.size, scale: s)
                     if layer != .underlay && store.library != .rail {
-                        BrowserPage(theme: model.theme, engine: store.engine, tab: store.rail.active)
+                        BrowserPage(theme: model.theme, engine: store.pageEngine(store.rail.active, in: .rail),
+                                    tab: store.rail.active)
                             .frame(width: page.width * s, height: page.height * s)
                             // Clear of the bottom elbow's inner curve.
                             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 6 * s, bottomLeadingRadius: 24 * s,

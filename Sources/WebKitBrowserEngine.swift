@@ -4,12 +4,14 @@ import WebKit
 /// AppKit command routing that still works when the page, rather than the SwiftUI chrome, is first responder.
 final class BrowserWebView: WKWebView {
     var onKey: ((BrowserKeyCommand) -> Void)?
+    var onFocus: (() -> Void)?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKey()
+        onFocus?()
         super.mouseDown(with: event)
     }
 
@@ -49,6 +51,17 @@ final class BrowserWebView: WKWebView {
     override func cancelOperation(_ sender: Any?) { onKey?(.cancel) }
 }
 
+/// The browser's profiles. The rail and drawer share WebKit's default store unless
+/// `browser.separateSession` gives the drawer its own: then its cookies and sign-ins stay apart, and the
+/// stable identifier keeps them across launches.
+enum BrowserDataStore {
+    static let drawerID = UUID(uuidString: "6F1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9")!
+
+    static func drawer(separate: Bool) -> WKWebsiteDataStore? {
+        separate ? WKWebsiteDataStore(forIdentifier: drawerID) : nil
+    }
+}
+
 /// The browser's real pages. Both windows use this one engine and profile; every tab owns one live WKWebView from
 /// its first load until close. Popups use WebKit's configuration so their opener relationship works.
 @MainActor
@@ -59,6 +72,7 @@ final class WebKitBrowserEngine: NSObject, BrowserEngine {
     /// A page called window.close(): its tab and the tab that opened it.
     var onPageClose: ((UUID, UUID?) -> Void)?
     var onKey: ((UUID, BrowserKeyCommand) -> Void)?
+    var onFocus: ((UUID) -> Void)?
 
     private final class Page {
         let id: UUID
@@ -190,6 +204,9 @@ final class WebKitBrowserEngine: NSObject, BrowserEngine {
         web.uiDelegate = self
         web.onKey = { [weak self] command in
             Task { @MainActor in self?.onKey?(id, command) }
+        }
+        web.onFocus = { [weak self] in
+            Task { @MainActor in self?.onFocus?(id) }
         }
         let page = Page(id: id, web: web, opener: opener)
         page.observations = [

@@ -57,9 +57,15 @@ func renderDrawerScenes(out: String) {
     let desk = CGSize(width: 1320, height: 860)
     let drawer = CGRect(x: 40, y: 0, width: 1240, height: 800)
 
-    func scene(_ name: String, split: Bool = false, library: Bool = false) {
+    func scene(_ name: String, split: Bool = false, library: Bool = false, focus: BrowserPane = .left,
+               ratio: CGFloat = 0.5) {
         let store = demoStore(.drawer, titles: drawerTabs, active: 0)
-        if split { store.toggleSplit() }
+        if split {
+            store.toggleSplit()
+            store.dragSplit(translation: (ratio - 0.5) * 900, width: 900)
+            store.endSplitDrag()
+            store.focusPane(focus)
+        }
         if library { store.library = .drawer }
         let state = BrowserDrawerState()
         state.phase = .open
@@ -67,7 +73,7 @@ func renderDrawerScenes(out: String) {
                  to: "\(out)/browser-drawer-\(name).png")
     }
     scene("open")
-    scene("split", split: true)
+    scene("split", split: true, focus: .right, ratio: 0.38)
     scene("library", library: true)
 
     let store = demoStore(.drawer, titles: drawerTabs, active: 0)

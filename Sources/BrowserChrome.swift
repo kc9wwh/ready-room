@@ -37,7 +37,7 @@ struct BrowserToolbar: View {
     var extra: [LGroupItem] = []
 
     var body: some View {
-        let tab = store.tabs(window).active
+        let tab = store.commandTab(in: window)
         HStack(spacing: 8) {
             LGroup(theme: theme, items: [
                 LGroupItem("‹", role: "railCore", alwaysLit: true, width: 28, font: .system(size: 15, weight: .bold)) {

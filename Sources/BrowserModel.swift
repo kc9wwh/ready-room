@@ -90,10 +90,81 @@ struct BrowserTabSet: Equatable {
 }
 
 enum BrowserTabMove {
-    /// Takes a tab out of one window's set and shows it in the other's. Nil when the tab isn't in `from` or
-    /// `to` is full.
-    static func move(_ id: UUID, from: BrowserTabSet, to: BrowserTabSet) -> (from: BrowserTabSet, to: BrowserTabSet)? {
-        guard let tab = from.tabs.first(where: { $0.id == id }), to.canOpen else { return nil }
-        return (from.closing(id), to.opening(tab))
+    /// The open tabs that follow `id`: its popups, then theirs, in tab order.
+    static func followers(of id: UUID, in tabs: BrowserTabSet, openers: [UUID: UUID]) -> [UUID] {
+        var out: [UUID] = []
+        func walk(_ opener: UUID) {
+            for tab in tabs.tabs where openers[tab.id] == opener && tab.id != opener && !out.contains(tab.id) {
+                out.append(tab.id)
+                walk(tab.id)
+            }
+        }
+        walk(id)
+        return out
     }
+
+    /// Takes a tab out of one window's set and shows it in the other's; its popups follow while the other
+    /// has room. `moved` is what actually went (the tab first). Nil when the tab isn't in `from` or `to` is full.
+    static func move(_ id: UUID, from: BrowserTabSet, to: BrowserTabSet,
+                     openers: [UUID: UUID] = [:]) -> (from: BrowserTabSet, to: BrowserTabSet, moved: [UUID])? {
+        guard from.contains(id), to.canOpen else { return nil }
+        var source = from
+        var destination = to
+        var moved: [UUID] = []
+        for tabID in [id] + followers(of: id, in: from, openers: openers) {
+            guard let tab = source.tabs.first(where: { $0.id == tabID }), destination.canOpen else { break }
+            source = source.closing(tabID)
+            destination = destination.opening(tab)
+            moved.append(tabID)
+        }
+        guard moved.first == id else { return nil }
+        return (source, destination.activating(id), moved)
+    }
+}
+
+/// Which of SPLIT's two pages has focus: the left is the window's active tab, the right `splitSecond`.
+enum BrowserPane: Equatable {
+    case left, right
+}
+
+enum BrowserSplit {
+    /// The pane showing a tab, or nil when it's in neither.
+    static func pane(of id: UUID?, left: UUID?, right: UUID?) -> BrowserPane? {
+        guard let id else { return nil }
+        if id == right { return .right }
+        if id == left { return .left }
+        return nil
+    }
+
+    /// The tab browser commands act on: the focused pane's when SPLIT shows two different pages, else the
+    /// window's active tab.
+    static func target(left: UUID?, right: UUID?, split: Bool, focus: BrowserPane) -> UUID? {
+        guard split, let right, right != left else { return left }
+        return focus == .right ? right : left
+    }
+
+    /// A tab picked from the top bar (or ⌘1-9): it focuses the pane it's already in, else replaces the
+    /// focused pane's page. The replaced tab stays open.
+    static func selecting(_ id: UUID, left: UUID?, right: UUID?, split: Bool,
+                          focus: BrowserPane) -> (left: UUID?, right: UUID?, focus: BrowserPane) {
+        guard split else { return (id, right, .left) }
+        if id == left { return (left, right, .left) }
+        if id == right { return (left, right, .right) }
+        return focus == .right ? (left, id, .right) : (id, right, .left)
+    }
+
+    /// The left pane's share after dragging the divider `translation` points from `start`, clamped so neither
+    /// page is thinner than a quarter.
+    static func ratio(start: CGFloat, translation: CGFloat, in width: CGFloat) -> CGFloat {
+        guard width > 0 else { return start }
+        return clamped(start + translation / width)
+    }
+
+    /// The divider dragged to `x` in a `width`-wide content.
+    static func ratio(at x: CGFloat, in width: CGFloat) -> CGFloat {
+        guard width > 0 else { return 0.5 }
+        return clamped(x / width)
+    }
+
+    static func clamped(_ ratio: CGFloat) -> CGFloat { max(0.25, min(0.75, ratio)) }
 }

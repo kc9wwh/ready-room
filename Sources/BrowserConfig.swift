@@ -7,6 +7,8 @@ struct BrowserConfig: Equatable {
 
     var enabled = true
     var hotkey = "ctrl+opt+b"
+    /// The drawer's own cookies and sign-ins, apart from the rail's; off by default.
+    var separateSession = false
     var launchers: [BrowserLink] = BrowserConfig.defaultLaunchers
     var quickLinks: [BrowserLink] = BrowserConfig.defaultQuickLinks
     var library: [BrowserLibraryGroup] = BrowserConfig.defaultLibrary
@@ -16,6 +18,7 @@ struct BrowserConfig: Equatable {
     init(json: [String: Any]) {
         enabled = (json["enabled"] as? Bool) ?? enabled
         hotkey = (json["hotkey"] as? String) ?? hotkey
+        separateSession = (json["separateSession"] as? Bool) ?? separateSession
         if let raw = json["launchers"] as? [Any] {
             launchers = Array(Self.links(raw).prefix(Self.maxLaunchers))
         }
@@ -66,4 +69,22 @@ struct BrowserConfig: Equatable {
             link("SLACK", "https://app.slack.com"),
         ]),
     ]
+}
+
+/// Keeps the drawer's global key in step with config.json: a changed key, or WEB being turned on or off,
+/// re-registers or releases it; anything else leaves the registered key alone.
+enum BrowserHotkey {
+    enum Change: Equatable {
+        case register(HotkeySpec)
+        case unregister
+        case keep
+    }
+
+    static func change(from old: BrowserConfig?, to new: BrowserConfig, registered: HotkeySpec?) -> Change {
+        guard new.enabled, let spec = HotkeySpec(new.hotkey) else {
+            return registered == nil ? .keep : .unregister
+        }
+        if old?.enabled == true, old?.hotkey == new.hotkey, registered == spec { return .keep }
+        return .register(spec)
+    }
 }
