@@ -17,11 +17,20 @@ enum DaxVisualizerKind: String, CaseIterable {
     }
 }
 
+/// How hard Claude thinks about a turn: the CLI's `--effort` levels.
+enum DaxEffort: String, CaseIterable {
+    case low, medium, high, xhigh, max
+}
+
 /// The `dax` block of config.json: COMMS, the push-to-talk voice assistant. Every key is optional.
 struct DaxConfig: Equatable {
     var enabled = false
     /// Her name as the panel shows it.
     var name = "DAX"
+    /// The model her own turns run on; empty means Claude Code's default.
+    var model = ""
+    /// How hard her turns think; nil means Claude Code's default.
+    var effort: DaxEffort?
     /// The folder `claude` runs in. Its CLAUDE.md holds the persona; its .claude/settings.json says which
     /// tools she may use without asking.
     var workdir = ""
@@ -51,8 +60,10 @@ struct DaxConfig: Equatable {
     /// Loads the speech models in mlx-audio at launch, after wake and when it comes back, so the first turn
     /// isn't slow.
     var preload = true
-    /// The model away missions run on.
+    /// The model away missions run on, debrief talk turns included.
     var missionModel = "sonnet"
+    /// How hard away missions think, debrief talk turns included; nil means Claude Code's default.
+    var missionEffort: DaxEffort?
     /// How long a mission's run may take before it's stopped. 5 to 240.
     var missionTimeoutMinutes: Double = 30
     /// What Dax and her missions may use without asking: `--allowedTools` rules, added to Dax's own settings.
@@ -70,6 +81,8 @@ struct DaxConfig: Equatable {
         self.init(home: home)
         enabled = (d["enabled"] as? Bool) ?? enabled
         if let n = str(d["name"])?.trimmingCharacters(in: .whitespaces), !n.isEmpty { name = n.uppercased() }
+        if let m = str(d["model"])?.trimmingCharacters(in: .whitespaces), !m.isEmpty { model = m }
+        if let e = str(d["effort"])?.trimmingCharacters(in: .whitespaces).lowercased() { effort = DaxEffort(rawValue: e) }
         if let w = str(d["workdir"]), !w.isEmpty { workdir = Self.expand(w, home: home) }
         if let c = str(d["claudePath"]), !c.isEmpty { claudePath = Self.expand(c, home: home) }
         if let h = str(d["hotkey"]), !h.isEmpty { hotkey = h }
@@ -92,6 +105,7 @@ struct DaxConfig: Equatable {
         briefing = (d["briefing"] as? Bool) ?? briefing
         preload = (d["preload"] as? Bool) ?? preload
         if let m = str(d["missionModel"])?.trimmingCharacters(in: .whitespaces), !m.isEmpty { missionModel = m }
+        if let e = str(d["missionEffort"])?.trimmingCharacters(in: .whitespaces).lowercased() { missionEffort = DaxEffort(rawValue: e) }
         missionTimeoutMinutes = max(5, min(240, num(d["missionTimeoutMinutes"]) ?? missionTimeoutMinutes))
         if let a = d["allow"] as? [Any] { allow = a.compactMap { str($0) }.filter { !$0.isEmpty } }
         if let a = d["allowExtra"] as? [Any] { allowExtra = a.compactMap { $0 as? String }.filter { !$0.isEmpty } }

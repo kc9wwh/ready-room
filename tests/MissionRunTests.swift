@@ -12,6 +12,7 @@ let missionRunTests: [(String, () throws -> Void)] = [
     ("testRulesAskForAShortResult", testRulesAskForAShortResult),
     ("testArgumentsShape", testArgumentsShape),
     ("testArgumentsResume", testArgumentsResume),
+    ("testArgumentsPlaceEffortAfterModel", testArgumentsPlaceEffortAfterModel),
     ("testFirstPromptHasFolder", testFirstPromptHasFolder),
     ("testRunnerWaitsForTheLastSave", testRunnerWaitsForTheLastSave),
     ("testTalkRulesNameTheLeader", testTalkRulesNameTheLeader),
@@ -113,6 +114,13 @@ func testArgumentsShape() {
 func testArgumentsResume() {
     let args = MissionArguments.make(resume: "s-9", model: "sonnet", rules: "R", allow: [], mcpConfig: "/t/c.json")
     check(Array(args.suffix(2)) == ["--resume", "s-9"], "resume \(args)")
+}
+
+func testArgumentsPlaceEffortAfterModel() {
+    let args = MissionArguments.make(resume: nil, model: "opus", effort: .high, rules: "R", allow: [], mcpConfig: "/t/c.json")
+    check(Array(args.drop { $0 != "--model" }.prefix(4)) == ["--model", "opus", "--effort", "high"], "model/effort: \(args)")
+    let plain = MissionArguments.make(resume: nil, model: "sonnet", rules: "R", allow: [], mcpConfig: "/t/c.json")
+    check(!plain.contains("--effort"), "effort without setting: \(plain)")
 }
 
 func testFirstPromptHasFolder() {

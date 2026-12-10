@@ -45,6 +45,8 @@
     "name": "DAX",
     "workdir": "~/repos/dax",
     "claudePath": "",
+    "model": "",
+    "effort": null,
     "hotkey": "ctrl+option+d",
     "mlxAudioURL": "http://127.0.0.1:8890/v1",
     "sttModel": "mlx-community/parakeet-tdt-0.6b-v3",
@@ -62,6 +64,7 @@
     "briefing": true,
     "preload": true,
     "missionModel": "sonnet",
+    "missionEffort": null,
     "missionTimeoutMinutes": 30
   }
 }

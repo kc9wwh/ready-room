@@ -109,7 +109,8 @@ final class ClaudeRunner: CommsAgent {
         // Closed meanwhile: don't start a turn nobody wants.
         guard !Task.isCancelled else { throw ClaudeRunError.cancelled }
         let run = ClaudeProcess(executable: path, arguments: Self.arguments(resume: resume, spokenStyle: Self.spokenStyle, missions: missionsConfig,
-                                                                                allow: cfg.allow + cfg.allowExtra),
+                                                                                allow: cfg.allow + cfg.allowExtra,
+                                                                                model: cfg.model, effort: cfg.effort),
                                 workdir: cfg.workdir, prompt: prompt, timeout: cfg.turnTimeoutSeconds,
                                 permissions: { event in DispatchQueue.main.async { MainActor.assumeIsolated { permissions(event) } } },
                                 progress: { event in DispatchQueue.main.async { MainActor.assumeIsolated { progress(event) } } })
@@ -152,13 +153,16 @@ final class ClaudeRunner: CommsAgent {
     /// prompts come back over stdio for the panel to answer. With `missions` (the path of her MCP config), she gets
     /// the mission tools, approved up front, and the guide for using them. `allow` (`dax.allow`) adds the reads she
     /// uses without asking, the same list her missions get.
-    nonisolated static func arguments(resume: String?, spokenStyle: String, missions: String? = nil, allow: [String] = []) -> [String] {
+    nonisolated static func arguments(resume: String?, spokenStyle: String, missions: String? = nil, allow: [String] = [],
+                                      model: String = "", effort: DaxEffort? = nil) -> [String] {
         var args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                     "--include-partial-messages", "--permission-prompt-tool", "stdio",
                     "--append-system-prompt", missions == nil ? spokenStyle : spokenStyle + "\n\n" + missionGuide]
         if let missions { args += ["--mcp-config", missions] }
         let allowed = (missions == nil ? [] : missionTools) + allow
         if !allowed.isEmpty { args += ["--allowedTools", allowed.joined(separator: ",")] }
+        if !model.isEmpty { args += ["--model", model] }
+        if let effort { args += ["--effort", effort.rawValue] }
         if let resume { args += ["--resume", resume] }
         return args
     }
