@@ -180,12 +180,20 @@ struct MissionCard: View {
     /// "WRITE · globex.yml", then APPROVE and DENY as one group.
     private func waiting(_ t: Theme) -> some View {
         let ask = CommsSidePanelChrome.waitLine(tool: question?.toolName ?? "A tool", detail: question?.detail)
+        let rule = question.flatMap { AllowRules.rule(for: $0) }
         return HStack(spacing: 6) {
             // Cut in the middle, so the end of a command shows; the whole call is in the tooltip.
             (Text(ask.detail == nil ? ask.tool : "\(ask.tool) · ") + Text(ask.detail ?? ""))
                 .font(lfont(12)).tracking(0.6).foregroundColor(t("warn"))
                 .lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
                 .help(question?.fullDetail ?? "")
+            if let rule {
+                LPill(theme: t, label: "ALWAYS", role: "pillNext", height: Self.rowHeight) {
+                    missions.alwaysAllow(id: mission.id)
+                }
+                .fixedSize()
+                .help(rule)
+            }
             LGroup(theme: t, items: [
                 LGroupItem("APPROVE", role: "warn", alwaysLit: true) { missions.approve(id: mission.id) },
                 LGroupItem("DENY", role: "railAgenda", alwaysLit: true) { missions.deny(id: mission.id) },

@@ -19,7 +19,7 @@ struct DenyRules {
             if rule == denial.toolName { return true }
             guard denial.toolName == "Bash", let command = denial.detail, rule.hasPrefix("Bash("), rule.hasSuffix(")") else { return false }
             let pattern = String(rule.dropFirst(5).dropLast())
-            return Self.parts(of: command).contains { Self.matches($0, pattern) }
+            return ToolRulePattern.parts(of: command).contains { ToolRulePattern.matches($0, pattern) }
         }
     }
 
@@ -29,21 +29,5 @@ struct DenyRules {
             return "\(settingsPath) denies \(rule), so it can't be approved here. Run it in Claude Code."
         }
         return "Allow it in \(settingsPath), or run it in Claude Code"
-    }
-
-    /// A compound command's parts, split at ;, &, | and line breaks, since Claude Code checks each one.
-    private static func parts(of command: String) -> [String] {
-        command.components(separatedBy: CharacterSet(charactersIn: ";&|\n"))
-            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-    }
-
-    /// `*` matches anything; the older `prefix:*` form matches the command alone or with arguments.
-    private static func matches(_ part: String, _ pattern: String) -> Bool {
-        if pattern.hasSuffix(":*") {
-            let prefix = String(pattern.dropLast(2))
-            return part == prefix || part.hasPrefix(prefix + " ")
-        }
-        let regex = "^" + pattern.components(separatedBy: "*").map(NSRegularExpression.escapedPattern(for:)).joined(separator: ".*") + "$"
-        return part.range(of: regex, options: .regularExpression) != nil
     }
 }

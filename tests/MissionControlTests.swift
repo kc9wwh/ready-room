@@ -32,6 +32,10 @@ let missionControlTests: [(String, () throws -> Void)] = [
     ("testToggleCheckSaves", testToggleCheckSaves),
     ("testStartPicksLeader", testStartPicksLeader),
     ("testLoadGivesOldMissionsLeaders", testLoadGivesOldMissionsLeaders),
+    ("testMissionAutoApprovesSavedRule", testMissionAutoApprovesSavedRule),
+    ("testMissionApproveAlwaysNilWhenWithdrawn", testMissionApproveAlwaysNilWhenWithdrawn),
+    ("testMissionApproveClearsMatchingQuestion", testMissionApproveClearsMatchingQuestion),
+    ("testMissionAlwaysAllowHandsTheRequestOn", testMissionAlwaysAllowHandsTheRequestOn),
 ]
 
 /// Records each run and holds it open until the test finishes or fails it.
@@ -590,5 +594,67 @@ func testLoadGivesOldMissionsLeaders() {
         let names = rig.control.missions.compactMap(\.leader?.name)
         check(names.count == 2 && Set(names).count == 2, "leaders \(names)")
         check(rig.store.load().missions.allSatisfy { $0.leader != nil }, "saved")
+    }
+}
+
+private func write(_ id: String, _ path: String) -> PermissionRequest {
+    PermissionRequest(requestID: id, toolName: "Write", toolUseID: "t-\(id)", detail: path,
+                      input: .object(["file_path": .string(path)]))
+}
+
+func testMissionAutoApprovesSavedRule() {
+    onMain {
+        let rig = MissionRig()
+        defer { rig.agent.drain() }
+        rig.launch()
+        rig.control.allowExtra = ["Bash(ls)"]
+        rig.agent.emit("M1", .asked(bash("r1")))
+        check(rig.agent.answers == [.init(id: "M1", request: "r1", allow: true)], "answers \(rig.agent.answers)")
+        check(rig.status("M1") == .running && (rig.control.questions["M1"] ?? []).isEmpty, "it waited")
+    }
+}
+
+func testMissionApproveAlwaysNilWhenWithdrawn() {
+    onMain {
+        let rig = MissionRig()
+        defer { rig.agent.drain() }
+        rig.launch()
+        rig.agent.emit("M1", .asked(bash("r1")))
+        rig.agent.emit("M1", .withdrawn(requestID: "r1"))
+        check(rig.control.approveAlways(id: "M1") == nil, "a withdrawn question was approved")
+        check(rig.agent.answers.isEmpty, "answered \(rig.agent.answers)")
+    }
+}
+
+/// ALWAYS ALLOW on one question also answers the others a saved rule now covers.
+func testMissionApproveClearsMatchingQuestion() {
+    onMain {
+        let rig = MissionRig()
+        defer { rig.agent.drain() }
+        rig.launch()
+        let path = "/tmp/rr-approve-all.md"
+        guard let resolved = MissionPaths.resolved(path) else { return check(false, "couldn't resolve \(path)") }
+        rig.agent.emit("M1", .asked(write("r1", path)))
+        rig.agent.emit("M1", .asked(write("r2", path)))
+        check(rig.control.questions["M1"]?.count == 2, "not both waiting")
+        check(rig.control.approveAlways(id: "M1")?.requestID == "r1", "first not approved")
+        rig.control.approveSavedRules(["Write(\(resolved))"])
+        check(rig.agent.answers == [.init(id: "M1", request: "r1", allow: true), .init(id: "M1", request: "r2", allow: true)],
+              "answers \(rig.agent.answers)")
+        check((rig.control.questions["M1"] ?? []).isEmpty && rig.status("M1") == .running, "second question left open")
+    }
+}
+
+func testMissionAlwaysAllowHandsTheRequestOn() {
+    onMain {
+        let rig = MissionRig()
+        defer { rig.agent.drain() }
+        rig.launch()
+        var saved: PermissionRequest?
+        rig.control.onAlwaysAllow = { saved = $0 }
+        rig.agent.emit("M1", .asked(bash("r1")))
+        rig.control.alwaysAllow(id: "M1")
+        check(saved?.requestID == "r1", "not handed on: \(String(describing: saved))")
+        check(rig.agent.answers == [.init(id: "M1", request: "r1", allow: true)], "answers \(rig.agent.answers)")
     }
 }

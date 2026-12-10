@@ -600,6 +600,29 @@ final class CommsModel: ObservableObject {
     /// APPROVE: the tool runs and the turn carries on.
     func approve() { answer(allow: true) }
 
+    /// ALWAYS ALLOW: approve the question shown and hand it back so its rule can be saved. Nil if it was
+    /// withdrawn before the click landed.
+    @discardableResult
+    func approveAlways() -> PermissionRequest? {
+        guard case .awaitingApproval(let r) = state, pending.contains(where: { $0.requestID == r.requestID }) else { return nil }
+        pending.removeAll { $0.requestID == r.requestID }
+        agent.answer(r, allow: true)
+        showNextQuestion()
+        return r
+    }
+
+    /// After a rule is saved: answer every open question it now covers, not just the one clicked.
+    func approveSavedRules(_ rules: [String]) {
+        let matching = pending.filter { AllowRules.matches($0, rules) }
+        guard !matching.isEmpty else { return }
+        for r in matching {
+            pending.removeAll { $0.requestID == r.requestID }
+            NSLog("Ready Room: AUTO-ALLOWED %@ (saved rule)", AllowRules.rule(for: r) ?? r.label)
+            agent.answer(r, allow: true)
+        }
+        showNextQuestion()
+    }
+
     /// DENY: she's told no, and that she shouldn't try another way.
     func deny() { answer(allow: false) }
 
@@ -616,6 +639,10 @@ final class CommsModel: ObservableObject {
         case .asked(let r):
             // A question from a turn that's over gets a no.
             guard id == turnID, agentRunning else { return agent.answer(r, allow: false) }
+            if AllowRules.matches(r, config.allowExtra) {
+                NSLog("Ready Room: AUTO-ALLOWED %@ (saved rule)", AllowRules.rule(for: r) ?? r.label)
+                return agent.answer(r, allow: true)
+            }
             pending.append(r)
         case .withdrawn(let requestID):
             pending.removeAll { $0.requestID == requestID }

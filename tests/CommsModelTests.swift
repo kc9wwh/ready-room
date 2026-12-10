@@ -41,6 +41,8 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testCommsTurnStartsAndYield", testCommsTurnStartsAndYield),
     ("testSendTextSkipsMicAndUsesBriefing", testSendTextSkipsMicAndUsesBriefing),
     ("testSendTextCutsInAndRejectsBlank", testSendTextCutsInAndRejectsBlank),
+    ("testCommsAutoApprovesSavedRule", testCommsAutoApprovesSavedRule),
+    ("testCommsApproveAlwaysNilWhenWithdrawn", testCommsApproveAlwaysNilWhenWithdrawn),
 ]
 
 func testCommsTurnStartsAndYield() {
@@ -570,6 +572,33 @@ func testWithdrawnRequestMovesOn() {
         rig.agent.withdraw("r2")
         check(spin { rig.model.state == .standby }, "state \(rig.model.state)")
         check(rig.agent.answers.isEmpty, "answered a withdrawn question: \(rig.agent.answers)")
+    }
+}
+
+/// A rule saved with ALWAYS ALLOW answers a later question itself, before it's shown.
+func testCommsAutoApprovesSavedRule() {
+    onMain {
+        let rig = CommsRig()
+        let path = MissionPaths.resolved("/tmp/probe.txt") ?? "/tmp/probe.txt"
+        rig.model.config.allowExtra = ["Write(\(path))"]
+        rig.agent.asks = [ask("r1")]
+        rig.agent.turns = [turn("Written.")]
+        rig.talk()
+        check(spin { rig.model.state == .standby }, "turn \(rig.model.state)")
+        check(rig.agent.answers.map { "\($0.id):\($0.allow)" } == ["r1:true"], "answers \(rig.agent.answers)")
+        check(rig.model.approvalsWaiting == 0, "it was shown: \(rig.model.approvalsWaiting)")
+    }
+}
+
+func testCommsApproveAlwaysNilWhenWithdrawn() {
+    onMain {
+        let rig = CommsRig()
+        rig.agent.asks = [ask("r1")]
+        rig.talk()
+        check(spin { awaiting(rig.model) != nil }, "not awaiting: \(rig.model.state)")
+        rig.agent.withdraw("r1")
+        check(rig.model.approveAlways() == nil, "a withdrawn question was approved")
+        check(rig.agent.answers.isEmpty, "answered \(rig.agent.answers)")
     }
 }
 

@@ -39,8 +39,10 @@ struct DaxPanelRoot: View {
     @ObservedObject var sidePanelState: CommsSidePanelState
     var onApproveDax: () -> Void = {}
     var onDenyDax: () -> Void = {}
+    var onAlwaysAllowDax: () -> Void = {}
     var onApproveMission: (String) -> Void = { _ in }
     var onDenyMission: (String) -> Void = { _ in }
+    var onAlwaysAllowMission: (String) -> Void = { _ in }
     var onCancelMission: (String) -> Void = { _ in }
     var onOpenDebrief: (String) -> Void = { _ in }
     var layer = GlassLayer.inline
@@ -58,7 +60,9 @@ struct DaxPanelRoot: View {
             DaxPanelAnchorLayout(anchorY: anchorY) {
                 DaxPanelPopout(model: model, daxPanel: daxPanel, missions: missions, state: state,
                                onApproveDax: onApproveDax, onDenyDax: onDenyDax,
+                               onAlwaysAllowDax: onAlwaysAllowDax,
                                onApproveMission: onApproveMission, onDenyMission: onDenyMission,
+                               onAlwaysAllowMission: onAlwaysAllowMission,
                                onCancelMission: onCancelMission, onOpenDebrief: onOpenDebrief,
                                panelWidth: panelW, connector: connector,
                                anchorY: anchorY, boundsHeight: totalH, inset: inset)
@@ -87,8 +91,10 @@ private struct DaxPanelPopout: View {
     @ObservedObject var state: CommsSidePanelState
     let onApproveDax: () -> Void
     let onDenyDax: () -> Void
+    let onAlwaysAllowDax: () -> Void
     let onApproveMission: (String) -> Void
     let onDenyMission: (String) -> Void
+    let onAlwaysAllowMission: (String) -> Void
     let onCancelMission: (String) -> Void
     let onOpenDebrief: (String) -> Void
     let panelWidth: CGFloat
@@ -129,7 +135,8 @@ private struct DaxPanelPopout: View {
                 DaxPanelApprovalsSection(theme: t, rail: rail, approval: approval, count: approvals.count,
                                          footer: !hasTeam && !hasBody ? footer : nil,
                                          onApprove: { decide(approval, allow: true) },
-                                         onDeny: { decide(approval, allow: false) })
+                                         onDeny: { decide(approval, allow: false) },
+                                         onAlwaysAllow: { decideAlways(approval) })
                     .opacity(contentOpacity)
             }
             if let payload, hasTeam {
@@ -165,6 +172,13 @@ private struct DaxPanelPopout: View {
             if allow { onApproveDax() } else { onDenyDax() }
         case .mission(let id, _):
             if allow { onApproveMission(id) } else { onDenyMission(id) }
+        }
+    }
+
+    private func decideAlways(_ approval: PendingApprovalItem) {
+        switch approval.source {
+        case .dax: onAlwaysAllowDax()
+        case .mission(let id, _): onAlwaysAllowMission(id)
         }
     }
 }
@@ -372,6 +386,7 @@ struct DaxPanelApprovalsSection: View {
     var footer: [LBarSegment]? = nil
     let onApprove: () -> Void
     let onDeny: () -> Void
+    let onAlwaysAllow: () -> Void
 
     var body: some View {
         let t = theme
@@ -382,18 +397,54 @@ struct DaxPanelApprovalsSection: View {
             VStack(alignment: .leading, spacing: 8) {
                 titleRow(t, q)
                 detailBox(t, q)
-                HStack(spacing: 0) {
-                    LGroup(theme: t, items: [
-                        LGroupItem("APPROVE", role: "warn", alwaysLit: true, width: 84) { onApprove() },
-                        LGroupItem("DENY", role: "railAgenda", alwaysLit: true, width: 64) { onDeny() },
-                    ], height: 22)
-                    Spacer(minLength: 0)
-                    if count > 1 {
-                        Text("1 OF \(count)").font(lfont(12)).tracking(0.96).foregroundColor(t("labelHi"))
-                    }
-                }
+                approvalControls(t, q)
             }
         }
+    }
+
+    /// APPROVE / DENY, ALWAYS ALLOW (when the call has a rule worth saving) and the queue count. The always-allow
+    /// pill drops to its own row when it doesn't fit beside them.
+    @ViewBuilder
+    private func approvalControls(_ t: Theme, _ q: PermissionRequest) -> some View {
+        let buttons = LGroup(theme: t, items: [
+            LGroupItem("APPROVE", role: "warn", alwaysLit: true, width: 84) { onApprove() },
+            LGroupItem("DENY", role: "railAgenda", alwaysLit: true, width: 64) { onDeny() },
+        ], height: 22)
+        let counter = count > 1 ? "1 OF \(count)" : nil
+        if let rule = AllowRules.rule(for: q) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    buttons
+                    alwaysPill(t, rule)
+                    Spacer(minLength: 0)
+                    if let counter { counterText(t, counter) }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 0) {
+                        buttons
+                        Spacer(minLength: 0)
+                        if let counter { counterText(t, counter) }
+                    }
+                    alwaysPill(t, rule)
+                }
+            }
+        } else {
+            HStack(spacing: 0) {
+                buttons
+                Spacer(minLength: 0)
+                if let counter { counterText(t, counter) }
+            }
+        }
+    }
+
+    private func alwaysPill(_ t: Theme, _ rule: String) -> some View {
+        LPill(theme: t, label: "ALWAYS ALLOW", role: "pillNext", height: 22) { onAlwaysAllow() }
+            .fixedSize()
+            .help(rule)
+    }
+
+    private func counterText(_ t: Theme, _ text: String) -> some View {
+        Text(text).font(lfont(12)).tracking(0.96).foregroundColor(t("labelHi"))
     }
 
     private func titleRow(_ t: Theme, _ q: PermissionRequest) -> some View {

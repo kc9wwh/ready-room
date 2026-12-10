@@ -288,7 +288,8 @@ func testRunnerPassesAllowToDax() throws {
         """.write(to: script, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
     onMain {
-        var cfg = DaxConfig(json: ["allow": ["mcp__claude_ai_Gmail__list_drafts"]], home: dir)
+        let extra = "Write(/tmp/rr-extra.md)"
+        var cfg = DaxConfig(json: ["allow": ["mcp__claude_ai_Gmail__list_drafts"], "allowExtra": [extra]], home: dir)
         cfg.claudePath = script.path
         cfg.workdir = dir.path
         let runner = ClaudeRunner(config: cfg)
@@ -299,7 +300,7 @@ func testRunnerPassesAllowToDax() throws {
         }
         check(spin(8) { done.value }, "turn didn't finish")
         let args = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").components(separatedBy: "\n")
-        check(Array(args.drop { $0 != "--allowedTools" }.prefix(2)) == ["--allowedTools", "mcp__claude_ai_Gmail__list_drafts"], "args \(args)")
+        check(Array(args.drop { $0 != "--allowedTools" }.prefix(2)) == ["--allowedTools", "mcp__claude_ai_Gmail__list_drafts," + extra], "args \(args)")
     }
 }
 

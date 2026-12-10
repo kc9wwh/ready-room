@@ -59,6 +59,10 @@ enum TalkEnd: Equatable {
     private(set) var watching: String?
     var onTalkProgress: ((String, TurnProgress) -> Void)?
     var onTalkEnded: ((String, TalkEnd) -> Void)?
+    /// Rules saved by ALWAYS ALLOW; CommsController keeps this in step with `dax.allowExtra`.
+    var allowExtra: [String] = []
+    /// Called with the question ALWAYS ALLOW approved, so the app can save its rule.
+    var onAlwaysAllow: ((PermissionRequest) -> Void)?
 
     private struct TalkSnapshot {
         let status: AwayStatus
@@ -298,6 +302,38 @@ enum TalkEnd: Equatable {
 
     func approve(id: String) { answerOldest(id, allow: true) }
     func deny(id: String) { answerOldest(id, allow: false) }
+
+    /// ALWAYS ALLOW: approve the oldest question and hand it back so its rule can be saved. Nil when none waits.
+    @discardableResult
+    func approveAlways(id: String) -> PermissionRequest? {
+        guard var open = questions[id], !open.isEmpty else { return nil }
+        let request = open.removeFirst()
+        agent.answer(id: id, request, allow: true)
+        settle(id, open)
+        return request
+    }
+
+    /// ALWAYS ALLOW from a card or the debrief display: approve, then let the app save the rule.
+    func alwaysAllow(id: String) {
+        guard let request = approveAlways(id: id) else { return }
+        onAlwaysAllow?(request)
+    }
+
+    /// After a rule is saved: answer the other open questions it now covers.
+    func approveSavedRules(_ rules: [String]) {
+        for id in Array(questions.keys) {
+            guard var open = questions[id] else { continue }
+            let matching = open.filter { AllowRules.matches($0, rules) }
+            guard !matching.isEmpty else { continue }
+            let ids = Set(matching.map(\.requestID))
+            for request in matching {
+                NSLog("Ready Room: AUTO-ALLOWED %@ (saved rule)", AllowRules.rule(for: request) ?? request.label)
+                agent.answer(id: id, request, allow: true)
+            }
+            open.removeAll { ids.contains($0.requestID) }
+            settle(id, open)
+        }
+    }
 
     /// Dax has been told about every finish so far.
     func markReported() {
@@ -562,6 +598,10 @@ enum TalkEnd: Equatable {
                 return agent.answer(id: id, request, allow: false)
             }
             if MissionPaths.autoApproves(request, root: root) {
+                return agent.answer(id: id, request, allow: true)
+            }
+            if AllowRules.matches(request, allowExtra) {
+                NSLog("Ready Room: AUTO-ALLOWED %@ (saved rule)", AllowRules.rule(for: request) ?? request.label)
                 return agent.answer(id: id, request, allow: true)
             }
             questions[id, default: []].append(request)
