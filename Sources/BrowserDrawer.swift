@@ -10,6 +10,9 @@ import SwiftUI
 final class BrowserDrawerState: ObservableObject, FlyoutAnimating {
     @Published var phase = FlyoutPhase.closed
     @Published var focused = false
+    /// The drop animation has finished. The page attaches only then: under the drop mask or a fading-in
+    /// frame it would never draw (see `BrowserPageGate`).
+    @Published var pageReady = false
     /// The notch in the drawer's own x, when its top bar runs past one.
     @Published var notchGap: ClosedRange<CGFloat>?
     /// "⌃⌥B", for the handle; nil when the key couldn't be registered.
@@ -39,6 +42,8 @@ final class BrowserDrawer: NSObject, NSWindowDelegate {
     private var watch: AnyCancellable?
     private(set) var isOpen = false
     private var closing: DispatchWorkItem?
+    /// A retract or reopen makes an earlier open's settle callback stale.
+    private var showGeneration = 0
 
     init(model: Model, store: BrowserStore) {
         self.model = model
@@ -82,6 +87,8 @@ final class BrowserDrawer: NSObject, NSWindowDelegate {
         closing?.cancel()
         closing = nil
         guard let screen = screenUnderPointer() else { return }
+        showGeneration += 1
+        let generation = showGeneration
         layout(on: screen)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -94,12 +101,19 @@ final class BrowserDrawer: NSObject, NSWindowDelegate {
             withAnimation(.easeOut(duration: Self.dropDuration)) { self.state.phase = .open }
             if self.store.drawer.isEmpty { self.store.focusAddress(in: .drawer) }
         }
+        // After the drop and the frame's fade-in: the page must not attach while either is still at 0.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.barDuration + Self.dropDuration + 0.3) { [weak self] in
+            guard let self, self.showGeneration == generation, self.isOpen else { return }
+            self.state.pageReady = true
+        }
     }
 
     /// Lifts the pod back into its top bar, then away. Tabs stay open.
     func retract() {
         guard isOpen else { return }
         isOpen = false
+        showGeneration += 1
+        state.pageReady = false
         if store.library == .drawer { store.library = nil }
         withAnimation(.easeIn(duration: Self.dropDuration)) { state.phase = .bar }
         let work = DispatchWorkItem { [weak self] in
@@ -171,7 +185,7 @@ struct BrowserDrawerRoot: View {
             let shown: CGFloat = state.phase == .open ? size.height + m : state.phase == .bar ? LCARSSpec.bar + m : 0
             ZStack(alignment: .topLeading) {
                 BrowserDrawerFrame(model: model, store: store, notchGap: state.notchGap,
-                                   contentShown: state.phase == .open) { state.onRetract?() }
+                                   contentShown: state.phase == .open, pageShown: state.pageReady) { state.onRetract?() }
                     .frame(width: size.width, height: size.height)
                     .offset(x: m)
                 BrowserShortcuts(store: store, window: .drawer)

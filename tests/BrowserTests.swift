@@ -30,6 +30,7 @@ let browserTests: [(String, () throws -> Void)] = [
     ("testNotchHiddenBehindMenuBar", testNotchHiddenBehindMenuBar),
     ("testDrawerTabsFlankNotch", testDrawerTabsFlankNotch),
     ("testSplitPanes", testSplitPanes),
+    ("testPageGate", testPageGate),
     ("testRailPanelPlacement", testRailPanelPlacement),
     ("testLauncherFindsItsTab", testLauncherFindsItsTab),
     ("testRailPageClearsTheFrame", testRailPageClearsTheFrame),
@@ -335,6 +336,12 @@ func testSplitPanes() {
     check(b.minX - a.maxX == LCARSSpec.frameDivider, "the frame divider between")
     let (narrow, _) = BrowserDrawerGeometry.splitPanes(content, ratio: 0.05)
     check(narrow.width >= 250, "never thinner than a quarter")
+}
+
+func testPageGate() {
+    check(!BrowserPageGate.canHost(open: false, libraryOut: false), "while the window is still growing, no page")
+    check(!BrowserPageGate.canHost(open: true, libraryOut: true), "the Library over the page, no page")
+    check(BrowserPageGate.canHost(open: true, libraryOut: false), "fully open and clear, the page attaches")
 }
 
 func testRailPanelPlacement() {

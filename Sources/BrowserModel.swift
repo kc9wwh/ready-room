@@ -168,3 +168,12 @@ enum BrowserSplit {
 
     static func clamped(_ ratio: CGFloat) -> CGFloat { max(0.25, min(0.75, ratio)) }
 }
+
+/// When a tab's page may be put into its window's view tree.
+enum BrowserPageGate {
+    /// A page attaches only once the window's content is fully shown. Attached while its SwiftUI wrapper is at
+    /// opacity 0 (or clipped to a sliver, as the grow/drop masks start), WebKit's layer never joins the
+    /// window's render tree: JavaScript, accessibility and snapshots keep working, but the page draws
+    /// nothing, and toggling opacity, hiding it or reordering the window doesn't bring it back.
+    static func canHost(open: Bool, libraryOut: Bool) -> Bool { open && !libraryOut }
+}

@@ -10,6 +10,8 @@ struct BrowserDrawerFrame: View {
     /// The notch in the drawer's own x, when the top bar must leave it open.
     var notchGap: ClosedRange<CGFloat>? = nil
     var contentShown = true
+    /// The window is fully open: the page may attach (see `BrowserPageGate`).
+    var pageShown = true
     let onRetract: () -> Void
 
     private let rail = LCARSSpec.railFlyout
@@ -42,7 +44,9 @@ struct BrowserDrawerFrame: View {
                            extra: [split])
                 .frame(width: bar.width, height: bar.height)
                 .offset(x: bar.minX, y: bar.minY)
-            pages(t: t, in: page)
+            if BrowserPageGate.canHost(open: pageShown, libraryOut: false) {
+                pages(t: t, in: page)
+            }
             if store.library == .drawer {
                 BrowserLibraryView(theme: t, store: store, window: .drawer, columns: 3)
                     .frame(width: page.width, height: page.height)

@@ -8,6 +8,9 @@ final class BrowserRailState: ObservableObject, FlyoutAnimating {
     @Published var anchorY: CGFloat = 0
     @Published var panelRect = CGRect.zero
     @Published var scale: CGFloat = 1
+    /// The window's grow animation has finished. The page attaches only then: under the grow mask or a
+    /// fading-in frame it would never draw (see `BrowserPageGate`).
+    @Published var pageReady = false
     /// HIDE in the top bar; set by the flyout.
     var onHide: (() -> Void)?
 }
@@ -20,6 +23,8 @@ final class BrowserRailFlyout {
     private let store: BrowserStore
     let state = BrowserRailState()
     private let window: FlyoutWindow
+    /// A close or reopen makes an earlier open's settle callback stale.
+    private var showGeneration = 0
 
     var isOpen: Bool { window.isOpen }
 
@@ -41,14 +46,24 @@ final class BrowserRailFlyout {
     func show(anchorY: CGFloat, on screen: NSScreen) {
         relayout(anchorY: anchorY, on: screen)
         store.restoreRailPages()
+        showGeneration += 1
+        let generation = showGeneration
         window.open(focus: true) { [weak self] in
-            guard let self, self.store.rail.isEmpty else { return }
+            guard let self, self.showGeneration == generation else { return }
+            // One turn later: the grow mask's animation has committed its final frame.
+            DispatchQueue.main.async {
+                guard self.showGeneration == generation else { return }
+                self.state.pageReady = true
+            }
+            guard self.store.rail.isEmpty else { return }
             self.store.focusAddress(in: .rail)
         }
     }
 
     func hide() {
+        showGeneration += 1
         if store.library == .rail { store.library = nil }
+        state.pageReady = false
         window.close()
     }
 
@@ -86,7 +101,8 @@ struct BrowserRailRoot: View {
                         state.onHide?()
                     }
                     .flyoutScaled(size: r.size, scale: s)
-                    if layer != .underlay && store.library != .rail {
+                    if layer != .underlay,
+                       BrowserPageGate.canHost(open: state.pageReady, libraryOut: store.library == .rail) {
                         BrowserPage(theme: model.theme, engine: store.pageEngine(store.rail.active, in: .rail),
                                     tab: store.rail.active)
                             .frame(width: page.width * s, height: page.height * s)
@@ -94,8 +110,6 @@ struct BrowserRailRoot: View {
                             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 6 * s, bottomLeadingRadius: 24 * s,
                                                               bottomTrailingRadius: 4 * s, topTrailingRadius: 4 * s))
                             .offset(x: page.minX * s, y: page.minY * s)
-                            .opacity(open ? 1 : 0)
-                            .animation(.easeIn(duration: 0.1).delay(open ? 0.2 : 0), value: open)
                     }
                     if layer != .underlay {
                         BrowserShortcuts(store: store, window: .rail)
