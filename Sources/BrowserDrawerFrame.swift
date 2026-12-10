@@ -28,7 +28,7 @@ struct BrowserDrawerFrame: View {
                     .animation(.easeIn(duration: 0.1).delay(contentShown ? 0.2 : 0), value: contentShown)
             }
         }
-        .background { PanelBackdrop(cfg: model.cfg, elbow: elbow) }
+        .background { PanelBackdrop(cfg: model.cfg, elbow: elbow, cap: elbow) }
         .background(RoundedRectangle(cornerRadius: elbow).fill(clickCatcher))
         .foregroundColor(t("text"))
     }
