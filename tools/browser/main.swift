@@ -111,6 +111,7 @@ func renderRail(_ name: String, library: Bool, out: String) {
     if library { store.library = .rail }
     let state = BrowserRailState()
     state.phase = .open
+    state.pageReady = true
     let r = BrowserRailGeometry.size
     state.panelRect = CGRect(x: LCARSSpec.bridgeGap, y: 40, width: r.width, height: r.height)
     state.anchorY = 360

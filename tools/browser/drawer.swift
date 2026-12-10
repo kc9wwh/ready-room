@@ -69,6 +69,7 @@ func renderDrawerScenes(out: String) {
         if library { store.library = .drawer }
         let state = BrowserDrawerState()
         state.phase = .open
+        state.pageReady = true
         writePNG(DrawerScene(model: model, store: store, state: state, size: desk, drawer: drawer), size: desk,
                  to: "\(out)/browser-drawer-\(name).png")
     }
@@ -91,6 +92,7 @@ func renderDrawerScenes(out: String) {
     let flipped = CGRect(x: rect.minX, y: laptop.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
     state.notchGap = BrowserDrawerGeometry.notchGap(in: rect, laptop)
     state.phase = .open
+    state.pageReady = true
     writePNG(DrawerScene(model: model, store: store, state: state, size: laptop.frame.size, drawer: flipped,
                          notch: BrowserDrawerGeometry.notch(laptop)),
              size: laptop.frame.size, to: "\(out)/browser-drawer-notch.png")

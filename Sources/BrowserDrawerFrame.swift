@@ -18,6 +18,11 @@ struct BrowserDrawerFrame: View {
     private var armEnd: CGFloat { LCARSElbow.armEnd(rail: LCARSSpec.railFlyout) }
     private var elbow: CGFloat { LCARSSpec.outerElbow(rail: LCARSSpec.railFlyout) }
 
+    /// The page's corners: a slight round under the toolbar, a deeper one at the bottom where it meets
+    /// the inner elbow curves, so the live page reads as part of the frame instead of a square laid over it.
+    static let pageShape = UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 28,
+                                                 bottomTrailingRadius: 28, topTrailingRadius: 8)
+
     var body: some View {
         let t = model.theme
         GeometryReader { g in
@@ -50,7 +55,7 @@ struct BrowserDrawerFrame: View {
             if store.library == .drawer {
                 BrowserLibraryView(theme: t, store: store, window: .drawer, columns: 3)
                     .frame(width: page.width, height: page.height)
-                    .clipShape(Rectangle())
+                    .clipShape(Self.pageShape)
                     .offset(x: page.minX, y: page.minY)
             }
         }
@@ -73,6 +78,7 @@ struct BrowserDrawerFrame: View {
             }
         }
         .frame(width: page.width, height: page.height, alignment: .topLeading)
+        .clipShape(Self.pageShape)
         .offset(x: page.minX, y: page.minY)
     }
 
