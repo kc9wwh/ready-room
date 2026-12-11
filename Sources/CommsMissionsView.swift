@@ -13,6 +13,7 @@ struct CommsMissionsSection: View {
     @ObservedObject var debrief: DebriefModel
     let rail: CGFloat
     var onMissionLogs: () -> Void = {}
+    var onOpenMissionLog: (String) -> Void = { _ in }
     @Environment(\.glassLayer) private var glassLayer
 
     var body: some View {
@@ -37,7 +38,8 @@ struct CommsMissionsSection: View {
                 MissionRowsLayout(spacing: 10) {
                     ForEach(missions.missions) { m in
                         MissionCard(theme: t, mission: m, activity: missions.activity[m.id], question: missions.questions[m.id]?.first,
-                                    isDebriefOpen: debrief.openID == m.id, missions: missions, debrief: debrief)
+                                    isDebriefOpen: debrief.openID == m.id, missions: missions, debrief: debrief,
+                                    onOpenMissionLog: onOpenMissionLog)
                             .layoutValue(key: CardRank.self, value: m.keepRank)
                     }
                 }
@@ -56,6 +58,7 @@ struct MissionCard: View {
     let isDebriefOpen: Bool
     let missions: MissionControl
     let debrief: DebriefModel
+    let onOpenMissionLog: (String) -> Void
 
     static let codeWidth: CGFloat = 56
     static let gap: CGFloat = 8
@@ -259,10 +262,12 @@ struct MissionCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// A URL opens in the browser; a path shows in Finder.
+    /// A markdown file opens in the mission log reader; any other path shows in Finder, and a URL in the browser.
     private func open(_ link: MissionLink) {
         missions.acknowledge(id: mission.id)
-        if link.target.hasPrefix("/") {
+        if let path = link.markdownPath {
+            onOpenMissionLog(path)
+        } else if link.target.hasPrefix("/") {
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: link.target)])
         } else if let url = URL(string: link.target), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) {
             NSWorkspace.shared.open(url)
