@@ -162,9 +162,11 @@ struct MissionLogReader: View {
                     LGroupItem("FINDER", role: "pill", alwaysLit: true) {
                         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: log.path)])
                     },
+                    LGroupItem("COPY MD", role: "pillNext", enabled: !log.markdownForPaste.isEmpty,
+                               alwaysLit: true) { copyMarkdown() },
                 ], height: 22)
                 .fixedSize()
-                .help("◂ LOGS goes back to the list (Esc); FINDER shows \(log.fileName)")
+                .help("◂ LOGS goes back to the list (Esc); FINDER shows \(log.fileName); COPY MD puts the debrief's markdown on the clipboard")
                 Spacer(minLength: 0)
             }
             metadata(t)
@@ -193,6 +195,15 @@ struct MissionLogReader: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    /// The body draws styled text, so selecting and copying it yields the rendering. COPY MD hands over the
+    /// debrief's markdown itself, for editors that paste markdown as formatted text.
+    private func copyMarkdown() {
+        let text = log.markdownForPaste
+        guard !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 }
 

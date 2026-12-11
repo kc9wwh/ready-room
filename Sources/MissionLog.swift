@@ -123,6 +123,12 @@ struct MissionLog: Equatable, Identifiable {
     var id: String { path }
     var fileName: String { (path as NSString).lastPathComponent }
 
+    /// The markdown to put on the pasteboard: the body as written, so another editor's paste-as-markdown gets
+    /// headings, lists and emphasis instead of the reader's rendering.
+    var markdownForPaste: String {
+        body.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Reads one file's text into a log. Metadata wins; an old brief falls back to its filename and first
     /// heading, and its first paragraph for the summary.
     static func make(path: String, text: String) -> MissionLog {

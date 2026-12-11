@@ -8,6 +8,7 @@ let missionLogTests: [(String, () throws -> Void)] = [
     ("testMissionLogScan", testMissionLogScan),
     ("testMarkdownBlocks", testMarkdownBlocks),
     ("testMarkdownTable", testMarkdownTable),
+    ("testMarkdownForPaste", testMarkdownForPaste),
 ]
 
 private func logRoot() -> String {
@@ -138,4 +139,23 @@ func testMarkdownTable() {
     // Rows are padded or trimmed to the header's columns.
     check(MissionMarkdown.blocks("| a | b |\n| --- | --- |\n| 1 |\n| 2 | 3 | 4 |") ==
           [.table(headers: ["a", "b"], rows: [["1", ""], ["2", "3"]])], "row widths")
+}
+
+func testMarkdownForPaste() {
+    let log = MissionLog.make(path: "/m/80931.5-m14-acme.md", text: """
+    ---
+    stardate: 80931.5
+    mission_number: M14
+    ---
+
+    # Acme SSO
+
+    - **One** thing
+    - Two
+
+    """)
+    // The body as written: frontmatter gone, markdown markers kept for a paste-as-markdown editor.
+    check(log.markdownForPaste == "# Acme SSO\n\n- **One** thing\n- Two", "paste \(log.markdownForPaste)")
+    check(MissionLog.make(path: "/m/empty.md", text: "---\nstardate: 1\n---\n\n").markdownForPaste.isEmpty,
+          "empty body")
 }
