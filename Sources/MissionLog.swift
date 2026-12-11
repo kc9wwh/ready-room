@@ -123,6 +123,18 @@ struct MissionLog: Equatable, Identifiable {
     var id: String { path }
     var fileName: String { (path as NSString).lastPathComponent }
 
+    /// Reads one markdown file by path, nil when it isn't readable.
+    static func read(path: String) -> MissionLog? {
+        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
+        return make(path: path, text: text)
+    }
+
+    /// The logs with `path` among them, reading it in when the scan missed it (a DRAFT link).
+    static func including(path: String, in logs: [MissionLog]) -> [MissionLog] {
+        guard !logs.contains(where: { $0.id == path }), let log = read(path: path) else { return logs }
+        return sorted(logs + [log])
+    }
+
     /// Reads one file's text into a log. Metadata wins; an old brief falls back to its filename and first
     /// heading, and its first paragraph for the summary.
     static func make(path: String, text: String) -> MissionLog {
@@ -248,6 +260,26 @@ struct MissionLog: Equatable, Identifiable {
     static func filter(_ logs: [MissionLog], query: String) -> [MissionLog] {
         logs.filter { matches($0, query: query) }
     }
+}
+
+// MARK: - Links into the reader
+
+/// The path of a readable local markdown file, for links that open in the mission log reader rather than Finder.
+func missionLogPath(_ target: String) -> String? {
+    let path = (target as NSString).expandingTildeInPath
+    guard path.hasPrefix("/"), (path as NSString).pathExtension.lowercased() == "md",
+          FileManager.default.isReadableFile(atPath: path) else { return nil }
+    return path
+}
+
+extension MissionLink {
+    /// The markdown file this link opens in the reader, when it is one.
+    var markdownPath: String? { missionLogPath(target) }
+}
+
+extension DaxPanelLink {
+    /// The markdown file this chip opens in the reader, when it is one.
+    var markdownPath: String? { missionLogPath(target) }
 }
 
 /// Finds debriefs under the missions root: the day folders' md briefs, plus any old ones left at the root.

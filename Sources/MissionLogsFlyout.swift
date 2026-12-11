@@ -23,6 +23,8 @@ final class MissionLogsFlyoutState: ObservableObject, FlyoutAnimating {
     /// The search field has the keyboard, for its accent underline.
     @Published var searching = false
     @Published var selectedID: String?
+    /// A file handed in by a DRAFT link, selected once the flyout has reloaded.
+    private var pendingPath: String?
 
     let root: String
 
@@ -36,6 +38,21 @@ final class MissionLogsFlyoutState: ObservableObject, FlyoutAnimating {
     func toggle() { isOpen ? close() : open() }
     func open() { isOpen = true }
     func close() { isOpen = false }
+
+    /// Opens on one markdown file, which the reader shows once the flyout has reloaded.
+    func open(path: String) {
+        pendingPath = path
+        isOpen = true
+    }
+
+    /// Selects the file `open(path:)` handed in, reading it in when the scan doesn't have it.
+    func selectPending() {
+        guard let path = pendingPath else { return }
+        pendingPath = nil
+        logs = MissionLog.including(path: path, in: logs)
+        guard logs.contains(where: { $0.id == path }) else { return }
+        selectedID = path
+    }
 
     /// Esc: from a debrief back to the list, then out.
     func back() {
@@ -90,6 +107,16 @@ final class MissionLogsFlyoutWindow {
         state.toggle()
     }
 
+    /// Opens on one file (a DRAFT link). Already open, the reader switches to it straight away.
+    func open(path: String, commsPanel: CGRect, anchorY: CGFloat, on screen: NSScreen) {
+        self.commsPanel = commsPanel
+        self.anchorY = anchorY
+        self.screen = screen
+        let alreadyOpen = state.isOpen
+        state.open(path: path)
+        if alreadyOpen { state.selectPending() }
+    }
+
     func close() { state.close() }
 
     func relayout(commsPanel: CGRect, anchorY: CGFloat, on screen: NSScreen) {
@@ -109,6 +136,7 @@ final class MissionLogsFlyoutWindow {
         }
         guard self.screen != nil, commsPanel.width > 0 else { return }
         state.reload()
+        state.selectPending()
         shown = true
         state.drawn = true
         layout()

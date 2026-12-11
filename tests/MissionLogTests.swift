@@ -6,6 +6,9 @@ let missionLogTests: [(String, () throws -> Void)] = [
     ("testMissionLogSort", testMissionLogSort),
     ("testMissionLogFilter", testMissionLogFilter),
     ("testMissionLogScan", testMissionLogScan),
+    ("testMissionLogRead", testMissionLogRead),
+    ("testMissionLogIncluding", testMissionLogIncluding),
+    ("testMarkdownLinkTargets", testMarkdownLinkTargets),
     ("testMarkdownBlocks", testMarkdownBlocks),
     ("testMarkdownTable", testMarkdownTable),
 ]
@@ -94,6 +97,34 @@ func testMissionLogScan() throws {
     check(logs.map(\.title) == ["Acme", "Globex", "Root notes"], "logs \(logs.map(\.title))")
     check(logs.first?.stardate == "80931.5", "newest first \(logs.map(\.stardate))")
     check(MissionLogScanner.scan(root: root + "/missing").isEmpty, "missing root")
+}
+
+func testMissionLogRead() throws {
+    let path = logRoot() + "/80931.5-priya-acme.md"
+    try writeLog(path, "---\nstardate: 80931.5\nmission_number: M14\n---\n# Acme SSO\n")
+    let log = MissionLog.read(path: path)
+    check(log?.title == "Acme SSO" && log?.missionNumber == "M14", "read \(String(describing: log))")
+    check(MissionLog.read(path: path + ".missing") == nil, "missing file")
+}
+
+func testMissionLogIncluding() throws {
+    let path = logRoot() + "/80940.0-draft.md"
+    try writeLog(path, "---\nstardate: 80940.0\n---\n# Draft")
+    let scanned = [MissionLog.make(path: "/m/a.md", text: "---\nstardate: 80931.5\n---\nA")]
+    let logs = MissionLog.including(path: path, in: scanned)
+    check(logs.map(\.path) == [path, "/m/a.md"], "newest first \(logs.map(\.path))")
+    check(MissionLog.including(path: path, in: logs).count == 2, "already there")
+    check(MissionLog.including(path: path + ".missing", in: scanned).count == 1, "missing file")
+}
+
+func testMarkdownLinkTargets() throws {
+    let path = logRoot() + "/draft.md"
+    try writeLog(path, "# Draft")
+    check(MissionLink(label: "Draft", target: path).markdownPath == path, "mission md link")
+    check(DaxPanelLink(label: "Draft", target: path).markdownPath == path, "panel md link")
+    check(MissionLink(label: "Draft", target: path + ".missing").markdownPath == nil, "missing md")
+    check(MissionLink(label: "Notes", target: "/tmp/agenda.txt").markdownPath == nil, "not markdown")
+    check(DaxPanelLink(label: "Call", target: "https://example.com/notes.md").markdownPath == nil, "url")
 }
 
 func testMarkdownBlocks() {

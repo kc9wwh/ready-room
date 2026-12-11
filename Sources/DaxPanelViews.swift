@@ -45,6 +45,7 @@ struct DaxPanelRoot: View {
     var onAlwaysAllowMission: (String) -> Void = { _ in }
     var onCancelMission: (String) -> Void = { _ in }
     var onOpenDebrief: (String) -> Void = { _ in }
+    var onOpenMissionLog: (String) -> Void = { _ in }
     var layer = GlassLayer.inline
 
     var body: some View {
@@ -64,6 +65,7 @@ struct DaxPanelRoot: View {
                                onApproveMission: onApproveMission, onDenyMission: onDenyMission,
                                onAlwaysAllowMission: onAlwaysAllowMission,
                                onCancelMission: onCancelMission, onOpenDebrief: onOpenDebrief,
+                               onOpenMissionLog: onOpenMissionLog,
                                panelWidth: panelW, connector: connector,
                                anchorY: anchorY, boundsHeight: totalH, inset: inset)
             }
@@ -97,6 +99,7 @@ private struct DaxPanelPopout: View {
     let onAlwaysAllowMission: (String) -> Void
     let onCancelMission: (String) -> Void
     let onOpenDebrief: (String) -> Void
+    let onOpenMissionLog: (String) -> Void
     let panelWidth: CGFloat
     let connector: CGFloat
     let anchorY: CGFloat?
@@ -142,12 +145,13 @@ private struct DaxPanelPopout: View {
             if let payload, hasTeam {
                 DaxPanelMissionsSection(theme: t, rail: rail, payload: payload, missions: missions,
                                         footer: hasBody ? nil : footer,
-                                        onCancel: onCancelMission, onOpenDebrief: onOpenDebrief)
+                                        onCancel: onCancelMission, onOpenDebrief: onOpenDebrief,
+                                        onOpenMissionLog: onOpenMissionLog)
                     .opacity(contentOpacity)
             }
             if let payload, hasBody {
                 DaxPanelBodySection(theme: t, rail: rail, payload: payload, daxPanel: daxPanel, footer: footer,
-                                    onOpenDebrief: onOpenDebrief)
+                                    onOpenDebrief: onOpenDebrief, onOpenMissionLog: onOpenMissionLog)
                     .opacity(contentOpacity)
             }
         }
@@ -521,6 +525,7 @@ struct DaxPanelMissionsSection: View {
     var footer: [LBarSegment]? = nil
     let onCancel: (String) -> Void
     let onOpenDebrief: (String) -> Void
+    let onOpenMissionLog: (String) -> Void
 
     var body: some View {
         let t = theme
@@ -603,9 +608,11 @@ struct DaxPanelMissionsSection: View {
         .help(urgent ? "\(m.flagsLeft) flag\(m.flagsLeft == 1 ? "" : "s") to check" : "Debrief this away team")
     }
 
-    /// A URL opens in the browser; a path shows in Finder.
+    /// A markdown file opens in the mission log reader; any other path shows in Finder, and a URL in the browser.
     private func open(_ link: MissionLink) {
-        if link.target.hasPrefix("/") {
+        if let path = link.markdownPath {
+            onOpenMissionLog(path)
+        } else if link.target.hasPrefix("/") {
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: link.target)])
         } else if let url = URL(string: link.target), let scheme = url.scheme?.lowercased(),
                   ["http", "https"].contains(scheme) {
@@ -629,6 +636,7 @@ struct DaxPanelBodySection: View {
     /// The frame's bottom bar: INFO is always its last section.
     var footer: [LBarSegment] = []
     let onOpenDebrief: (String) -> Void
+    let onOpenMissionLog: (String) -> Void
 
     var body: some View {
         let t = theme
@@ -749,11 +757,14 @@ struct DaxPanelBodySection: View {
         }
     }
 
-    /// A URL opens in the browser; a path shows in Finder; `mission:<ID>` hands off to the debrief display.
+    /// A URL opens in the browser; a markdown file in the mission log reader; another path in Finder;
+    /// `mission:<ID>` hands off to the debrief display.
     private func open(_ link: DaxPanelLink) {
         let target = link.target
         if target.hasPrefix("mission:") {
             onOpenDebrief(String(target.dropFirst("mission:".count)))
+        } else if let path = link.markdownPath {
+            onOpenMissionLog(path)
         } else if target.hasPrefix("/") || target.hasPrefix("~") {
             let path = (target as NSString).expandingTildeInPath
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])

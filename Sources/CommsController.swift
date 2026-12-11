@@ -226,11 +226,13 @@ final class CommsController {
             content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
                                         missions: missions, debrief: debrief, daxPanel: daxPanel, layer: .content,
                                         onQuickTerminal: { [weak self] in self?.openTerminal() },
-                                        onMissionLogs: { [weak self] in self?.openMissionLogs() }),
+                                        onMissionLogs: { [weak self] in self?.openMissionLogs() },
+                                        onOpenMissionLog: { [weak self] path in self?.openMissionLog(path) }),
             glass: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
                                       missions: missions, debrief: debrief, daxPanel: daxPanel, layer: .underlay,
                                       onQuickTerminal: { [weak self] in self?.openTerminal() },
-                                      onMissionLogs: { [weak self] in self?.openMissionLogs() }),
+                                      onMissionLogs: { [weak self] in self?.openMissionLogs() },
+                                      onOpenMissionLog: { [weak self] path in self?.openMissionLog(path) }),
             width: CGFloat(app.cfg.width),
             frame: { [weak self] screen, visible, scale in
                 self?.sidePanelFrame(screen: screen, visible: visible, scale: scale)
@@ -479,16 +481,29 @@ final class CommsController {
     /// The MISSION LOGS pop-out: compact, opening leftward from the COMMS panel, anchored to its button. A second
     /// tap puts it away.
     private func openMissionLogs() {
-        guard let screen = columnScreen else { return }
+        guard let target = missionLogsTarget() else { return }
+        target.flyout.toggle(commsPanel: target.panel, anchorY: target.anchor, on: target.screen)
+    }
+
+    /// A DRAFT link's markdown, shown in the MISSION LOGS reader instead of Finder.
+    private func openMissionLog(_ path: String) {
+        guard let target = missionLogsTarget() else { return }
+        target.flyout.open(path: path, commsPanel: target.panel, anchorY: target.anchor, on: target.screen)
+    }
+
+    /// Where the MISSION LOGS pop-out goes, making it when there's no window yet; it takes the left slot.
+    private func missionLogsTarget() -> (flyout: MissionLogsFlyoutWindow, panel: CGRect, anchor: CGFloat, screen: NSScreen)? {
+        guard let screen = columnScreen else { return nil }
         let scale = CGFloat(app.cfg.scale)
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let anchor = sidePanelState.missionLogsAnchorY.map { panel.maxY - $0 * scale } ?? panel.midY
         if missionLogsFlyout == nil {
             missionLogsFlyout = MissionLogsFlyoutWindow(model: app, root: missions.missionsRoot)
         }
+        guard let flyout = missionLogsFlyout else { return nil }
         debrief.close()
         daxPanel.close()
-        missionLogsFlyout?.toggle(commsPanel: panel, anchorY: anchor, on: screen)
+        return (flyout, panel, anchor, screen)
     }
 
     private func closeMissionLogs() {
@@ -523,6 +538,7 @@ final class CommsController {
             onAlwaysAllowMission: { [weak self] id in self?.alwaysAllowMission(id: id) },
             onCancelMission: { [weak self] id in _ = self?.missions.cancel(id: id) },
             onOpenDebrief: { [weak self] id in self?.debrief.open(id: id) },
+            onOpenMissionLog: { [weak self] path in self?.openMissionLog(path) },
             layer: layer
         )
     }

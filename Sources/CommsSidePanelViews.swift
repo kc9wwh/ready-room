@@ -52,6 +52,7 @@ struct CommsSidePanelRoot: View {
     var layer = GlassLayer.inline
     var onQuickTerminal: () -> Void = {}
     var onMissionLogs: () -> Void = {}
+    var onOpenMissionLog: (String) -> Void = { _ in }
 
     var body: some View {
         let t = model.theme
@@ -77,7 +78,7 @@ struct CommsSidePanelRoot: View {
                                           rail: rail, panelWidth: panelWidth, daxPanel: daxPanel)
                             .modifier(SidePanelReveal(section: 1, revealed: state.revealed))
                         CommsMissionsSection(theme: t, missions: missions, debrief: debrief, rail: rail,
-                                             onMissionLogs: onMissionLogs)
+                                             onMissionLogs: onMissionLogs, onOpenMissionLog: onOpenMissionLog)
                             .modifier(SidePanelReveal(section: 2, revealed: state.revealed))
                         RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "LOG",
                                  railCode: CommsSidePanelChrome.railCode(10, count: comms.exchangeCount)) {
