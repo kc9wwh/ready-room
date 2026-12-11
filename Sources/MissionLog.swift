@@ -320,6 +320,7 @@ enum MissionMarkdown {
     enum Block: Equatable {
         case heading(level: Int, text: String)
         case bullet(text: String, depth: Int)
+        case number(text: String, depth: Int)
         case quote(text: String)
         case code(text: String)
         case rule
@@ -385,7 +386,7 @@ enum MissionMarkdown {
             }
             if let dot = trimmed.firstIndex(where: { $0 == "." || $0 == ")" }), Int(trimmed[..<dot]) != nil {
                 flush()
-                out.append(.bullet(text: String(trimmed[trimmed.index(after: dot)...]).trimmingCharacters(in: .whitespaces), depth: depth))
+                out.append(.number(text: String(trimmed[trimmed.index(after: dot)...]).trimmingCharacters(in: .whitespaces), depth: depth))
                 continue
             }
             if trimmed.hasPrefix("> ") {

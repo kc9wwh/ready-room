@@ -29,6 +29,13 @@ final class BrowserWebView: WKWebView {
         case "[": command = .back
         case "]": command = .forward
         case "1"..."9": command = .select(Int(key) ?? 0)
+        case "v":
+            // Only the page's paste, and only when it's formatted: anything else takes the usual route.
+            guard window?.firstResponder is BrowserWebView, BrowserPaste.converts(in: self) else {
+                return super.performKeyEquivalent(with: event)
+            }
+            BrowserPaste.paste(nil, in: self)
+            return true
         default: command = nil
         }
         guard let command else { return super.performKeyEquivalent(with: event) }
