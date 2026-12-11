@@ -10,16 +10,25 @@ enum BrowserPasteboard {
         var change: Int
     }
 
-    /// Adds the HTML flavour when the pasteboard holds markdown, nil when it was left alone.
-    static func addMarkdownHTML(to board: NSPasteboard) -> Saved? {
+    /// The markdown on the pasteboard, nil when there's none or it already carries HTML.
+    static func markdown(on board: NSPasteboard) -> String? {
         guard board.types?.contains(.html) != true,
               let text = board.string(forType: .string),
               MissionMarkdown.looksLikeMarkdown(text) else { return nil }
+        return text
+    }
+
+    /// Adds the HTML flavour at `fontSize` points when the pasteboard holds markdown, nil when it was left
+    /// alone. The size is set explicitly because WebKit otherwise stamps its own 12pt default on the paste.
+    static func addMarkdownHTML(
+        to board: NSPasteboard, fontSize: Double = BrowserPasteTarget.defaultFontSize
+    ) -> Saved? {
+        guard let text = markdown(on: board) else { return nil }
         let saved = snapshot(board)
         board.clearContents()
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)
-        item.setString(MissionMarkdown.html(text), forType: .html)
+        item.setString(html(text, fontSize: fontSize), forType: .html)
         board.writeObjects([item])
         return Saved(items: saved, change: board.changeCount)
     }
@@ -34,6 +43,11 @@ enum BrowserPasteboard {
             return item
         }
         board.writeObjects(items)
+    }
+
+    private static func html(_ text: String, fontSize: Double) -> String {
+        let size = fontSize.rounded() == fontSize ? String(Int(fontSize)) : String(fontSize)
+        return "<div style=\"font-size:\(size)pt\">" + MissionMarkdown.html(text) + "</div>"
     }
 
     /// The pasteboard's items as data: an item can't be written back to a pasteboard it came from.

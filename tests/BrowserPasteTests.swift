@@ -4,6 +4,8 @@ let browserPasteTests: [(String, () throws -> Void)] = [
     ("testPasteboardAddsHTML", testPasteboardAddsHTML),
     ("testPasteboardLeavesOthersAlone", testPasteboardLeavesOthersAlone),
     ("testPasteTargetOnlyDocs", testPasteTargetOnlyDocs),
+    ("testPasteboardHTMLUsesFontSize", testPasteboardHTMLUsesFontSize),
+    ("testPasteTargetFontSize", testPasteTargetFontSize),
 ]
 
 private func testBoard() -> NSPasteboard {
@@ -46,4 +48,32 @@ func testPasteboardLeavesOthersAlone() {
     board.setString("# already rich", forType: .string)
     board.setString("<h1>already rich</h1>", forType: .html)
     check(BrowserPasteboard.addMarkdownHTML(to: board) == nil, "existing html converted")
+}
+
+/// WebKit stamps pasted blocks with its default font-size (medium, 12pt) unless the HTML sets one,
+/// so the HTML carries the size at the Docs caret.
+func testPasteboardHTMLUsesFontSize() {
+    for (size, css) in [(8.0, "8pt"), (10.5, "10.5pt")] {
+        let board = testBoard()
+        board.clearContents()
+        board.setString("- **bold** item", forType: .string)
+        guard BrowserPasteboard.addMarkdownHTML(to: board, fontSize: size) != nil,
+              let html = board.string(forType: .html) else {
+            check(false, "markdown wasn't converted at \(size)")
+            continue
+        }
+        check(html.hasPrefix("<div style=\"font-size:\(css)\">") && html.hasSuffix("</div>"), "wrapped \(html)")
+    }
+}
+
+/// The Docs toolbar's font-size box, as the page script returns it.
+func testPasteTargetFontSize() {
+    check(BrowserPasteTarget.fontSize(from: "8") == 8, "whole")
+    check(BrowserPasteTarget.fontSize(from: " 10.5 ") == 10.5, "fraction")
+    check(BrowserPasteTarget.fontSize(from: "") == nil, "empty, e.g. mixed sizes selected")
+    check(BrowserPasteTarget.fontSize(from: "abc") == nil, "not a number")
+    check(BrowserPasteTarget.fontSize(from: "0") == nil, "zero")
+    check(BrowserPasteTarget.fontSize(from: "900") == nil, "past Docs' 400 max")
+    check(BrowserPasteTarget.fontSize(from: nil) == nil, "script failed")
+    check(BrowserPasteTarget.fontSize(from: 8) == nil, "not a string")
 }
