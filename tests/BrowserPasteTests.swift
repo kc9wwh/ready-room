@@ -3,6 +3,7 @@ import AppKit
 let browserPasteTests: [(String, () throws -> Void)] = [
     ("testPasteboardAddsHTML", testPasteboardAddsHTML),
     ("testPasteboardLeavesOthersAlone", testPasteboardLeavesOthersAlone),
+    ("testPasteTargetOnlyDocs", testPasteTargetOnlyDocs),
 ]
 
 private func testBoard() -> NSPasteboard {
@@ -24,6 +25,14 @@ func testPasteboardAddsHTML() {
     BrowserPasteboard.restore(saved, on: board)
     check(board.string(forType: .string) == "# Head\n\n**bold**", "restored \(board.string(forType: .string) ?? "nil")")
     check(board.types?.contains(.html) != true, "html gone after restore")
+}
+
+func testPasteTargetOnlyDocs() {
+    check(BrowserPasteTarget.allows(URL(string: "https://docs.google.com/document/d/abc/edit")), "docs")
+    check(!BrowserPasteTarget.allows(URL(string: "https://mail.google.com/")), "other google site")
+    check(!BrowserPasteTarget.allows(URL(string: "https://docs.google.com.example.com/")), "lookalike host")
+    check(!BrowserPasteTarget.allows(URL(string: "http://docs.google.com/")), "not https")
+    check(!BrowserPasteTarget.allows(nil), "no url")
 }
 
 func testPasteboardLeavesOthersAlone() {

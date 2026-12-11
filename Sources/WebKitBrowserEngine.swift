@@ -33,7 +33,7 @@ final class BrowserWebView: WKWebView {
             // Only the page's paste: a field elsewhere in the window keeps the menu's Paste.
             guard window?.firstResponder is BrowserWebView else { return super.performKeyEquivalent(with: event) }
             var handled = false
-            BrowserPaste.markdown { handled = super.performKeyEquivalent(with: event) }
+            BrowserPaste.markdown(in: self) { handled = super.performKeyEquivalent(with: event) }
             return handled
         default: command = nil
         }
