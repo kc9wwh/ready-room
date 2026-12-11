@@ -229,7 +229,7 @@ struct MissionLogBody: View {
                 .foregroundColor(theme(level <= 2 ? "accent" : "info"))
                 .padding(.top, 3)
                 .fixedSize(horizontal: false, vertical: true)
-        case .bullet(let text, let depth):
+        case .bullet(let text, let depth), .number(let text, let depth):
             HStack(alignment: .top, spacing: 6) {
                 Text("▸").font(lfont(12, 600)).foregroundColor(theme("accent"))
                 rich(text).font(lfont(13)).foregroundColor(theme("text"))

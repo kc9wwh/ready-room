@@ -69,7 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         edit.addItem(.separator())
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Paste", action: #selector(pasteRich(_:)), keyEquivalent: "v").target = self
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
         editItem.submenu = edit
@@ -77,6 +77,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         main.addItem(NSMenuItem(title: "Ready Room", action: nil, keyEquivalent: ""))
         main.addItem(editItem)
         NSApp.mainMenu = main
+    }
+
+    /// ⌘V: the first responder pastes as usual, but in the browser markdown first gets an HTML flavour,
+    /// so a Google Doc pastes it formatted instead of as literal markers.
+    @objc private func pasteRich(_ sender: Any?) {
+        if let web = browserWebView() {
+            BrowserPaste.paste(sender, in: web)
+        } else {
+            NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: sender)
+        }
+    }
+
+    /// The browser page in the responder chain, when the keys are in one.
+    private func browserWebView() -> BrowserWebView? {
+        var responder = NSApp.keyWindow?.firstResponder
+        while let current = responder {
+            if let web = current as? BrowserWebView { return web }
+            responder = current.nextResponder
+        }
+        return nil
     }
 
     private func registerFonts() {

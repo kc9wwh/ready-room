@@ -11,6 +11,8 @@ let missionLogTests: [(String, () throws -> Void)] = [
     ("testMarkdownLinkTargets", testMarkdownLinkTargets),
     ("testMarkdownBlocks", testMarkdownBlocks),
     ("testMarkdownTable", testMarkdownTable),
+    ("testMarkdownHTML", testMarkdownHTML),
+    ("testLooksLikeMarkdown", testLooksLikeMarkdown),
 ]
 
 private func logRoot() -> String {
@@ -169,4 +171,51 @@ func testMarkdownTable() {
     // Rows are padded or trimmed to the header's columns.
     check(MissionMarkdown.blocks("| a | b |\n| --- | --- |\n| 1 |\n| 2 | 3 | 4 |") ==
           [.table(headers: ["a", "b"], rows: [["1", ""], ["2", "3"]])], "row widths")
+
+    // Numbered items keep their kind, for the HTML paste.
+    check(MissionMarkdown.blocks("1. first\n2) second") ==
+          [.number(text: "first", depth: 0), .number(text: "second", depth: 0)], "numbered")
+}
+
+func testMarkdownHTML() {
+    let html = MissionMarkdown.html("""
+    # Head
+
+    - one
+      1. nested
+
+    **bold**, `code` and [link](https://example.com)
+
+    > quote
+
+    ```
+    a < b
+    ```
+
+    | Name | State |
+    | --- | --- |
+    | Ring | good |
+
+    a & b
+    """)
+    check(html.contains("<h1>Head</h1>"), "heading \(html)")
+    check(html.contains("<ul>\n<li>one</li>\n<ol>\n<li>nested</li>\n</ol>\n</ul>"), "lists \(html)")
+    check(html.contains("<strong>bold</strong>"), "bold \(html)")
+    check(html.contains("<code>code</code>"), "code \(html)")
+    check(html.contains("<a href=\"https://example.com\">link</a>"), "link \(html)")
+    check(html.contains("<blockquote>quote</blockquote>"), "quote \(html)")
+    check(html.contains("<pre><code>a &lt; b</code></pre>"), "code block \(html)")
+    check(html.contains("<table><thead><tr><th>Name</th><th>State</th></tr></thead>" +
+                        "<tbody><tr><td>Ring</td><td>good</td></tr></tbody></table>"), "table \(html)")
+    check(html.contains("<p>a &amp; b</p>"), "escaped \(html)")
+}
+
+func testLooksLikeMarkdown() {
+    for text in ["# Head", "- item", "1. item", "```\ncode\n```", "**bold**", "> quote",
+                 "see [the doc](http://example.com)"] {
+        check(MissionMarkdown.looksLikeMarkdown(text), "\(text) should convert")
+    }
+    for text in ["plain words", "https://example.com/a?b=c", "git log --oneline"] {
+        check(!MissionMarkdown.looksLikeMarkdown(text), "\(text) should stay as it is")
+    }
 }

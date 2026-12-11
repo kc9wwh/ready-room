@@ -16,13 +16,13 @@ swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name TodoT
   Sources/ColumnChrome.swift \
   Sources/CommsSidePanelChrome.swift \
   Sources/ThemePalettes.swift \
-  Sources/AwayMission.swift Sources/LeaderVoices.swift Sources/TalkText.swift Sources/DebriefModel.swift Sources/MissionStore.swift Sources/MissionRun.swift Sources/MissionPaths.swift Sources/MissionControl.swift Sources/MissionLog.swift Sources/MCPHTTP.swift Sources/MissionTools.swift Sources/IssueTemplate.swift Sources/PanelMemory.swift Sources/LogText.swift Sources/DenyRules.swift Sources/ToolRulePattern.swift Sources/AllowRules.swift \
+  Sources/AwayMission.swift Sources/LeaderVoices.swift Sources/TalkText.swift Sources/DebriefModel.swift Sources/MissionStore.swift Sources/MissionRun.swift Sources/MissionPaths.swift Sources/MissionControl.swift Sources/MissionLog.swift Sources/MissionMarkdownHTML.swift Sources/MCPHTTP.swift Sources/MissionTools.swift Sources/IssueTemplate.swift Sources/PanelMemory.swift Sources/LogText.swift Sources/DenyRules.swift Sources/ToolRulePattern.swift Sources/AllowRules.swift \
   Sources/TerminalPTY.swift Sources/TerminalScreen.swift Sources/TerminalSelection.swift Sources/TerminalParser.swift Sources/TerminalEmulator.swift \
   Sources/TerminalKeys.swift Sources/TerminalGeometry.swift Sources/TerminalDemo.swift Sources/TerminalSessionState.swift \
   Sources/TerminalTabs.swift Sources/TerminalRail.swift Sources/TerminalBarText.swift \
   Sources/QuickTerminal.swift \
   Sources/BrowserModel.swift Sources/BrowserAddress.swift Sources/BrowserConfig.swift Sources/BrowserRail.swift Sources/BrowserGeometry.swift \
-  Sources/BrowserUserAgent.swift Sources/BrowserRules.swift Sources/BrowserFiles.swift Sources/BrowserTools.swift \
+  Sources/BrowserUserAgent.swift Sources/BrowserRules.swift Sources/BrowserFiles.swift Sources/BrowserTools.swift Sources/BrowserPasteboard.swift \
   Sources/DebriefChrome.swift Sources/DebriefFrame.swift \
   tests/*.swift -o build/todo-tests
 build/todo-tests

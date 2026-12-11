@@ -29,6 +29,12 @@ final class BrowserWebView: WKWebView {
         case "[": command = .back
         case "]": command = .forward
         case "1"..."9": command = .select(Int(key) ?? 0)
+        case "v":
+            // Only the page's paste: a field elsewhere in the window keeps the menu's Paste.
+            guard window?.firstResponder is BrowserWebView else { return super.performKeyEquivalent(with: event) }
+            var handled = false
+            BrowserPaste.markdown { handled = super.performKeyEquivalent(with: event) }
+            return handled
         default: command = nil
         }
         guard let command else { return super.performKeyEquivalent(with: event) }
