@@ -38,6 +38,7 @@ struct AppConfig {
     var excludeTitles: [String] = []
 
     var claudeEnabled = true
+    var claudeSource: ClaudeSource = .web
     var claudeRefreshMinutes: Double = 10
     var antigravityEnabled = true
     var spotifyEnabled = true
@@ -104,6 +105,7 @@ struct AppConfig {
 
         let claude = dict(root["claude"])
         c.claudeEnabled = (claude["enabled"] as? Bool) ?? c.claudeEnabled
+        c.claudeSource = ClaudeSource(config: claude["source"])
         c.claudeRefreshMinutes = max(5, num(claude["refreshMinutes"]) ?? c.claudeRefreshMinutes)
         c.antigravityEnabled = (dict(root["antigravity"])["enabled"] as? Bool) ?? c.antigravityEnabled
         let spotify = dict(root["spotify"])
@@ -136,6 +138,19 @@ struct AppConfig {
 
     /// Changes `"media"` in the file in place.
     static func setMedia(_ mode: MediaMode) { setTopLevel("media", mode.literal) }
+
+    /// Sets `claude.source` in the file in place, keeping the rest of the user's formatting.
+    static func setClaudeSource(_ source: ClaudeSource) {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+        try? settingClaudeSource(source, in: text).write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    static func settingClaudeSource(_ source: ClaudeSource, in text: String) -> String {
+        if let updated = DaxConfig.settingKey("source", inBlock: "claude", to: source.literal, in: text) {
+            return updated
+        }
+        return settingTopLevel("claude", to: "{ \"source\": \(source.literal) }", in: text)
+    }
 
     private static func setTopLevel(_ key: String, _ literal: String) {
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }

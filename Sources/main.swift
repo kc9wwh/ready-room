@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var browserSlot = BrowserSlotWindow(model: model, store: browserStore, rail: browserRail.state) {
         [weak self] in self?.toggleWebRail()
     }
+    private lazy var claudeAuthWindow = ClaudeAuthWindow()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         registerFonts()
@@ -282,13 +283,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         glassItem.submenu = glassMenu
         menu.addItem(glassItem)
 
-        if model.cfg.claudeEnabled, let exp = model.claudeTokenExpiry {
-            menu.addItem(disabled(exp > now
-                ? "Claude Code token valid until \(dow(exp)) \(clockText(exp, true))"
-                : "Claude Code token expired \(clockText(exp, true)) · use Claude Code to renew"))
-        }
-        if model.cfg.claudeEnabled, case .rateLimited? = model.usageError {
-            menu.addItem(disabled("Claude usage: endpoint busy, retrying at \(clockText(model.claudeNextAttempt, true))"))
+        if model.cfg.claudeEnabled {
+            menu.addItem(claudeMenu(now: now))
         }
         menu.addItem(.separator())
         menu.addItem(action("Open Config…", #selector(openConfig)))
@@ -338,6 +334,84 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let inFlyout = action("Show in Flyout Too", #selector(toggleVisualizerInFlyout))
         inFlyout.state = dax.visualizerInFlyout ? .on : .off
         menu.addItem(submenu("Visualizer", kinds + [.separator(), inFlyout]))
+    }
+
+    private func claudeMenu(now: Date) -> NSMenuItem {
+        let m = NSMenu()
+        for src in ClaudeSource.allCases {
+            m.addItem(choice(src.menuTitle, #selector(chooseClaudeSource(_:)), src.rawValue, on: model.cfg.claudeSource == src))
+        }
+        m.addItem(.separator())
+
+        switch model.cfg.claudeSource {
+        case .web:
+            addClaudeWebItems(to: m, now: now)
+        case .oauth:
+            if let exp = model.claudeTokenExpiry {
+                m.addItem(disabled(exp > now
+                    ? "Claude Code token valid until \(dow(exp)) \(clockText(exp, true))"
+                    : "Claude Code token expired \(clockText(exp, true)) · use Claude Code to renew"))
+            }
+            if case .rateLimited? = model.usageError {
+                m.addItem(disabled("Claude usage: endpoint busy, retrying at \(clockText(model.claudeNextAttempt, true))"))
+            }
+        }
+        let item = NSMenuItem(title: "Claude", action: nil, keyEquivalent: "")
+        item.submenu = m
+        return item
+    }
+
+    private func addClaudeWebItems(to menu: NSMenu, now: Date) {
+        menu.addItem(disabled(claudeWebStatusLine(now: now)))
+        if case .cloudflareBlocked? = model.usageError {
+            menu.addItem(action("Refresh Session…", #selector(refreshClaudeSession)))
+        }
+        menu.addItem(action(model.claudeAuth.isSignedIn ? "Sign In Again…" : "Sign In to claude.ai…",
+                            #selector(signInClaude)))
+        menu.addItem(action("Paste Session Key…", #selector(pasteClaudeSessionKey)))
+
+        if model.claudeOrganizations.count > 1 {
+            menu.addItem(.separator())
+            menu.addItem(disabled("Organization"))
+            for org in model.claudeOrganizations {
+                let label = org.name.isEmpty ? org.uuid : org.name
+                menu.addItem(choice(label, #selector(chooseClaudeOrg(_:)), org.uuid,
+                                    on: model.claudeAuth.organizationId == org.uuid))
+            }
+        }
+        if model.claudeAuth.isSignedIn {
+            menu.addItem(.separator())
+            menu.addItem(action("Sign Out", #selector(signOutClaude)))
+        }
+    }
+
+    private func claudeWebStatusLine(now: Date) -> String {
+        switch model.usageError {
+        case .cloudflareBlocked?:
+            return "Cloudflare check · retrying at \(clockText(model.claudeNextAttempt, true))"
+        case .rateLimited?:
+            return "Usage endpoint busy · retrying at \(clockText(model.claudeNextAttempt, true))"
+        case .unauthorized?:
+            return "Session expired · sign in again"
+        default:
+            break
+        }
+        guard model.claudeAuth.isSignedIn else { return "Not signed in to claude.ai" }
+        let org = model.claudeAuth.organizationName ?? ""
+        if let exp = model.claudeAuth.expiresAt {
+            if exp > now {
+                let until: String
+                if exp.timeIntervalSince(now) > 6 * 86_400 {
+                    let p = parts(exp)
+                    until = "\(MON[max(0, min(11, (p.month ?? 1) - 1))]) \(p.day ?? 1)"
+                } else {
+                    until = "\(dow(exp)) \(clockText(exp, true))"
+                }
+                return org.isEmpty ? "Signed in · valid until \(until)" : "\(org) · valid until \(until)"
+            }
+            return org.isEmpty ? "Session cookie expired" : "\(org) · session cookie expired"
+        }
+        return org.isEmpty ? "Signed in to claude.ai" : "Organization: \(org)"
     }
 
     private func choice(_ title: String, _ selector: Selector, _ value: String, on: Bool) -> NSMenuItem {
@@ -541,6 +615,96 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func reload() {
         model.refreshAll()
         placeWindow()
+    }
+
+    @objc private func chooseClaudeSource(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let source = ClaudeSource(rawValue: raw) else { return }
+        model.setClaudeSource(source)
+    }
+
+    @objc private func signInClaude() {
+        let clearExisting = model.claudeAuth.isSignedIn || model.claudeAuth.signedOut || model.usageError == .unauthorized
+        claudeAuthWindow.openSignIn(clearExisting: clearExisting) { [weak self] key, expiresAt, cookies in
+            guard let self else { return }
+            Task { @MainActor in
+                if let err = await self.model.completeClaudeWebSignIn(sessionKey: key, expiresAt: expiresAt, cookies: cookies) {
+                    self.showClaudeAlert(title: "Could Not Connect to claude.ai", message: self.claudeErrorMessage(err))
+                }
+            }
+        }
+    }
+
+    @objc private func refreshClaudeSession() {
+        claudeAuthWindow.openRefreshClearance { [weak self] _ in
+            self?.model.refreshClaudeAfterClearance()
+        }
+    }
+
+    @objc private func pasteClaudeSessionKey() {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Paste claude.ai Session Key"
+        alert.informativeText = "Copy the sessionKey cookie value from claude.ai in your browser's DevTools."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
+        field.placeholderString = "sk-ant-sid01-..."
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let validated: String
+        do {
+            validated = try ClaudeSessionKey.validate(field.stringValue)
+        } catch {
+            showClaudeAlert(title: "Invalid Session Key", message: error.localizedDescription)
+            return
+        }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let cookies = await ClaudeCookieBridge.allCookies()
+            if let err = await self.model.completeClaudeWebSignIn(sessionKey: validated, expiresAt: nil, cookies: cookies) {
+                self.showClaudeAlert(title: "Could Not Connect to claude.ai", message: self.claudeErrorMessage(err))
+            }
+        }
+    }
+
+    @objc private func chooseClaudeOrg(_ sender: NSMenuItem) {
+        guard let orgID = sender.representedObject as? String else { return }
+        model.selectClaudeOrganization(orgID)
+    }
+
+    @objc private func signOutClaude() {
+        model.signOutClaude()
+    }
+
+    private func showClaudeAlert(title: String, message: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
+    }
+
+    private func claudeErrorMessage(_ err: ClaudeLinkError) -> String {
+        switch err {
+        case .unauthorized:
+            return "claude.ai rejected the session key. Check that you are signed into an active account and try again."
+        case .cloudflareBlocked:
+            return "claude.ai returned a Cloudflare security check. Use Sign In to claude.ai… or Refresh Session… to complete the check."
+        case .rateLimited:
+            return "claude.ai rate-limited the request. Wait a few minutes and try again."
+        case .noOrganization:
+            return "No claude.ai organization was found for this account."
+        case .http(let code):
+            return "claude.ai returned HTTP \(code)."
+        case .offline:
+            return "Could not reach claude.ai."
+        case .notSignedIn, .noToken, .denied, .expired:
+            return "Sign in to claude.ai and try again."
+        }
     }
 
     @objc private func quit() {

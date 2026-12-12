@@ -612,6 +612,10 @@ struct ClaudePanel: View {
         case .expired?: return "OPEN CLAUDE CODE TO RENEW"
         case .noToken?: return "NOT LOGGED IN"
         case .denied?: return "KEYCHAIN DECLINED"
+        case .notSignedIn?: return "SIGN IN FROM MENU"
+        case .unauthorized?: return "SESSION EXPIRED · SIGN IN"
+        case .cloudflareBlocked?: return "CLOUDFLARE CHECK · REFRESH IN MENU"
+        case .noOrganization?: return "NO CLAUDE ORG"
         case .http(let code)?: return "HTTP \(code)"
         case .offline?: return "OFFLINE"
         case nil: return "REFRESHING"
@@ -623,8 +627,15 @@ struct ClaudePanel: View {
         case .noToken?: return "LOG CLAUDE CODE INTO YOUR CLAUDE PLAN (/LOGIN)"
         case .denied?: return "KEYCHAIN ACCESS DECLINED · RELOAD FROM THE MENU TO RETRY"
         case .expired?: return "CLAUDE CODE TOKEN EXPIRED · OPEN CLAUDE CODE TO RENEW IT"
+        case .notSignedIn?: return "SIGN IN TO CLAUDE.AI FROM THE MENU"
+        case .unauthorized?: return "CLAUDE.AI SESSION EXPIRED · SIGN IN FROM THE MENU"
+        case .cloudflareBlocked?: return "CLOUDFLARE CHECK · CHOOSE CLAUDE ▸ REFRESH SESSION"
+        case .noOrganization?: return "NO CLAUDE.AI ORGANIZATION FOUND FOR THIS ACCOUNT"
         case .rateLimited?: return "USAGE ENDPOINT BUSY (429) · RETRY \(retryAt)"
-        case .http(let code)?: return code == 401 || code == 403 ? "TOKEN REFUSED · RUN /LOGIN IN CLAUDE CODE" : "LINK FAULT · HTTP \(code)"
+        case .http(let code)?:
+            return model.cfg.claudeSource == .oauth && (code == 401 || code == 403)
+                ? "TOKEN REFUSED · RUN /LOGIN IN CLAUDE CODE"
+                : "LINK FAULT · HTTP \(code)"
         case .offline?: return "LINK FAULT · OFFLINE"
         case nil: return "AWAITING TELEMETRY"
         }
