@@ -37,7 +37,26 @@ struct Forecast {
     var gust: Double?
 }
 
-struct WxAlert { let event: String; let severity: String }
+struct WxAlert: Equatable, Identifiable {
+    var id: String = ""
+    let event: String
+    let severity: String
+    var urgency: String = ""
+    var certainty: String = ""
+    var headline: String = ""
+    var nwsHeadline: String = ""
+    var description: String = ""
+    var instruction: String = ""
+    var areaDesc: String = ""
+    var senderName: String = ""
+    var sent: Date? = nil
+    var effective: Date? = nil
+    var onset: Date? = nil
+    var expires: Date? = nil
+    var ends: Date? = nil
+    var eventCode: String = ""
+    var awipsID: String = ""
+}
 
 /// One field of ATMOS's readout line, so its label can stay dim and its value bright.
 struct WxReadout: Equatable {
@@ -228,9 +247,68 @@ enum Weather {
 
     static func fetchAlerts(lat: Double, lon: Double) async -> [WxAlert] {
         let u = String(format: "https://api.weather.gov/alerts/active?point=%.4f,%.4f", lat, lon)
-        guard let root = parseJSON(await get(u, accept: "application/geo+json")) as? [String: Any] else { return [] }
-        return arr(root["features"]).map { dict(dict($0)["properties"]) }
-            .map { WxAlert(event: str($0["event"]) ?? "WEATHER ALERT", severity: str($0["severity"]) ?? "Unknown") }
+        return parseAlerts(await get(u, accept: "application/geo+json"))
+    }
+
+    static func parseAlerts(_ data: Data?) -> [WxAlert] {
+        guard let root = parseJSON(data) as? [String: Any] else { return [] }
+        func clean(_ v: Any?) -> String {
+            (str(v) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        func firstToken(_ v: Any?) -> String {
+            arr(v).compactMap { str($0)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty } ?? ""
+        }
+        let parsed = arr(root["features"]).enumerated().map { idx, raw -> WxAlert in
+            let f = dict(raw)
+            let p = dict(f["properties"])
+            let event = clean(p["event"]).isEmpty ? "WEATHER ALERT" : clean(p["event"])
+            let severity = clean(p["severity"]).isEmpty ? "Unknown" : clean(p["severity"])
+            let headline = clean(p["headline"])
+            let sentRaw = clean(p["sent"])
+            let rawID = clean(p["id"])
+            let featureID = clean(f["id"])
+            let fallback = "\(event)|\(sentRaw)|\(headline)|\(idx)"
+            let id = !rawID.isEmpty ? rawID : (!featureID.isEmpty ? featureID : fallback)
+            let params = dict(p["parameters"])
+            let codes = dict(p["eventCode"])
+            let same = firstToken(codes["SAME"])
+            let nwsCode = firstToken(codes["NationalWeatherService"])
+            return WxAlert(
+                id: id,
+                event: event,
+                severity: severity,
+                urgency: clean(p["urgency"]),
+                certainty: clean(p["certainty"]),
+                headline: headline,
+                nwsHeadline: firstToken(params["NWSheadline"]),
+                description: clean(p["description"]),
+                instruction: clean(p["instruction"]),
+                areaDesc: clean(p["areaDesc"]),
+                senderName: clean(p["senderName"]),
+                sent: iso8601(str(p["sent"])),
+                effective: iso8601(str(p["effective"])),
+                onset: iso8601(str(p["onset"])),
+                expires: iso8601(str(p["expires"])),
+                ends: iso8601(str(p["ends"])),
+                eventCode: same.isEmpty ? nwsCode : same,
+                awipsID: firstToken(params["AWIPSidentifier"])
+            )
+        }
+        return sortedAlerts(parsed)
+    }
+
+    static func severityRank(_ severity: String) -> Int {
+        switch severity.lowercased() {
+        case "extreme": return 3
+        case "severe": return 2
+        case "moderate": return 1
+        default: return 0
+        }
+    }
+
+    static func sortedAlerts(_ alerts: [WxAlert]) -> [WxAlert] {
+        alerts.sorted { severityRank($0.severity) > severityRank($1.severity) }
     }
 
     // MARK: ATMOS readout
@@ -274,11 +352,10 @@ enum Weather {
     }
 
     static func condition(station: StationReading?, forecast: Forecast?, alerts: [WxAlert]) -> Condition {
-        let rank = ["Extreme": 3, "Severe": 2, "Moderate": 1]
-        let sorted = alerts.sorted { (rank[$0.severity] ?? 0) > (rank[$1.severity] ?? 0) }
+        let sorted = sortedAlerts(alerts)
         if let top = sorted.first {
             let more = sorted.count > 1 ? " (+\(sorted.count - 1))" : ""
-            return (rank[top.severity] ?? 0) >= 2 ? .red("RED ALERT • \(top.event.uppercased())\(more)")
+            return severityRank(top.severity) >= 2 ? .red("RED ALERT • \(top.event.uppercased())\(more)")
                                                    : .amber("CONDITION AMBER • \(top.event.uppercased())\(more)")
         }
         if let today = forecast?.days.first {

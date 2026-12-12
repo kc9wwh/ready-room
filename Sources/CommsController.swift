@@ -70,8 +70,11 @@ final class CommsController {
     private var opsPayloadID: String?
     private var opsLingerUntil: Date?
     private var opsLingerWork: DispatchWorkItem?
-    /// Lowers or restores Plex Web volume in VideoWindow while COMMS has audio focus.
+    /// Lowers or restores Plex Web volume in VideoWindow while COMMS or Weather audio has focus.
     var onDuckVideo: ((Bool, Double) -> Void)?
+    /// Called when Dax or an away team leader begins a voice turn.
+    var onVoiceStarts: (() -> Void)?
+    private var audioFocusSources: Set<String> = []
     private var applied: DaxConfig?
     /// Tracks Spotify's pre-duck volume while COMMS is listening or speaking.
     private var spotifyDuck = SpotifyDuckState()
@@ -136,10 +139,16 @@ final class CommsController {
             case .comms: self.comms.hotkeyReleased()
             }
         }
-        comms.onAudioFocus = { [weak self] on in self?.audioFocus(on) }
-        debrief.onAudioFocus = { [weak self] on in self?.audioFocus(on) }
-        debrief.onTurnStarts = { [weak comms] in comms?.yieldVoice() }
-        comms.onTurnStarts = { [weak debrief] in debrief?.yield() }
+        comms.onAudioFocus = { [weak self] on in self?.setAudioFocus(on, source: "comms") }
+        debrief.onAudioFocus = { [weak self] on in self?.setAudioFocus(on, source: "debrief") }
+        debrief.onTurnStarts = { [weak self] in
+            self?.comms.yieldVoice()
+            self?.onVoiceStarts?()
+        }
+        comms.onTurnStarts = { [weak self] in
+            self?.debrief.yield()
+            self?.onVoiceStarts?()
+        }
         // DOCK ▸ and ◂ POP OUT write dax.display, as the menu does; apply() then moves her.
         comms.onSwitchDisplay = { [weak self] display in
             AppConfig.setDax("display", "\"\(display.rawValue)\"")
@@ -844,11 +853,31 @@ final class CommsController {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
+    /// Stops any active COMMS or debrief voice output when another speaker starts.
+    func yieldVoices() {
+        comms.yieldVoice()
+        debrief.yield()
+    }
+
     /// Restores any ducked media synchronously when the app terminates mid-turn.
     func restoreMediaSync() {
+        audioFocusSources.removeAll()
         onDuckVideo?(false, app.cfg.dax.duckVolume)
         if case .restoreVolume(let original, let expected) = spotifyDuck.restore() {
             SpotifyClient.restoreVolumeSync(to: original, expectedDucked: expected)
+        }
+    }
+
+    /// Ref-counts audio focus across COMMS, debrief, and weather bulletin speech so ducking stays
+    /// active across handoffs without restoring prematurely.
+    func setAudioFocus(_ on: Bool, source: String) {
+        let wasActive = !audioFocusSources.isEmpty
+        if on { audioFocusSources.insert(source) } else { audioFocusSources.remove(source) }
+        let isActive = !audioFocusSources.isEmpty
+        if !wasActive && isActive {
+            audioFocus(true)
+        } else if wasActive && !isActive {
+            audioFocus(false)
         }
     }
 

@@ -29,6 +29,8 @@ struct AppConfig {
     var hour24 = true
     var atmosEnabled = true
     var atmosHours = 6
+    var atmosAlertTone = true
+    var atmosVoice = ""
     var registry = "NX-76884"
 
     var agendaDays = 7
@@ -61,8 +63,12 @@ struct AppConfig {
     var loadError: String?
 
     static func load() -> AppConfig {
+        guard let data = try? Data(contentsOf: url) else { return AppConfig() }
+        return load(data: data)
+    }
+
+    static func load(data: Data) -> AppConfig {
         var c = AppConfig()
-        guard let data = try? Data(contentsOf: url) else { return c }
         guard let root = parseJSON(data) as? [String: Any] else {
             c.loadError = "CONFIG.JSON IS NOT VALID JSON"
             return c
@@ -94,6 +100,8 @@ struct AppConfig {
         let atmos = dict(root["atmos"])
         c.atmosEnabled = (atmos["enabled"] as? Bool) ?? c.atmosEnabled
         c.atmosHours = max(0, min(12, Int(num(atmos["hours"]) ?? Double(c.atmosHours))))
+        c.atmosAlertTone = (atmos["alertTone"] as? Bool) ?? c.atmosAlertTone
+        c.atmosVoice = (str(atmos["voice"]) ?? c.atmosVoice).trimmingCharacters(in: .whitespacesAndNewlines)
         c.registry = str(root["registry"]) ?? c.registry
 
         let a = dict(root["agenda"])

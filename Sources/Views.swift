@@ -373,6 +373,7 @@ struct RootView: View {
         .padding(PanelBackdrop.inset(cfg))
         .background { PanelBackdrop(cfg: cfg, elbow: LCARSMetrics.elbow, legacyRadius: 40) }
         .coordinateSpace(name: RootView.space)
+        .onPreferenceChange(AtmosAlertFrame.self) { model.atmosAlertFrame = $0 }
         .onPreferenceChange(AudioControlsFrame.self) { model.audioControlsFrame = $0 }
         .onPreferenceChange(TodoSlotFrame.self) { model.todoSlotFrame = $0 }
         .onPreferenceChange(CommsSlotFrame.self) { model.commsSlotFrame = $0 }
@@ -548,18 +549,35 @@ struct AtmosPanel: View {
     private func statusLine(t: Theme, s: StationReading?, now: Date) -> some View {
         switch model.condition {
         case .red(let text):
-            Text("▲ " + text).font(lfont(10)).tracking(0.8).foregroundColor(t("alert")).lineLimit(1)
-                .modifier(Pulse(active: true, low: 0.35, period: 0.6))
+            alertStatus(text, color: t("alert"), pulse: true)
         case .amber(let text):
-            Text("▲ " + text).font(lfont(10)).tracking(0.8).foregroundColor(t("warn")).lineLimit(1)
+            alertStatus(text, color: t("warn"), pulse: false)
         case .nominal:
-            if let s {
-                let stale = s.epoch.map { now.timeIntervalSince1970 - $0 > 900 } ?? false
-                Text("\(s.title.uppercased()) · DATA \(s.dataTime.isEmpty ? "–" : s.dataTime) · \(stale ? "STALE" : "NOMINAL")")
-                    .font(lfont(10)).tracking(0.8).foregroundColor(stale ? t("warn") : t("dim")).lineLimit(1)
-            } else {
-                Text("OPEN-METEO · NOMINAL").font(lfont(10)).tracking(0.8).foregroundColor(t("dim")).lineLimit(1)
+            Group {
+                if let s {
+                    let stale = s.epoch.map { now.timeIntervalSince1970 - $0 > 900 } ?? false
+                    Text("\(s.title.uppercased()) · DATA \(s.dataTime.isEmpty ? "–" : s.dataTime) · \(stale ? "STALE" : "NOMINAL")")
+                        .font(lfont(10)).tracking(0.8).foregroundColor(stale ? t("warn") : t("dim")).lineLimit(1)
+                } else {
+                    Text("OPEN-METEO · NOMINAL").font(lfont(10)).tracking(0.8).foregroundColor(t("dim")).lineLimit(1)
+                }
             }
+            .preference(key: AtmosAlertFrame.self, value: nil)
+        }
+    }
+
+    @ViewBuilder
+    private func alertStatus(_ text: String, color: Color, pulse: Bool) -> some View {
+        let line = Text("▲ " + text).font(lfont(10)).tracking(0.8).foregroundColor(color).lineLimit(1)
+            .modifier(Pulse(active: pulse, low: 0.35, period: 0.6))
+        if model.alerts.isEmpty {
+            line.preference(key: AtmosAlertFrame.self, value: nil)
+        } else {
+            line
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(GeometryReader { g in
+                    Color.clear.preference(key: AtmosAlertFrame.self, value: g.frame(in: .named(RootView.space)))
+                })
         }
     }
 }
