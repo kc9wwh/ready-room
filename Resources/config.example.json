@@ -32,7 +32,7 @@
     "excludeTitles": []
   },
 
-  "claude": { "enabled": false, "refreshMinutes": 10 },
+  "claude": { "enabled": false, "source": "web", "refreshMinutes": 10 },
   "antigravity": { "enabled": true },
   "spotify": { "enabled": true, "analyzer": true },
   "media": "audio",

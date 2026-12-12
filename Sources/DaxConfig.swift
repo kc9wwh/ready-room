@@ -131,14 +131,19 @@ extension DaxConfig {
     /// `dax` object. Only that value changes; the rest of the text stays byte for byte, a leading UTF-8 byte order
     /// mark included.
     static func settingKey(_ key: String, to literal: String, in text: String) -> String? {
+        settingKey(key, inBlock: "dax", to: literal, in: text)
+    }
+
+    /// The config text with `<block>.<key>` set to `literal`, or nil if `<block>` isn't a JSON object at the root.
+    static func settingKey(_ key: String, inBlock block: String, to literal: String, in text: String) -> String? {
         let b = Array(text.utf8)
         let root = skipSpace(b, b.starts(with: utf8BOM) ? utf8BOM.count : 0)
         guard root < b.count, b[root] == UInt8(ascii: "{"),
-              let dax = valueSpan("dax", inObjectAt: root, in: b), b[dax.lowerBound] == UInt8(ascii: "{") else { return nil }
-        if let old = valueSpan(key, inObjectAt: dax.lowerBound, in: b) {
+              let section = valueSpan(block, inObjectAt: root, in: b), b[section.lowerBound] == UInt8(ascii: "{") else { return nil }
+        if let old = valueSpan(key, inObjectAt: section.lowerBound, in: b) {
             return splice(b, old, literal)
         }
-        let after = dax.lowerBound + 1
+        let after = section.lowerBound + 1
         let at = after..<after
         let first = skipSpace(b, after)
         let entry = "\"\(key)\": \(literal)"

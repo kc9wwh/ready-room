@@ -12,6 +12,14 @@ final class Model: ObservableObject {
     @Published var cfg = AppConfig.load() {
         didSet {
             if cfg.media != oldValue.media { animateMedia(to: cfg.media) }
+            if cfg.claudeSource != oldValue.claudeSource {
+                claudeGeneration += 1
+                claudeInFlight = false
+                claudePaused = false
+                claudeBackoff = 0
+                claudeNextAttempt = .distantPast
+                usageError = nil
+            }
         }
     }
     /// 0 = AUDIO, 1 = VIDEO; animated when `cfg.media` changes so the section grows and shrinks smoothly.
@@ -62,10 +70,14 @@ final class Model: ObservableObject {
     private var mediaStart = Date()
     private var claudePaused = false
     private var claudeInFlight = false
+    private var claudeGeneration = 0
     /// When the next usage request may go out, and how long the current 429 backoff is.
     @Published private(set) var claudeNextAttempt = Date.distantPast
     /// When Claude Code's token expires, from the last Keychain read.
     @Published private(set) var claudeTokenExpiry: Date?
+    /// Stored claude.ai session metadata when `claude.source == "web"`.
+    @Published private(set) var claudeAuth: ClaudeAuth = ClaudeAuthStore.load()
+    @Published private(set) var claudeOrganizations: [ClaudeOrganization] = []
     private var claudeBackoff: TimeInterval = 0
 
     var theme: Theme { Theme(name: cfg.theme, overrides: cfg.colors) }
@@ -201,12 +213,88 @@ final class Model: ObservableObject {
     }
 
     func refreshAll() {
+        claudeGeneration += 1
+        claudeInFlight = false
         claudePaused = false
         claudeNextAttempt = .distantPast
         claudeBackoff = 0
         cfg = AppConfig.load()
+        claudeAuth = ClaudeAuthStore.load()
         refreshSpotify()
         tick(force: true)
+    }
+
+    func setClaudeSource(_ source: ClaudeSource) {
+        guard cfg.claudeSource != source else { return }
+        var c = cfg
+        c.claudeSource = source
+        cfg = c
+        AppConfig.setClaudeSource(source)
+        tick(force: true)
+    }
+
+    func completeClaudeWebSignIn(sessionKey: String, expiresAt: Date?, cookies: [HTTPCookie]) async -> ClaudeLinkError? {
+        switch await ClaudeUsageClient.fetchOrganizationsWithRetry(sessionKey: sessionKey, cookies: cookies) {
+        case .failure(let err):
+            return err
+        case .success(let (orgs, renewed)):
+            guard let preferred = ClaudeOrganization.preferred(from: orgs, current: claudeAuth.organizationId) else {
+                return .noOrganization
+            }
+            let auth = ClaudeAuth(
+                sessionKey: renewed?.0 ?? sessionKey,
+                expiresAt: renewed?.1 ?? expiresAt,
+                organizationId: preferred.uuid,
+                organizationName: preferred.name,
+                signedOut: false
+            )
+            ClaudeAuthStore.save(auth)
+            claudeAuth = auth
+            claudeOrganizations = orgs
+            claudeGeneration += 1
+            claudeInFlight = false
+            claudePaused = false
+            claudeBackoff = 0
+            claudeNextAttempt = .distantPast
+            usageError = nil
+            tick(force: true)
+            return nil
+        }
+    }
+
+    func selectClaudeOrganization(_ orgID: String) {
+        var auth = claudeAuth
+        auth.organizationId = orgID
+        if let match = claudeOrganizations.first(where: { $0.uuid == orgID }) {
+            auth.organizationName = match.name
+        }
+        ClaudeAuthStore.save(auth)
+        claudeAuth = auth
+        claudeGeneration += 1
+        claudeInFlight = false
+        claudePaused = false
+        claudeBackoff = 0
+        claudeNextAttempt = .distantPast
+        tick(force: true)
+    }
+
+    func refreshClaudeAfterClearance() {
+        claudeGeneration += 1
+        claudeInFlight = false
+        claudePaused = false
+        claudeBackoff = 0
+        claudeNextAttempt = .distantPast
+        tick(force: true)
+    }
+
+    func signOutClaude() {
+        ClaudeAuthStore.clear()
+        claudeAuth = ClaudeAuthStore.load()
+        claudeOrganizations = []
+        claudeGeneration += 1
+        claudeInFlight = false
+        usageError = .notSignedIn
+        claudePaused = true
     }
 
     func tick(force: Bool = false) {
@@ -253,38 +341,92 @@ final class Model: ObservableObject {
 
         if cfg.claudeEnabled, !claudePaused, !claudeInFlight, now >= claudeNextAttempt {
             claudeInFlight = true
+            let gen = claudeGeneration
             let interval = cfg.claudeRefreshMinutes * 60
+            let source = cfg.claudeSource
             Task {
-                // The menu shows this expiry too; it reuses this read rather than asking the Keychain again.
-                let cred = await ClaudeUsageClient.credential()
-                if case .success(let c) = cred { claudeTokenExpiry = c.expiresAt }
-                let result = await ClaudeUsageClient.fetch(cred)
-                claudeInFlight = false
-                switch result {
-                case .success(let u):
-                    usage = u
-                    usageError = nil
-                    claudeBackoff = 0
-                    ClaudeUsageClient.saveCached(u)
-                    claudeNextAttempt = Date().addingTimeInterval(interval)
-                case .failure(let e):
-                    usageError = e
-                    switch e {
-                    case .denied:
-                        // Don't keep re-asking the Keychain after a "Deny"; "Reload" in the menu tries again.
-                        claudePaused = true
-                    case .rateLimited(let retryAfter):
-                        // The limit is shared with every Claude Code session on the account: wait at least
-                        // what the server asks, then double the wait on each repeat, up to an hour.
-                        claudeBackoff = min(3600, max(interval, claudeBackoff * 2))
-                        claudeNextAttempt = Date().addingTimeInterval(max(retryAfter ?? 0, claudeBackoff))
-                    case .expired, .noToken:
-                        // Only a local Keychain read; cheap to recheck soon after Claude Code renews its token.
-                        claudeNextAttempt = Date().addingTimeInterval(120)
-                    case .http, .offline:
-                        claudeNextAttempt = Date().addingTimeInterval(interval)
+                if source == .oauth {
+                    // The menu shows this expiry too; it reuses this read rather than asking the Keychain again.
+                    let cred = await ClaudeUsageClient.credential()
+                    guard gen == claudeGeneration else { return }
+                    if case .success(let c) = cred { claudeTokenExpiry = c.expiresAt }
+                    let result = await ClaudeUsageClient.fetch(cred)
+                    guard gen == claudeGeneration else { return }
+                    claudeInFlight = false
+                    handleClaudeResult(result, interval: interval)
+                } else {
+                    let cookies = await ClaudeCookieBridge.allCookies()
+                    guard gen == claudeGeneration else { return }
+                    var auth = ClaudeAuthStore.load()
+                    // Adopt an existing claude.ai session from the built-in WEB browser on first run.
+                    if !auth.isSignedIn, !auth.signedOut, let webCookie = ClaudeCookies.sessionCookie(in: cookies) {
+                        auth.sessionKey = webCookie.value
+                        auth.expiresAt = webCookie.expiresAt
+                        ClaudeAuthStore.save(auth)
+                    }
+                    claudeAuth = auth
+                    switch await ClaudeUsageClient.fetchWeb(auth: auth, cookies: cookies) {
+                    case .success(let res):
+                        guard gen == claudeGeneration else { return }
+                        claudeInFlight = false
+                        if let orgs = res.organizations { claudeOrganizations = orgs }
+                        var updated = auth
+                        var changed = false
+                        if let org = res.organization,
+                           updated.organizationId != org.uuid || updated.organizationName != org.name {
+                            updated.organizationId = org.uuid
+                            updated.organizationName = org.name
+                            changed = true
+                        }
+                        if let renewed = res.renewedSession,
+                           updated.sessionKey != renewed.key || updated.expiresAt != renewed.expiresAt {
+                            updated.sessionKey = renewed.key
+                            updated.expiresAt = renewed.expiresAt
+                            changed = true
+                        }
+                        if changed {
+                            ClaudeAuthStore.save(updated)
+                            claudeAuth = updated
+                        }
+                        handleClaudeResult(.success(res.usage), interval: interval)
+                    case .failure(let e):
+                        guard gen == claudeGeneration else { return }
+                        claudeInFlight = false
+                        handleClaudeResult(.failure(e), interval: interval)
                     }
                 }
+            }
+        }
+    }
+
+    private func handleClaudeResult(_ result: Result<ClaudeUsage, ClaudeLinkError>, interval: TimeInterval) {
+        switch result {
+        case .success(let u):
+            usage = u
+            usageError = nil
+            claudeBackoff = 0
+            ClaudeUsageClient.saveCached(u)
+            claudeNextAttempt = Date().addingTimeInterval(interval)
+        case .failure(let e):
+            usageError = e
+            switch e {
+            case .denied, .notSignedIn, .unauthorized:
+                // Wait for user sign-in, pasted key, or Reload rather than polling with rejected credentials.
+                claudePaused = true
+            case .cloudflareBlocked:
+                // Never wipe sessionKey on a Cloudflare check; back off up to an hour.
+                claudeBackoff = min(3600, max(interval, claudeBackoff * 2))
+                claudeNextAttempt = Date().addingTimeInterval(claudeBackoff)
+            case .rateLimited(let retryAfter):
+                // The limit is shared with every Claude session on the account: wait at least
+                // what the server asks, then double the wait on each repeat, up to an hour.
+                claudeBackoff = min(3600, max(interval, claudeBackoff * 2))
+                claudeNextAttempt = Date().addingTimeInterval(max(retryAfter ?? 0, claudeBackoff))
+            case .expired, .noToken:
+                // Only a local Keychain read; cheap to recheck soon after Claude Code renews its token.
+                claudeNextAttempt = Date().addingTimeInterval(120)
+            case .noOrganization, .http, .offline:
+                claudeNextAttempt = Date().addingTimeInterval(interval)
             }
         }
     }
