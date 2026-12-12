@@ -21,7 +21,7 @@
   },
 
   "hour24": true,
-  "atmos": { "enabled": true, "hours": 6 },
+  "atmos": { "enabled": true, "hours": 6, "alertTone": true },
   "registry": "OPS-01",
 
   "agenda": {

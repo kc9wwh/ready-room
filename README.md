@@ -21,7 +21,7 @@ To update: `git fetch --tags && git checkout <new tag> && ./install.sh`. To remo
 
 ## Menu bar
 
-The panel ignores clicks so it never gets in your way. The exceptions are the TASKS section, the COMMS row, the MEDIA section's AUDIO / VIDEO tabs, and its previous / play-pause / next buttons, which take clicks and sit just above your desktop icons. Everything else interactive is in its menu bar item:
+The panel ignores clicks so it never gets in your way. The exceptions are active ATMOS weather alerts, the TASKS section, the COMMS row, the MEDIA section's AUDIO / VIDEO tabs, and its previous / play-pause / next buttons, which take clicks and sit just above your desktop icons. Clicking an active weather alert line (or choosing **Weather Bulletin…** in the menu bar) opens an LCARS bulletin flyout you can scroll through or have read aloud (`AVSpeechSynthesizer` with an optional 1050 Hz attention tone). Everything else interactive is in its menu bar item:
 
 - **Talk to Dax**, **New Mission**, **Dax Appears In** (the flyout or a side panel) and **Visualizer**, when COMMS is on (see [COMMS](#comms))
 - **New Task…** and **Backlog** open the task panel (see [Tasks](#tasks))
@@ -166,7 +166,7 @@ Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds 
 | `units` | `temp`: `fahrenheit` or `celsius`; `wind`: `mph`, `kmh`, `ms`, `kn`; `precip`: `inch` or `mm`. |
 | `layout` | `top`, `left`, `bottom` margins, `width`, `railWidth`, `scale`, `screen` (index of the display), `backdropOpacity` (0–1) and `backdropBlur` for a dark backing behind the panel (used when `glass` is off). |
 | `hour24` | 24-hour clock and event times. |
-| `atmos` | `enabled`, and `hours` in the hourly strip. |
+| `atmos` | `enabled`, `hours` in the hourly strip, `alertTone` (default `true`, plays a brief 1050 Hz tone before reading a weather bulletin), and `voice` (optional macOS speech voice name or identifier for weather bulletins). |
 | `registry` | The label on the top bar. |
 | `agenda` | `days` ahead, `includeAllDay`, `hideDeclined`, `excludeCalendars` (by name), and `excludeTitles`: hide events whose title contains a phrase (case-insensitive), or matches a regex written as `"/pattern/"`. |
 | `claude` | `enabled`: show 5-hour, weekly and extra-usage Claude plan meters. `source`: `"web"` (default, uses `claude.ai`) or `"oauth"` (uses Claude Code's Keychain token). `refreshMinutes` (default 10, minimum 5): how often to ask. Switchable from the menu bar's **Claude** submenu; `claude.ai` sessions live in `~/.config/ready-room/claude.json` (`0600` permissions). |

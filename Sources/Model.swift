@@ -36,6 +36,8 @@ final class Model: ObservableObject {
     @Published var spotify: SpotifyTrack?
     @Published var spotifyError: SpotifyError?
     @Published var spotifyRunning = SpotifyClient.isRunning
+    /// Where the ATMOS section drew an active weather alert line, in unscaled panel points (top-left origin).
+    @Published var atmosAlertFrame: CGRect?
     /// Where the panel left room for the audio buttons, in unscaled panel points (top-left origin).
     @Published var audioControlsFrame: CGRect?
     /// Where the panel left room for the TASKS rows, in unscaled panel points (top-left origin).

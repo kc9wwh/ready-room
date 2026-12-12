@@ -11,6 +11,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private let model = Model()
     private lazy var audioControls = AudioControlsWindow(model: model)
+    private let weatherAudio = WeatherAudioPlayer()
+    private let weatherAlertFlyout = WeatherAlertFlyoutState()
+    private lazy var weatherAlertSlot = WeatherAlertSlotWindow(model: model) { [weak self] in
+        self?.weatherAlertFlyout.toggle()
+    }
+    private lazy var weatherAlertFlyoutWindow = WeatherAlertFlyoutWindow(
+        model: model, state: weatherAlertFlyout, audio: weatherAudio, slot: weatherAlertSlot
+    )
     private lazy var mediaTabs = MediaTabsWindow(model: model)
     private lazy var video = VideoWindow(model: model)
     private let plexLibrary = PlexLibraryModel()
@@ -54,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        weatherAudio.stop()
         comms.restoreMediaSync()
         model.todos.flush()
         comms.shutdown()
@@ -130,6 +139,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         w.contentView = NSHostingView(rootView: ScaledRoot(model: model))
         window = w
         audioControls.host = w
+        weatherAlertSlot.host = w
+        weatherAlertFlyoutWindow.host = w
+        weatherAlertSlot.onMove = { [weak self] in self?.weatherAlertFlyoutWindow.relayout() }
+        weatherAudio.onAudioFocus = { [weak self] on in self?.comms.setAudioFocus(on, source: "weather") }
+        weatherAudio.onWillStart = { [weak self] in self?.comms.yieldVoices() }
+        comms.onVoiceStarts = { [weak self] in self?.weatherAudio.stop() }
         mediaTabs.host = w
         video.host = w
         plexFlyoutWindow.host = w
@@ -175,6 +190,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let frame = NSRect(x: full.minX + c.left, y: full.minY + c.bottom, width: c.width * c.scale, height: height)
         window.setFrame(frame, display: true)
         audioControls.place()
+        weatherAlertSlot.place()
+        weatherAlertFlyoutWindow.relayout()
         mediaTabs.place()
         video.place()
         plexFlyoutWindow.relayout()
@@ -220,6 +237,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(join)
         }
         menu.addItem(.separator())
+
+        if model.cfg.atmosEnabled, let top = Weather.sortedAlerts(model.alerts).first {
+            menu.addItem(action("Weather Bulletin: \(top.event)…", #selector(toggleWeatherBulletin)))
+            menu.addItem(.separator())
+        }
 
         if comms.enabled {
             let talk = action("Talk to \(model.cfg.dax.name.capitalized)", #selector(talkToDax))
@@ -602,6 +624,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func openBacklog() { todoFlyout.open(.backlog) }
     @objc private func openOnDeck() { plexFlyout.toggle() }
+    @objc private func toggleWeatherBulletin() { weatherAlertFlyout.toggle() }
 
     @objc private func openConfig() {
         let url = AppConfig.url
