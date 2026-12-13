@@ -24,6 +24,7 @@ final class SystemSpecsModel: NSObject, ObservableObject, CLLocationManagerDeleg
     private var lastDownRate: Double = 0
     private var lastUpRate: Double = 0
     private var bluetoothInFlight = false
+    private var keychronCache = KeychronHIDCache()
     private var speedTestProcess: Process?
     private var speedTestGeneration = 0
     private var locationManager: CLLocationManager?
@@ -65,7 +66,10 @@ final class SystemSpecsModel: NSObject, ObservableObject, CLLocationManagerDeleg
             refreshAll()
         } else if configChanged {
             refreshNetwork(sampleRates: false)
-            if config.bluetooth {
+            if !config.keychron {
+                keychronCache.reset()
+            }
+            if config.bluetooth || config.keychron {
                 refreshBluetooth()
             } else {
                 snapshot.bluetooth = []
@@ -177,6 +181,7 @@ final class SystemSpecsModel: NSObject, ObservableObject, CLLocationManagerDeleg
             powerSourceRunLoopSource = nil
         }
         powerBox = nil
+        keychronCache.reset()
     }
 
     private func installPowerSourceObserver() {
@@ -229,7 +234,10 @@ final class SystemSpecsModel: NSObject, ObservableObject, CLLocationManagerDeleg
         if let disk = SystemSpecsCollector.readDisk() {
             snapshot.disk = disk
         }
-        if config.bluetooth {
+        if !config.keychron {
+            keychronCache.reset()
+        }
+        if config.bluetooth || config.keychron {
             refreshBluetooth()
         } else if !snapshot.bluetooth.isEmpty {
             snapshot.bluetooth = []
@@ -281,11 +289,32 @@ final class SystemSpecsModel: NSObject, ObservableObject, CLLocationManagerDeleg
     private func refreshBluetooth() {
         guard !bluetoothInFlight else { return }
         bluetoothInFlight = true
+        let wantBT = config.bluetooth
+        let wantKC = config.keychron
+        let cachedIDs = wantKC ? keychronCache.cachedIDs : []
+        let idle = wantKC ? SystemSpecsCollector.keyboardIdleSeconds() : 0
         Task { [weak self] in
-            let devices = await SystemSpecsCollector.readBluetooth()
+            let result = await SystemSpecsCollector.readPeripherals(
+                bluetooth: wantBT,
+                keychron: wantKC,
+                cachedKeychronIDs: cachedIDs,
+                keyboardIdleSeconds: idle
+            )
             guard let self else { return }
             self.bluetoothInFlight = false
-            guard self.active, self.config.bluetooth else { return }
+            guard self.active else { return }
+            let kcDevices = self.config.keychron ? self.keychronCache.apply(result.keychron) : []
+            if !self.config.keychron {
+                self.keychronCache.reset()
+            }
+            let btDevices = self.config.bluetooth ? result.bluetooth : []
+            guard self.config.bluetooth || self.config.keychron else {
+                if !self.snapshot.bluetooth.isEmpty {
+                    self.snapshot.bluetooth = []
+                }
+                return
+            }
+            let devices = KeychronHID.merge(bluetooth: btDevices, keychron: kcDevices)
             if self.snapshot.bluetooth != devices {
                 self.snapshot.bluetooth = devices
             }

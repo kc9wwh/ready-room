@@ -4,6 +4,7 @@ import Foundation
 struct SystemSpecsConfig: Equatable {
     var enabled = true
     var bluetooth = true
+    var keychron = true
     var wifiSSID = true
     var speedTest = true
 
@@ -12,6 +13,7 @@ struct SystemSpecsConfig: Equatable {
     init(json d: [String: Any]) {
         enabled = (d["enabled"] as? Bool) ?? enabled
         bluetooth = (d["bluetooth"] as? Bool) ?? bluetooth
+        keychron = (d["keychron"] as? Bool) ?? keychron
         wifiSSID = (d["wifiSSID"] as? Bool) ?? wifiSSID
         speedTest = (d["speedTest"] as? Bool) ?? speedTest
     }
@@ -85,6 +87,8 @@ struct BluetoothDevice: Equatable, Identifiable {
     let leftPercent: Int?
     let rightPercent: Int?
     let casePercent: Int?
+    var isCharging: Bool = false
+    var isWirelessHID: Bool = false
 
     var hasPodsBattery: Bool {
         leftPercent != nil || rightPercent != nil || casePercent != nil
@@ -130,6 +134,9 @@ struct SystemSpecsSnapshot: Equatable {
                             batteryPercent: 70, leftPercent: nil, rightPercent: nil, casePercent: nil),
             BluetoothDevice(id: "44:10:9A:21:8B:02", name: "AirPods Pro", kindLabel: "AUDIO",
                             batteryPercent: nil, leftPercent: 92, rightPercent: 88, casePercent: 64),
+            BluetoothDevice(id: "keychron:3434:08a0", name: "Q10 Max", kindLabel: "KBD",
+                            batteryPercent: 100, leftPercent: nil, rightPercent: nil, casePercent: nil,
+                            isCharging: false, isWirelessHID: true),
         ]
     )
 }
@@ -295,7 +302,7 @@ enum SystemSpecsLogic {
                 if let c = dev.casePercent { return "\(name) C\(c)" }
             }
             if let pct = dev.batteryPercent {
-                return "\(name) \(pct)%"
+                return dev.isCharging ? "\(name) CHG \(pct)%" : "\(name) \(pct)%"
             }
             return name
         }.joined(separator: " · ")

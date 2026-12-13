@@ -39,7 +39,7 @@
   "tasks": { "enabled": true },
   "browser": { "enabled": true, "hotkey": "ctrl+opt+b", "separateSession": false },
   "pace": { "enabled": true, "warnWithin": 5, "alertOver": 10 },
-  "specs": { "enabled": true, "bluetooth": true, "wifiSSID": true, "speedTest": true },
+  "specs": { "enabled": true, "bluetooth": true, "keychron": true, "wifiSSID": true, "speedTest": true },
 
   "dax": {
     "enabled": false,

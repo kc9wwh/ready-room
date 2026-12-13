@@ -1,3 +1,4 @@
+import CoreGraphics
 import CoreWLAN
 import Darwin
 import Foundation
@@ -220,6 +221,23 @@ enum SystemSpecsCollector {
             }
         }()
         return band.isEmpty ? gen : "\(gen) · \(band)"
+    }
+
+    static func keyboardIdleSeconds() -> Double {
+        CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown)
+    }
+
+    static func readPeripherals(
+        bluetooth: Bool,
+        keychron: Bool,
+        cachedKeychronIDs: Set<String>,
+        keyboardIdleSeconds: Double
+    ) async -> (bluetooth: [BluetoothDevice], keychron: [KeychronPollOutcome]) {
+        async let btDevices: [BluetoothDevice] = bluetooth ? readBluetooth() : []
+        async let kcOutcomes: [KeychronPollOutcome] = keychron
+            ? KeychronHIDCollector.readOutcomes(cachedIDs: cachedKeychronIDs, keyboardIdleSeconds: keyboardIdleSeconds)
+            : []
+        return await (btDevices, kcOutcomes)
     }
 
     static func readBluetooth() async -> [BluetoothDevice] {

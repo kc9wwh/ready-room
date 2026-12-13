@@ -25,7 +25,7 @@ struct CommsDiagSection: View {
                 hairline
                 DiagNetworkRow(theme: theme, net: net, config: config, specs: specs)
             }
-            if config.bluetooth, !s.bluetooth.isEmpty {
+            if config.bluetooth || config.keychron, !s.bluetooth.isEmpty {
                 hairline
                 DiagBluetoothList(theme: theme, devices: s.bluetooth)
             }
@@ -39,7 +39,7 @@ struct CommsDiagSection: View {
                 hairline
                 DiagCompactNetworkRow(theme: theme, net: net, config: config, specs: specs)
             }
-            if config.bluetooth, !s.bluetooth.isEmpty {
+            if config.bluetooth || config.keychron, !s.bluetooth.isEmpty {
                 DiagCompactBluetoothRow(theme: theme, devices: s.bluetooth)
             }
         }
@@ -369,7 +369,7 @@ private struct DiagCompactBluetoothRow: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            Text("BT")
+            Text(devices.contains(where: \.isWirelessHID) ? "DEV" : "BT")
                 .font(lfont(9.5, 700)).tracking(0.6).lineLimit(1)
                 .padding(.horizontal, 6)
                 .frame(height: 15)
@@ -391,8 +391,7 @@ private struct DiagBluetoothRow: View {
         HStack(spacing: 6) {
             Text(device.kindLabel)
                 .font(lfont(9.5, 700)).tracking(0.6).lineLimit(1)
-                .padding(.horizontal, 6)
-                .frame(height: 15)
+                .frame(width: 44, height: 15)
                 .lcarsFill(theme, theme.hexValue("pillAllDay"), lit: !theme.outline, Capsule(style: .continuous))
                 .fixedSize()
             Text(device.name.uppercased())
@@ -408,12 +407,17 @@ private struct DiagBluetoothRow: View {
         if device.hasPodsBattery {
             podsText
         } else if let pct = device.batteryPercent {
-            let role = SystemSpecsLogic.bluetoothBatteryRole(pct)
+            let role = device.isCharging ? "info" : SystemSpecsLogic.bluetoothBatteryRole(pct)
             HStack(spacing: 5) {
-                DiagMiniBar(percent: pct, color: theme(role), off: theme("dim").opacity(0.28))
+                if device.isCharging {
+                    Text("CHG")
+                        .font(lfont(9.5, 700)).tracking(0.5).foregroundColor(theme("info")).lineLimit(1)
+                }
+                Meter(percent: Double(pct), color: theme(role), off: theme("dim").opacity(0.28), segments: 5, height: 6)
+                    .frame(width: 48)
                 Text("\(pct)%")
                     .font(lfont(11)).tracking(0.4).foregroundColor(theme(role)).lineLimit(1)
-                    .frame(minWidth: 24, alignment: .trailing)
+                    .frame(width: 32, alignment: .trailing)
             }
             .fixedSize()
         } else {
@@ -429,24 +433,6 @@ private struct DiagBluetoothRow: View {
         if let c = device.casePercent { parts.append("C \(c)") }
         return Text(parts.joined(separator: " · "))
             .font(lfont(10.5)).tracking(0.5).foregroundColor(theme("labelHi")).lineLimit(1).fixedSize()
-    }
-}
-
-private struct DiagMiniBar: View {
-    let percent: Int
-    let color: Color
-    let off: Color
-
-    var body: some View {
-        let segments = 5
-        let on = max(1, Int((Double(max(0, min(100, percent))) / 100.0 * Double(segments)).rounded()))
-        HStack(spacing: 1.5) {
-            ForEach(0..<segments, id: \.self) { i in
-                RoundedRectangle(cornerRadius: 1)
-                    .fill(i < on ? color : off)
-            }
-        }
-        .frame(width: 30, height: 5)
     }
 }
 
