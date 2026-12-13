@@ -4,15 +4,18 @@ import Foundation
 /// Sizes, placement and reveal timings of the COMMS side panel (unscaled points; multiply by `layout.scale`).
 enum CommsSidePanelMetrics {
     static let width: CGFloat = 360, right: CGFloat = 14, top: CGFloat = 6, bottom: CGFloat = 14, rail = LCARSSpec.railColumn
-    static let sections = 6
-    static let quickIndex = 4
-    static let sysIndex = 5
+    static let sections = 7
+    static let diagIndex = 4
+    static let quickIndex = 5
+    static let sysIndex = 6
     static let openDuration = 0.28, openStagger = 0.09, closeDuration = 0.2, closeStagger = 0.05
 
     /// Seconds before section `section` starts clipping in (top section first).
     static func openDelay(_ section: Int) -> Double { Double(section) * openStagger }
     /// Seconds before section `section` starts clipping out (bottom section first).
-    static func closeDelay(_ section: Int) -> Double { Double(sections - 1 - section) * closeStagger }
+    static func closeDelay(_ section: Int, total: Int = sections) -> Double {
+        Double(max(0, total - 1 - section)) * closeStagger
+    }
     /// How long a close takes in all: the window is ordered out after this.
     static var closeTotal: Double { closeDuration + Double(sections - 1) * closeStagger }
 
@@ -36,21 +39,34 @@ enum CommsSidePanelMetrics {
     }
 }
 
-/// Pure six-section layout for the COMMS side panel: header, voice, missions, log, quick, sys.
+/// Pure layout for the COMMS side panel: header, voice, missions, log, (diag,) quick, sys.
 enum CommsSidePanelLayout {
-    /// Returns section heights in [header, voice, missions, log, quick, sys] order.
-    /// Fixed sections are header, voice, quick, sys; the remaining vertical space is split between
-    /// MISSIONS (up to its natural height) and LOG (at least `logMinimum`). `divider` is the gap between the
-    /// header's top frame and the main frame (`spacing` when nil); the other four gaps are `spacing`.
+    /// Returns section heights in [header, voice, missions, log, (diag,) quick, sys] order.
+    /// Fixed sections are header, voice, and the tail (diag, quick, sys); the remaining vertical space is split
+    /// between MISSIONS (up to its natural height) and LOG (at least `logMinimum`). `divider` is the gap between
+    /// the header's top frame and the main frame (`spacing` when nil); the other gaps are `spacing`.
     static func heights(boundsHeight: CGFloat, natural: [CGFloat], spacing: CGFloat, logMinimum: CGFloat,
-                        divider: CGFloat? = nil) -> [CGFloat] {
-        guard natural.count == CommsSidePanelMetrics.sections else { return natural }
-        let header = natural[0], voice = natural[1], quick = natural[4], sys = natural[5]
-        let gaps = spacing * 4 + (divider ?? spacing)
-        let rest = max(0, boundsHeight - header - voice - quick - sys - gaps)
+                        divider: CGFloat? = nil, diagMinimum: CGFloat? = nil,
+                        missionsFloor: CGFloat = 0) -> [CGFloat] {
+        guard natural.count >= 6 else { return natural }
+        let header = natural[0], voice = natural[1]
+        var tail = Array(natural[4...])
+        let gaps = spacing * CGFloat(natural.count - 2) + (divider ?? spacing)
+        var fixedTail = tail.reduce(0, +)
+        var rest = max(0, boundsHeight - header - voice - fixedTail - gaps)
+        if natural.count >= 7, let diagMin = diagMinimum, missionsFloor > 0 {
+            let wantMissions = min(natural[2], missionsFloor)
+            let availableForMissions = max(0, rest - logMinimum)
+            if availableForMissions < wantMissions, tail[0] > diagMin {
+                let shrink = min(tail[0] - diagMin, wantMissions - availableForMissions)
+                tail[0] -= shrink
+                fixedTail -= shrink
+                rest = max(0, boundsHeight - header - voice - fixedTail - gaps)
+            }
+        }
         let missions = min(natural[2], max(0, rest - logMinimum))
         let log = rest - missions
-        return [header, voice, missions, log, quick, sys]
+        return [header, voice, missions, log] + tail
     }
 }
 

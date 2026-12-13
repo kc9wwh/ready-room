@@ -344,6 +344,7 @@ struct SidePanelScene: View {
     var daxPanel: DaxPanelModel? = nil
 
     static let width: CGFloat = 1728, height: CGFloat = 1117, menuBar: CGFloat = 37
+    @MainActor private static let demoSpecs = SystemSpecsModel(preview: .demo)
 
     var body: some View {
         let visible = CGRect(x: 0, y: 0, width: Self.width, height: Self.height - Self.menuBar)
@@ -355,7 +356,7 @@ struct SidePanelScene: View {
             LinearGradient(colors: [Color(hex: "#101828"), Color(hex: "#1E3A4C")], startPoint: .topLeading, endPoint: .bottomTrailing)
             // AppKit's frame runs bottom-up; the scene runs top-down.
             CommsSidePanelRoot(model: model, comms: comms, state: state, viz: viz,
-                               missions: missions, debrief: activeDebrief, daxPanel: daxPanel)
+                               missions: missions, debrief: activeDebrief, specs: Self.demoSpecs, daxPanel: daxPanel)
                 .frame(width: f.width, height: f.height)
                 .offset(x: f.minX, y: Self.height - f.maxY)
             if let daxPanel, daxPanel.isOpen {

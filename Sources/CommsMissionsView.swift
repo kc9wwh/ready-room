@@ -319,12 +319,13 @@ struct CommsSysSection: View {
     @ObservedObject var comms: CommsModel
     let stardate: String
     let rail: CGFloat
+    var railCode = "11-0001"
 
     var body: some View {
         let t = theme
         let offline = comms.standbyNote == CommsModel.offlineNote
         let lines = CommsSidePanelChrome.sysLines(offline: offline, hint: comms.hotkeyHint)
-        RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAgenda"), code: "SYS", railCode: "11-0001",
+        RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAgenda"), code: "SYS", railCode: railCode,
                  bottom: true, segments: CommsSidePanelChrome.bottomBar(name: comms.config.name, stardate: stardate)) {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
