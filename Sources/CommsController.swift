@@ -18,6 +18,8 @@ final class CommsController {
     let debrief: DebriefModel
     /// The ops sub-panel: dispatch receipts, structured relays, and the unified approval queue.
     let daxPanel = DaxPanelModel()
+    /// System telemetry for the DIAG section in the side panel.
+    let specs = SystemSpecsModel()
     let debriefViz: VizDriver
     private let missionRunner: MissionRunner
     private let missionServer: MissionServer
@@ -55,6 +57,7 @@ final class CommsController {
     private var daxOpenWatch: AnyCancellable?
     private var approvalWatch: AnyCancellable?
     private var focusWatch: AnyCancellable?
+    private var specsWatch: AnyCancellable?
     /// What the side panel's float rule last saw: shown or not, and her state (as handed over by its publish).
     private var floatOpen = false
     private var floatState = CommsState.standby
@@ -201,6 +204,7 @@ final class CommsController {
 
     /// Quitting: open mission questions get a no, runs stop, and the server closes.
     func shutdown() {
+        specs.shutdown()
         closeTerminals()
         closeMissionLogs()
         missions.shutdown()
@@ -233,12 +237,12 @@ final class CommsController {
         let sidePanel = CommsSidePanelWindow(
             state: sidePanelState,
             content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
-                                        missions: missions, debrief: debrief, daxPanel: daxPanel, layer: .content,
+                                        missions: missions, debrief: debrief, specs: specs, daxPanel: daxPanel, layer: .content,
                                         onQuickTerminal: { [weak self] in self?.openTerminal() },
                                         onMissionLogs: { [weak self] in self?.openMissionLogs() },
                                         onOpenMissionLog: { [weak self] path in self?.openMissionLog(path) }),
             glass: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
-                                      missions: missions, debrief: debrief, daxPanel: daxPanel, layer: .underlay,
+                                      missions: missions, debrief: debrief, specs: specs, daxPanel: daxPanel, layer: .underlay,
                                       onQuickTerminal: { [weak self] in self?.openTerminal() },
                                       onMissionLogs: { [weak self] in self?.openMissionLogs() },
                                       onOpenMissionLog: { [weak self] path in self?.openMissionLog(path) }),
@@ -333,6 +337,12 @@ final class CommsController {
         }
         focusWatch = Publishers.Merge3(sidePanelState.$focused, debriefPanelState.$focused, daxPanelState.$focused).sink { [weak self] _ in
             DispatchQueue.main.async { self?.applyFloat() }
+        }
+        specsWatch = Publishers.CombineLatest(
+            sidePanelState.$onScreen.removeDuplicates(),
+            app.$cfg.map(\.specs).removeDuplicates()
+        ).sink { [weak self] onScreen, specsConfig in
+            DispatchQueue.main.async { self?.specs.setActive(onScreen, config: specsConfig) }
         }
         daxOpenWatch = daxPanel.$isOpen.removeDuplicates().sink { [weak self] _ in
             DispatchQueue.main.async { self?.syncDaxPanel() }

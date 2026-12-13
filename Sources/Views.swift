@@ -725,6 +725,7 @@ struct Meter: View {
     let color: Color
     let off: Color
     var segments = 12
+    var height: CGFloat = 9
     /// Pace marker: where usage would be at an even burn rate.
     var marker: Double? = nil
     var markerColor: Color = .white
@@ -738,7 +739,7 @@ struct Meter: View {
                     .fill(i < on ? color : off)
             }
         }
-        .frame(height: 9)
+        .frame(height: height)
         .overlay(alignment: .leading) {
             if let m = marker {
                 GeometryReader { geo in

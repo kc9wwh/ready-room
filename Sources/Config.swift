@@ -54,6 +54,8 @@ struct AppConfig {
     var browser = BrowserConfig()
     /// COMMS, the push-to-talk voice assistant; off unless `dax.enabled`.
     var dax = DaxConfig()
+    /// System telemetry section in the COMMS side panel (`"specs"` in config.json).
+    var specs = SystemSpecsConfig()
 
     /// Pace coloring: how far ahead of an even burn rate a meter may run before it turns yellow, then red.
     var paceEnabled = true
@@ -123,6 +125,7 @@ struct AppConfig {
         c.plexURL = PlexWeb.url(config: dict(root["plex"])["url"])
         c.tasksEnabled = (dict(root["tasks"])["enabled"] as? Bool) ?? c.tasksEnabled
         c.dax = DaxConfig(json: dict(root["dax"]))
+        c.specs = SystemSpecsConfig(json: dict(root["specs"]))
         c.browser = BrowserConfig(json: dict(root["browser"]))
         let pace = dict(root["pace"])
         c.paceEnabled = (pace["enabled"] as? Bool) ?? c.paceEnabled

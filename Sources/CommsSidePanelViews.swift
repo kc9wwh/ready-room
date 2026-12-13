@@ -47,6 +47,8 @@ struct CommsSidePanelRoot: View {
     /// Observed by MISSIONS, which is all that draws it.
     let missions: MissionControl
     let debrief: DebriefModel
+    /// Not observed here: only DIAG redraws on telemetry ticks.
+    let specs: SystemSpecsModel
     /// The ops sub-panel's model, for its OPS pill. Nil where there's no sub-panel to open.
     var daxPanel: DaxPanelModel? = nil
     var layer = GlassLayer.inline
@@ -59,6 +61,10 @@ struct CommsSidePanelRoot: View {
         let cfg = model.cfg
         let rail = CGFloat(cfg.railWidth)
         let panelWidth = CGFloat(cfg.width)
+        let showDiag = cfg.specs.enabled
+        let totalSections = showDiag ? CommsSidePanelMetrics.sections : CommsSidePanelMetrics.sections - 1
+        let quickIndex = showDiag ? CommsSidePanelMetrics.quickIndex : 4
+        let sysIndex = showDiag ? CommsSidePanelMetrics.sysIndex : 5
         GeometryReader { geo in
             let s = state.scale
             Group {
@@ -68,32 +74,38 @@ struct CommsSidePanelRoot: View {
                         .background {
                             PanelBackdrop(cfg: cfg, elbow: LCARSMetrics.elbow, legacyRadius: 40, railOnRight: true)
                         }
-                        .modifier(SidePanelReveal(section: 0, revealed: state.revealed))
+                        .modifier(SidePanelReveal(section: 0, total: totalSections, revealed: state.revealed))
                 } else {
                     CommsSidePanelStack {
                         CommsPanelHeader(theme: t, comms: comms, missions: missions, debrief: debrief,
                                          hour24: cfg.hour24, rail: rail, stardate: stardate(model.now))
-                            .modifier(SidePanelReveal(section: 0, revealed: state.revealed))
+                            .modifier(SidePanelReveal(section: 0, total: totalSections, revealed: state.revealed))
                         CommsVoiceSection(theme: t, comms: comms, viz: viz, onScreen: state.onScreen,
                                           rail: rail, panelWidth: panelWidth, daxPanel: daxPanel)
-                            .modifier(SidePanelReveal(section: 1, revealed: state.revealed))
+                            .modifier(SidePanelReveal(section: 1, total: totalSections, revealed: state.revealed))
                         CommsMissionsSection(theme: t, missions: missions, debrief: debrief, rail: rail,
                                              onMissionLogs: onMissionLogs, onOpenMissionLog: onOpenMissionLog)
-                            .modifier(SidePanelReveal(section: 2, revealed: state.revealed))
+                            .modifier(SidePanelReveal(section: 2, total: totalSections, revealed: state.revealed))
                         RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "LOG",
                                  railCode: CommsSidePanelChrome.railCode(10, count: comms.exchangeCount)) {
                             CommsLog(theme: t, exchanges: comms.exchanges, name: comms.config.name, hint: comms.hotkeyHint,
                                      panelMessages: opsMessages, onOpenPanel: openOpsMessage)
                         }
-                        .modifier(SidePanelReveal(section: CommsSidePanelMetrics.quickIndex - 1, revealed: state.revealed))
+                        .modifier(SidePanelReveal(section: 3, total: totalSections, revealed: state.revealed))
+                        if showDiag {
+                            CommsDiagSection(theme: t, specs: specs, config: cfg.specs, rail: rail)
+                                .modifier(SidePanelReveal(section: CommsSidePanelMetrics.diagIndex,
+                                                          total: totalSections, revealed: state.revealed))
+                        }
                         RSection(theme: t, railWidth: rail, railHex: t.hexValue("pillNow"), code: "QUICK") {
                             QuickAccessButtons(theme: t, status: state.quickTerminal,
                                                tabCount: state.quickTerminalTabs,
                                                onQuickTerminal: onQuickTerminal)
                         }
-                        .modifier(SidePanelReveal(section: CommsSidePanelMetrics.quickIndex, revealed: state.revealed))
-                        CommsSysSection(theme: t, comms: comms, stardate: stardate(model.now), rail: rail)
-                            .modifier(SidePanelReveal(section: CommsSidePanelMetrics.sysIndex, revealed: state.revealed))
+                        .modifier(SidePanelReveal(section: quickIndex, total: totalSections, revealed: state.revealed))
+                        CommsSysSection(theme: t, comms: comms, stardate: stardate(model.now), rail: rail,
+                                        railCode: showDiag ? "12-0001" : "11-0001")
+                            .modifier(SidePanelReveal(section: sysIndex, total: totalSections, revealed: state.revealed))
                     }
                     .foregroundColor(t("text"))
                     .padding(PanelBackdrop.inset(cfg))
@@ -130,21 +142,29 @@ struct CommsSidePanelStack: Layout {
     static let spacing = LCARSSpec.panelGap
     static let divider = LCARSSpec.frameDivider
     static let logMinimum: CGFloat = 120
+    static let diagLogMinimum: CGFloat = 72
+    static let diagMinimum: CGFloat = 112
+    static let missionsFloor: CGFloat = 192
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == CommsSidePanelMetrics.sections else { return }
+        guard subviews.count >= 6 else { return }
         let width = bounds.width
         func natural(_ i: Int) -> CGFloat { subviews[i].sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
         let naturals = (0..<subviews.count).map(natural)
-        let heights = CommsSidePanelLayout.heights(boundsHeight: bounds.height,
-                                                   natural: naturals,
-                                                   spacing: Self.spacing,
-                                                   logMinimum: Self.logMinimum,
-                                                   divider: Self.divider)
+        let hasDiag = subviews.count >= 7
+        let heights = CommsSidePanelLayout.heights(
+            boundsHeight: bounds.height,
+            natural: naturals,
+            spacing: Self.spacing,
+            logMinimum: hasDiag ? Self.diagLogMinimum : Self.logMinimum,
+            divider: Self.divider,
+            diagMinimum: hasDiag ? Self.diagMinimum : nil,
+            missionsFloor: hasDiag ? Self.missionsFloor : 0
+        )
         var y = bounds.minY
         for (i, height) in heights.enumerated() {
             subviews[i].place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: width, height: height))
@@ -157,6 +177,7 @@ struct CommsSidePanelStack: Layout {
 /// easing out on the way in and in on the way out, on the staggered timings in CommsSidePanelMetrics.
 struct SidePanelReveal: ViewModifier {
     let section: Int
+    var total: Int = CommsSidePanelMetrics.sections
     let revealed: Bool
 
     func body(content: Content) -> some View {
@@ -180,7 +201,7 @@ struct SidePanelReveal: ViewModifier {
     private var curve: Animation {
         typealias M = CommsSidePanelMetrics
         return revealed ? .easeOut(duration: M.openDuration).delay(M.openDelay(section))
-                        : .easeIn(duration: M.closeDuration).delay(M.closeDelay(section))
+                        : .easeIn(duration: M.closeDuration).delay(M.closeDelay(section, total: total))
     }
 }
 

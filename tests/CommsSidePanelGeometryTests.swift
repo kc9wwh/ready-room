@@ -6,9 +6,12 @@ let commsSidePanelTests: [(String, () throws -> Void)] = [
     ("testSidePanelMatchesLeftPanelFrame", testSidePanelMatchesLeftPanelFrame),
     ("testRevealDelays", testRevealDelays),
     ("testSidePanelShowStep", testSidePanelShowStep),
-    ("testSixSectionMetrics", testSixSectionMetrics),
+    ("testSidePanelSectionMetrics", testSidePanelSectionMetrics),
     ("testSixSectionLayoutNaturalMissions", testSixSectionLayoutNaturalMissions),
     ("testSixSectionLayoutConstrainedMissions", testSixSectionLayoutConstrainedMissions),
+    ("testSevenSectionLayoutNaturalMissions", testSevenSectionLayoutNaturalMissions),
+    ("testSevenSectionLayoutConstrainedMissions", testSevenSectionLayoutConstrainedMissions),
+    ("testSevenSectionLayoutLaptopScreenFitsMissionCards", testSevenSectionLayoutLaptopScreenFitsMissionCards),
     ("testDebriefSitsLeftOfPanel", testDebriefSitsLeftOfPanel),
     ("testDebriefNeverCoversPanel", testDebriefNeverCoversPanel),
     ("testDebriefScales", testDebriefScales),
@@ -29,14 +32,89 @@ let commsSidePanelTests: [(String, () throws -> Void)] = [
 private let idleStates: [CommsState] = [.standby, .needsApproval([]), .error(CommsProblem(title: "FAULT", fix: nil))]
 private let liveStates: [CommsState] = [.listening, .transcribing, .working, .speaking, .awaitingApproval(ask("r1"))]
 
-func testSixSectionMetrics() {
-    check(CommsSidePanelMetrics.sections == 6, "sections == 6")
-    check(CommsSidePanelMetrics.quickIndex == 4, "quickIndex == 4")
-    check(CommsSidePanelMetrics.sysIndex == 5, "sysIndex == 5")
-    check(abs(CommsSidePanelMetrics.openDelay(5) - 0.45) < 1e-9, "openDelay(5) == 0.45")
-    check(abs(CommsSidePanelMetrics.closeDelay(0) - 0.25) < 1e-9, "closeDelay(0) == 0.25")
-    check(CommsSidePanelMetrics.closeDelay(5) == 0, "closeDelay(5) == 0")
-    check(abs(CommsSidePanelMetrics.closeTotal - 0.45) < 1e-9, "closeTotal == 0.45")
+func testSidePanelSectionMetrics() {
+    check(CommsSidePanelMetrics.sections == 7, "sections == 7")
+    check(CommsSidePanelMetrics.diagIndex == 4, "diagIndex == 4")
+    check(CommsSidePanelMetrics.quickIndex == 5, "quickIndex == 5")
+    check(CommsSidePanelMetrics.sysIndex == 6, "sysIndex == 6")
+    check(abs(CommsSidePanelMetrics.openDelay(6) - 0.54) < 1e-9, "openDelay(6) == 0.54")
+    check(abs(CommsSidePanelMetrics.closeDelay(0) - 0.30) < 1e-9, "closeDelay(0) == 0.30")
+    check(abs(CommsSidePanelMetrics.closeDelay(0, total: 6) - 0.25) < 1e-9, "closeDelay(0, total: 6) == 0.25")
+    check(CommsSidePanelMetrics.closeDelay(6) == 0, "closeDelay(6) == 0")
+    check(abs(CommsSidePanelMetrics.closeTotal - 0.50) < 1e-9, "closeTotal == 0.50")
+}
+
+func testSevenSectionLayoutNaturalMissions() {
+    let heights = CommsSidePanelLayout.heights(
+        boundsHeight: 1080,
+        natural: [80, 120, 200, 60, 160, 44, 80],
+        spacing: LCARSSpec.panelGap,
+        logMinimum: 120,
+        divider: LCARSSpec.frameDivider
+    )
+    let expected: [CGFloat] = [80, 120, 200, 361, 160, 44, 80]
+    check(heights == expected, "natural missions with diag: \(heights) != \(expected)")
+}
+
+func testSevenSectionLayoutConstrainedMissions() {
+    let spacing = LCARSSpec.panelGap, divider = LCARSSpec.frameDivider
+    let heights = CommsSidePanelLayout.heights(
+        boundsHeight: 680,
+        natural: [80, 120, 200, 60, 160, 44, 80],
+        spacing: spacing,
+        logMinimum: 120,
+        divider: divider
+    )
+    let fixed: CGFloat = 80 + 120 + 160 + 44 + 80
+    let gaps = spacing * 5 + divider
+    let rest = max(0, 680 - fixed - gaps)
+    check(rest == 161, "rest \(rest)")
+    check(heights[2] < 200 && heights[3] == 120, "missions shrank and log kept minimum: \(heights)")
+    check(heights[2] + heights[3] == rest, "missions + log == rest")
+    check(heights[4] == 160, "diag kept natural height")
+}
+
+func testSevenSectionLayoutLaptopScreenFitsMissionCards() {
+    let spacing = LCARSSpec.panelGap
+    let divider = LCARSSpec.frameDivider
+    let heights = CommsSidePanelLayout.heights(
+        boundsHeight: 1060,
+        natural: [199, 304, 400, 60, 155, 38, 110],
+        spacing: spacing,
+        logMinimum: 72,
+        divider: divider,
+        diagMinimum: 112,
+        missionsFloor: 192
+    )
+    let used = heights.reduce(0, +) + spacing * 5 + divider
+    check(used == 1060, "sum \(used)")
+    check(heights[4] < 155 && heights[4] >= 112, "diag shrank to compact range: \(heights[4])")
+    check(heights[2] >= 186, "missions kept room for 2 cards: \(heights[2])")
+    check(heights[3] == 72, "log kept 72 minimum: \(heights[3])")
+
+    // With 0 missions, DIAG stays at full natural height.
+    let idleHeights = CommsSidePanelLayout.heights(
+        boundsHeight: 1060,
+        natural: [199, 304, 42, 60, 155, 38, 110],
+        spacing: spacing,
+        logMinimum: 72,
+        divider: divider,
+        diagMinimum: 112,
+        missionsFloor: 192
+    )
+    check(idleHeights[4] == 155, "idle keeps full diag: \(idleHeights[4])")
+
+    // On a taller display (1409 pt), DIAG stays full even with many missions.
+    let tallHeights = CommsSidePanelLayout.heights(
+        boundsHeight: 1409,
+        natural: [199, 304, 400, 60, 155, 38, 110],
+        spacing: spacing,
+        logMinimum: 72,
+        divider: divider,
+        diagMinimum: 112,
+        missionsFloor: 192
+    )
+    check(tallHeights[4] == 155 && tallHeights[2] == 400, "tall keeps full diag and all missions: \(tallHeights)")
 }
 
 func testSixSectionLayoutNaturalMissions() {
@@ -175,9 +253,9 @@ func testSidePanelMatchesLeftPanelFrame() {
 }
 
 func testRevealDelays() {
-    check(CommsSidePanelMetrics.openDelay(0) == 0 && abs(CommsSidePanelMetrics.openDelay(5) - 0.45) < 1e-9, "open stagger")
-    check(abs(CommsSidePanelMetrics.closeDelay(0) - 0.25) < 1e-9 && CommsSidePanelMetrics.closeDelay(5) == 0, "close order")
-    check(abs(CommsSidePanelMetrics.closeTotal - 0.45) < 1e-9, "close total")
+    check(CommsSidePanelMetrics.openDelay(0) == 0 && abs(CommsSidePanelMetrics.openDelay(6) - 0.54) < 1e-9, "open stagger")
+    check(abs(CommsSidePanelMetrics.closeDelay(0) - 0.30) < 1e-9 && CommsSidePanelMetrics.closeDelay(6) == 0, "close order")
+    check(abs(CommsSidePanelMetrics.closeTotal - 0.50) < 1e-9, "close total")
 }
 
 func testDebriefSitsLeftOfPanel() {

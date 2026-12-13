@@ -41,5 +41,9 @@
   <string>Ready Room listens only while you hold the COMMS hotkey or after you click TALK, and sends what you say to the speech server on this Mac to turn it into text. Browser calls use the microphone only after you allow them.</string>
   <key>NSCameraUsageDescription</key>
   <string>Ready Room uses the camera for video calls in browser tabs only after you allow them.</string>
+  <key>NSLocationUsageDescription</key>
+  <string>Ready Room reads your current Wi-Fi network name (SSID) for the DIAG panel. Your location is never stored or shared.</string>
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <string>Ready Room reads your current Wi-Fi network name (SSID) for the DIAG panel. Your location is never stored or shared.</string>
 </dict>
 </plist>
