@@ -2,7 +2,6 @@ import AppKit
 import Combine
 import CoreText
 import SwiftUI
-import WebKit
 
 /// Ready Room: a transparent LCARS panel pinned to the desktop, with a menu bar item for settings.
 @MainActor
@@ -27,29 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let todoFlyout = TodoFlyoutState()
     private lazy var todoRows = TodoRowsWindow(model: model, flyout: todoFlyout)
     private lazy var todoFlyoutWindow = TodoFlyoutWindow(model: model, state: todoFlyout, rows: todoRows)
-    private lazy var comms = CommsController(app: model, browser: browserStore)
-    private lazy var browserStore: BrowserStore = {
-        // The drawer's own cookies only when asked for; the stable identifier keeps them across launches.
-        let drawer = BrowserDataStore.drawer(separate: model.cfg.browser.separateSession)
-        return BrowserStore(engine: WebKitBrowserEngine(),
-                            drawerEngine: drawer.map { WebKitBrowserEngine(dataStore: $0) },
-                            config: { [weak self] in self?.model.cfg.browser ?? BrowserConfig() },
-                            bookmarksFile: .standard, sessionFile: .standard)
-    }()
-    private lazy var browserRail = BrowserRailFlyout(model: model, store: browserStore)
-    private lazy var browserDrawer = BrowserDrawer(model: model, store: browserStore)
-    /// The drawer's key; id 2, apart from COMMS's hold-to-talk.
-    private let browserHotkey = GlobalHotkey(id: 2)
-    /// What the key was last registered from, and the config watch that re-registers it.
-    private var browserHotkeyConfig: BrowserConfig?
-    private var browserHotkeyWatch: AnyCancellable?
-    private lazy var browserSlot = BrowserSlotWindow(model: model, store: browserStore, rail: browserRail.state) {
-        [weak self] in self?.toggleWebRail()
-    }
+    private lazy var comms = CommsController(app: model)
     private lazy var claudeAuthWindow = ClaudeAuthWindow()
-    /// Links from outside, held until the windows exist: Ready Room can be the default browser.
-    private var pendingLinks: [URL] = []
-    private var launched = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         registerFonts()
@@ -59,34 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         makeWindow()
         makeStatusItem()
         model.start()
-        launched = true
-        if !pendingLinks.isEmpty {
-            openLinks(pendingLinks)
-            pendingLinks = []
-        }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.placeWindow() }
         }
-    }
-
-    /// A link from another app: Ready Room is a browser too. Web pages and files open in the drawer; anything
-    /// else is left to the app that owns its scheme.
-    func application(_ application: NSApplication, open urls: [URL]) {
-        guard launched else {
-            pendingLinks.append(contentsOf: urls)
-            return
-        }
-        openLinks(urls)
-    }
-
-    private func openLinks(_ urls: [URL]) {
-        let openable = urls.filter { url in
-            guard let scheme = url.scheme?.lowercased() else { return false }
-            return url.isFileURL || scheme == "http" || scheme == "https"
-        }
-        guard !openable.isEmpty else { return }
-        for url in openable { browserStore.open(url, in: .drawer) }
-        browserDrawer.show()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -107,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         edit.addItem(.separator())
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Paste", action: #selector(pasteRich(_:)), keyEquivalent: "v").target = self
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
         editItem.submenu = edit
@@ -115,26 +68,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         main.addItem(NSMenuItem(title: "Ready Room", action: nil, keyEquivalent: ""))
         main.addItem(editItem)
         NSApp.mainMenu = main
-    }
-
-    /// ⌘V: the first responder pastes as usual, but in the browser markdown first gets an HTML flavour,
-    /// so a Google Doc pastes it formatted instead of as literal markers.
-    @objc private func pasteRich(_ sender: Any?) {
-        if let web = browserWebView() {
-            BrowserPaste.paste(sender, in: web)
-        } else {
-            NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: sender)
-        }
-    }
-
-    /// The browser page in the responder chain, when the keys are in one.
-    private func browserWebView() -> BrowserWebView? {
-        var responder = NSApp.keyWindow?.firstResponder
-        while let current = responder {
-            if let web = current as? BrowserWebView { return web }
-            responder = current.nextResponder
-        }
-        return nil
     }
 
     private func registerFonts() {
@@ -185,26 +118,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         todoRows.host = w
         _ = todoFlyoutWindow
-        browserSlot.host = w
-        browserSlot.onMove = { [weak self] in self?.relayoutWebRail() }
-        browserStore.onShowDrawer = { [weak self] in self?.browserDrawer.show() }
-        LinkOpener.openInBrowser = { [weak self] url in
-            guard let self, self.model.showBrowser else { return false }
-            self.browserStore.open(url, in: .drawer)
-            self.browserDrawer.show()
-            return true
-        }
-        browserStore.onHideWindow = { [weak self] window in
-            if window == .rail { self?.browserRail.hide() } else { self?.browserDrawer.retract() }
-        }
-        browserStore.onAskDax = { [weak self] tab, selection in
-            self?.comms.sendText(BrowserDaxPrompt.make(tabID: tab.id, url: tab.url, title: tab.title, selectedText: selection))
-        }
-        // config.json is re-read by the model's tick; apply the drawer's key from the value handed over.
-        browserHotkeyWatch = model.$cfg.map(\.browser).removeDuplicates().sink { [weak self] browser in
-            DispatchQueue.main.async { self?.applyBrowserHotkey(browser) }
-        }
-        applyBrowserHotkey(model.cfg.browser)
         comms.onDuckVideo = { [weak self] on, factor in self?.video.setDucked(on, factor: factor) }
         comms.attach(host: w)
         placeWindow()
@@ -230,8 +143,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         video.place()
         plexFlyoutWindow.relayout()
         todoRows.place()
-        browserSlot.place()
-        browserDrawer.place()
         comms.place()
     }
 
@@ -283,21 +194,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(talk)
             menu.addItem(action("New Mission", #selector(newConversation)))
             addDaxChoices(to: menu)
-            menu.addItem(.separator())
-        }
-
-        if model.showBrowser {
-            menu.addItem(action("Web Rail", #selector(toggleWebRail)))
-            let drawer = action("Browser Drawer", #selector(toggleBrowserDrawer))
-            if let key = browserDrawer.state.hotkey { drawer.title += "  (\(key))" }
-            menu.addItem(drawer)
-            if isDefaultBrowser {
-                let item = disabled("Default Browser")
-                item.state = .on
-                menu.addItem(item)
-            } else {
-                menu.addItem(action("Set as Default Browser…", #selector(setDefaultBrowser)))
-            }
             menu.addItem(.separator())
         }
 
@@ -633,74 +529,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func talkToDax() { comms.comms.toggle() }
     @objc private func newConversation() { comms.comms.newConversation() }
     @objc private func newTask() { todoFlyout.open(.new) }
-
-    /// The WEB pill and the menu: the web rail out, or back in.
-    @objc private func toggleWebRail() {
-        guard let y = browserSlot.anchorY, let screen = browserSlot.screen else { return }
-        browserRail.toggle(anchorY: y, on: screen)
-    }
-
-    @objc private func toggleBrowserDrawer() { browserDrawer.toggle() }
-
-    /// Whether macOS would send web links to Ready Room already.
-    private var isDefaultBrowser: Bool {
-        guard let probe = URL(string: "https://fleetdm.com"),
-              let handler = NSWorkspace.shared.urlForApplication(toOpen: probe) else { return false }
-        return handler.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL
-    }
-
-    /// Asks macOS to make Ready Room the default browser. The system asks first, and can refuse a build it
-    /// doesn't trust, so a failure points at System Settings.
-    @objc private func setDefaultBrowser() {
-        let app = Bundle.main.bundleURL
-        Task { @MainActor in
-            do {
-                try await NSWorkspace.shared.setDefaultApplication(at: app, toOpenURLsWithScheme: "http")
-                // The second scheme can hit a Launch Services rate limit when it follows too closely.
-                try await Task.sleep(nanoseconds: 1_000_000_000)
-                do {
-                    try await NSWorkspace.shared.setDefaultApplication(at: app, toOpenURLsWithScheme: "https")
-                } catch {
-                    // One browser setting covers both schemes: https may already be Ready Room.
-                    if !isDefaultBrowser { throw error }
-                }
-            } catch {
-                defaultBrowserFailed(error)
-            }
-        }
-    }
-
-    private func defaultBrowserFailed(_ error: Error) {
-        NSLog("Ready Room: couldn't become the default browser: %@", error.localizedDescription)
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = "Couldn't set Ready Room as the default browser"
-        alert.informativeText = "macOS can refuse to switch for an app it doesn't trust. You can pick it in "
-            + "System Settings › Desktop & Dock › Default web browser.\n\n\(error.localizedDescription)"
-        alert.runModal()
-    }
-
-    /// ⌃⌥B (browser.hotkey) drops or retracts the drawer from anywhere. A config change that touches the key
-    /// or WEB's enabled state re-registers or releases it, without a relaunch.
-    private func applyBrowserHotkey(_ browser: BrowserConfig) {
-        let change = BrowserHotkey.change(from: browserHotkeyConfig, to: browser, registered: browserHotkey.spec)
-        browserHotkeyConfig = browser
-        switch change {
-        case .keep:
-            return
-        case .unregister:
-            browserHotkey.unregister()
-            browserDrawer.state.hotkey = nil
-        case .register(let spec):
-            browserHotkey.onPress = { [weak self] in self?.browserDrawer.toggle() }
-            browserDrawer.state.hotkey = browserHotkey.register(spec) ? spec.display : nil
-        }
-    }
-
-    private func relayoutWebRail() {
-        guard browserRail.isOpen, let y = browserSlot.anchorY, let screen = browserSlot.screen else { return }
-        browserRail.relayout(anchorY: y, on: screen)
-    }
     @objc private func openBacklog() { todoFlyout.open(.backlog) }
     @objc private func openOnDeck() { plexFlyout.toggle() }
     @objc private func toggleWeatherBulletin() { weatherAlertFlyout.toggle() }

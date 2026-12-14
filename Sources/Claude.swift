@@ -429,7 +429,7 @@ enum ClaudeUsageClient {
         req.timeoutInterval = 15
         req.setValue(ClaudeCookies.cookieHeader(sessionKey: sessionKey, url: url, jar: cookies), forHTTPHeaderField: "Cookie")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue(BrowserUserAgent.current, forHTTPHeaderField: "User-Agent")
+        req.setValue(WebUserAgent.current, forHTTPHeaderField: "User-Agent")
         req.setValue("https://claude.ai", forHTTPHeaderField: "Referer")
         req.setValue("https://claude.ai", forHTTPHeaderField: "Origin")
         return req
@@ -613,5 +613,16 @@ enum ClaudeUsageClient {
         }
         if http.statusCode == 401 || http.statusCode == 403 { return .unauthorized }
         return .http(http.statusCode)
+    }
+}
+
+/// Safari's compatibility user agent for claude.ai requests.
+enum WebUserAgent {
+    private static let safariVersion = "27.2"
+    static let current = make(safariVersion: safariVersion)
+
+    static func make(safariVersion: String) -> String {
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+            + "Version/\(safariVersion) Safari/605.1.15"
     }
 }
