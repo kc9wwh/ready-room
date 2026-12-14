@@ -269,8 +269,8 @@ struct MissionCard: View {
             onOpenMissionLog(path)
         } else if link.target.hasPrefix("/") {
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: link.target)])
-        } else if let url = URL(string: link.target), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) {
-            NSWorkspace.shared.open(url)
+        } else if case .web = LinkTarget(link.target) {
+            LinkOpener.open(link.target)
         }
     }
 }

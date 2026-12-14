@@ -614,9 +614,8 @@ struct DaxPanelMissionsSection: View {
             onOpenMissionLog(path)
         } else if link.target.hasPrefix("/") {
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: link.target)])
-        } else if let url = URL(string: link.target), let scheme = url.scheme?.lowercased(),
-                  ["http", "https"].contains(scheme) {
-            NSWorkspace.shared.open(url)
+        } else if case .web = LinkTarget(link.target) {
+            LinkOpener.open(link.target)
         }
     }
 
@@ -768,9 +767,8 @@ struct DaxPanelBodySection: View {
         } else if target.hasPrefix("/") || target.hasPrefix("~") {
             let path = (target as NSString).expandingTildeInPath
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
-        } else if let url = URL(string: target), let scheme = url.scheme?.lowercased(),
-                  ["http", "https"].contains(scheme) {
-            NSWorkspace.shared.open(url)
+        } else if case .web = LinkTarget(target) {
+            LinkOpener.open(target)
         }
     }
 }

@@ -47,6 +47,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         [weak self] in self?.toggleWebRail()
     }
     private lazy var claudeAuthWindow = ClaudeAuthWindow()
+    /// Links from outside, held until the windows exist: Ready Room can be the default browser.
+    private var pendingLinks: [URL] = []
+    private var launched = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         registerFonts()
@@ -56,9 +59,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         makeWindow()
         makeStatusItem()
         model.start()
+        launched = true
+        if !pendingLinks.isEmpty {
+            openLinks(pendingLinks)
+            pendingLinks = []
+        }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.placeWindow() }
         }
+    }
+
+    /// A link from another app: Ready Room is a browser too. Web pages and files open in the drawer; anything
+    /// else is left to the app that owns its scheme.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard launched else {
+            pendingLinks.append(contentsOf: urls)
+            return
+        }
+        openLinks(urls)
+    }
+
+    private func openLinks(_ urls: [URL]) {
+        let openable = urls.filter { url in
+            guard let scheme = url.scheme?.lowercased() else { return false }
+            return url.isFileURL || scheme == "http" || scheme == "https"
+        }
+        guard !openable.isEmpty else { return }
+        for url in openable { browserStore.open(url, in: .drawer) }
+        browserDrawer.show()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -160,6 +188,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         browserSlot.host = w
         browserSlot.onMove = { [weak self] in self?.relayoutWebRail() }
         browserStore.onShowDrawer = { [weak self] in self?.browserDrawer.show() }
+        LinkOpener.openInBrowser = { [weak self] url in
+            guard let self, self.model.showBrowser else { return false }
+            self.browserStore.open(url, in: .drawer)
+            self.browserDrawer.show()
+            return true
+        }
         browserStore.onHideWindow = { [weak self] window in
             if window == .rail { self?.browserRail.hide() } else { self?.browserDrawer.retract() }
         }
@@ -257,6 +291,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let drawer = action("Browser Drawer", #selector(toggleBrowserDrawer))
             if let key = browserDrawer.state.hotkey { drawer.title += "  (\(key))" }
             menu.addItem(drawer)
+            if isDefaultBrowser {
+                let item = disabled("Default Browser")
+                item.state = .on
+                menu.addItem(item)
+            } else {
+                menu.addItem(action("Set as Default Browser…", #selector(setDefaultBrowser)))
+            }
             menu.addItem(.separator())
         }
 
@@ -600,6 +641,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleBrowserDrawer() { browserDrawer.toggle() }
+
+    /// Whether macOS would send web links to Ready Room already.
+    private var isDefaultBrowser: Bool {
+        guard let probe = URL(string: "https://fleetdm.com"),
+              let handler = NSWorkspace.shared.urlForApplication(toOpen: probe) else { return false }
+        return handler.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL
+    }
+
+    /// Asks macOS to make Ready Room the default browser. The system asks first, and can refuse a build it
+    /// doesn't trust, so a failure points at System Settings.
+    @objc private func setDefaultBrowser() {
+        let app = Bundle.main.bundleURL
+        Task { @MainActor in
+            do {
+                try await NSWorkspace.shared.setDefaultApplication(at: app, toOpenURLsWithScheme: "http")
+                // The second scheme can hit a Launch Services rate limit when it follows too closely.
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+                do {
+                    try await NSWorkspace.shared.setDefaultApplication(at: app, toOpenURLsWithScheme: "https")
+                } catch {
+                    // One browser setting covers both schemes: https may already be Ready Room.
+                    if !isDefaultBrowser { throw error }
+                }
+            } catch {
+                defaultBrowserFailed(error)
+            }
+        }
+    }
+
+    private func defaultBrowserFailed(_ error: Error) {
+        NSLog("Ready Room: couldn't become the default browser: %@", error.localizedDescription)
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Couldn't set Ready Room as the default browser"
+        alert.informativeText = "macOS can refuse to switch for an app it doesn't trust. You can pick it in "
+            + "System Settings › Desktop & Dock › Default web browser.\n\n\(error.localizedDescription)"
+        alert.runModal()
+    }
 
     /// ⌃⌥B (browser.hotkey) drops or retracts the drawer from anywhere. A config change that touches the key
     /// or WEB's enabled state re-registers or releases it, without a relaunch.
