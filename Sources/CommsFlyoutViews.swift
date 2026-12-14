@@ -17,8 +17,7 @@ struct CommsFlyoutRoot: View {
         GeometryReader { _ in
             let s = state.scale
             let r = state.panelRect
-            // Reaches back to the flyout window's left edge, which is the COMMS row's right edge.
-            let arm = TodoArm(y: (state.anchorY - r.minY) / s, length: r.minX / s)
+            let arm = TodoArm.make(connector: state.connector, anchorY: state.anchorY, panelMinY: r.minY, scale: s)
             let cfg = comms.config
             ZStack(alignment: .topLeading) {
                 Color.clear
@@ -26,7 +25,8 @@ struct CommsFlyoutRoot: View {
                            meters: cfg.visualizerInFlyout ? .visualizer(cfg.visualizer, viz) : .bars,
                            dock: { comms.switchDisplay(to: .panel) })
                     .flyoutScaled(size: r.size, scale: s)
-                    .modifier(FlyoutGrow(phase: state.phase, rect: r, anchorY: state.anchorY, scale: s))
+                    .modifier(FlyoutGrow(phase: state.phase, rect: r, anchorY: state.anchorY, scale: s,
+                                         armLength: arm.length * s))
             }
             .animation(.easeInOut(duration: 0.25), value: state.panelRect)
         }
@@ -71,6 +71,7 @@ struct CommsLog: View {
     let hint: String?
     /// Exchanges that put something on the ops panel, and how to bring it back.
     var panelMessages: Set<Int> = []
+    var opsFlashing = false
     var onOpenPanel: ((Int) -> Void)? = nil
 
     var body: some View {
@@ -93,7 +94,7 @@ struct CommsLog: View {
                                 }
                                 if panelMessages.contains(e.id), let onOpenPanel {
                                     HStack(spacing: 6) {
-                                        LPill(theme: t, label: "OPS ▸", role: "info") { onOpenPanel(e.id) }
+                                        LPill(theme: t, label: "OPS ▸", role: opsFlashing ? "alert" : "info") { onOpenPanel(e.id) }
                                             .help("What this message put on the ops panel")
                                         Spacer(minLength: 0)
                                     }
@@ -151,6 +152,7 @@ struct CommsStrip: View {
     /// Her voice's spectrum, drawn by `.bars` while she speaks.
     var spectrum: SpectrumMonitor? = nil
     var meters: StripMeters = .bars
+    var opsFlashing = false
     /// The side panel's way back to the ops sub-panel, where an approval is shown in full.
     var onOPS: (() -> Void)? = nil
 
@@ -214,7 +216,7 @@ struct CommsStrip: View {
                 if wordsOnly, let onOPS {
                     // The ops sub-panel shows the whole call and answers it; the side panel points there.
                     HStack(spacing: 6) {
-                        LPill(theme: t, label: "EXPAND ▸", role: "warn") { onOPS() }
+                        LPill(theme: t, label: "EXPAND ▸", role: opsFlashing ? "alert" : "warn") { onOPS() }
                             .help("Open the ops panel: the whole call, and APPROVE or DENY")
                         Spacer(minLength: 0)
                     }

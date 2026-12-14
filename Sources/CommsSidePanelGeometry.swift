@@ -74,6 +74,19 @@ enum DebriefMetrics {
     static let width: CGFloat = 585, connector = LCARSSpec.bridgeGap, barHeight = LCARSSpec.bridgeHeight, gap: CGFloat = 0
     static var windowWidth: CGFloat { width + connector }
 
+    /// Shadow-padded NSWindow frame for a coordinator-assigned right-side pop-out slot.
+    /// `.full` ends flush on the COMMS side panel; `.stubAndCap` leaves room for the 14-pt rounded cap + shadow.
+    static func popoutWindowFrame(for slot: PopoutSlot, scale s: CGFloat, margin: CGFloat = 14) -> CGRect {
+        let m = margin * s
+        let rightExtra: CGFloat
+        switch slot.connector {
+        case .full(let length): rightExtra = length
+        case .stubAndCap: rightExtra = 14 * s + m
+        }
+        return CGRect(x: slot.rect.minX - m, y: slot.rect.minY - m,
+                      width: slot.rect.width + m + rightExtra, height: slot.rect.height + 2 * m)
+    }
+
     static func frame(panel: CGRect, visible: CGRect, scale: CGFloat) -> CGRect {
         let right = panel.minX - gap * scale
         let minLeft = visible.minX + CommsSidePanelMetrics.right * scale

@@ -77,18 +77,22 @@ struct TodoRows: View {
     var body: some View {
         let t = model.theme
         let panel = store.list.panel
-        VStack(alignment: .leading, spacing: 0) {
-            header(t)
-            Color.clear.frame(height: TodoMetrics.gap)
-            ForEach(0..<TodoMetrics.rows, id: \.self) { i in
-                if i < panel.count { row(panel[i], t) } else { emptyRow(t) }
+        PopoutObserver(popouts: model.popouts) {
+            let flashing = model.popouts.isFlashing(.todo)
+            let stub = model.popouts.connector(for: .todo) == .stubAndCap
+            VStack(alignment: .leading, spacing: 0) {
+                header(t, flashing: flashing, stub: stub)
+                Color.clear.frame(height: TodoMetrics.gap)
+                ForEach(0..<TodoMetrics.rows, id: \.self) { i in
+                    if i < panel.count { row(panel[i], t, flashing: flashing, stub: stub) } else { emptyRow(t) }
+                }
             }
+            .modifier(Halo())
+            // The connector bar sits outside the text shadow, so it's shaded exactly like the flyout's half.
+            .background(alignment: .topLeading) { headerBar(t, stub: stub) }
+            // One faint fill behind everything, outside the text shadow, so clicks land.
+            .background(clickCatcher)
         }
-        .modifier(Halo())
-        // The connector bar sits outside the text shadow, so it's shaded exactly like the flyout's half.
-        .background(alignment: .topLeading) { headerBar(t) }
-        // One faint fill behind everything, outside the text shadow, so clicks land.
-        .background(clickCatcher)
     }
 
     /// Where the connector bar leaves the header: from inside the + pill for a new task, from inside
@@ -105,38 +109,56 @@ struct TodoRows: View {
 
     private var headerBarOut: Bool { headerBarStart != nil && flyout.phase != .closed }
 
-    private func headerBar(_ t: Theme) -> some View {
+    private func headerBar(_ t: Theme, stub: Bool) -> some View {
         GeometryReader { g in
             let start = headerBarStart ?? 0
-            Rectangle().fill(t("pillNow"))
-                .frame(width: headerBarOut ? max(0, g.size.width - start + 4) : 0, height: FlyoutWindow.barHeight)
-                .modifier(Raised())
-                .offset(x: start, y: (TodoMetrics.headerHeight - FlyoutWindow.barHeight) / 2)
+            if headerBarOut {
+                if stub {
+                    LSegmentShape(first: false, last: true, radius: FlyoutWindow.barHeight / 2)
+                        .fill(t("pillNow"))
+                        .frame(width: 14, height: FlyoutWindow.barHeight)
+                        .modifier(Raised())
+                        .offset(x: max(0, g.size.width - 14),
+                                y: (TodoMetrics.headerHeight - FlyoutWindow.barHeight) / 2)
+                } else {
+                    Rectangle().fill(t("pillNow"))
+                        .frame(width: max(0, g.size.width - start + 4), height: FlyoutWindow.barHeight)
+                        .modifier(Raised())
+                        .offset(x: start, y: (TodoMetrics.headerHeight - FlyoutWindow.barHeight) / 2)
+                }
+            }
         }
     }
 
-    private func header(_ t: Theme) -> some View {
+    private func header(_ t: Theme, flashing: Bool, stub: Bool) -> some View {
         let barOut = headerBarOut
         let backlogOpen = flyout.target == .backlog || { if case .backlogDetail = flyout.target { return true }; return false }()
+        let newFlash = flashing && flyout.lastRequested == .new
+        let backlogFlash = flashing && (flyout.lastRequested == .backlog || {
+            if case .backlogDetail? = flyout.lastRequested { return true }; return false
+        }())
         return HStack(spacing: 4) {
             LGroup(theme: t, items: [
-                LGroupItem("+", role: "pillNext", alwaysLit: true, width: Self.headerPlusWidth,
+                LGroupItem("+", role: newFlash ? "alert" : "pillNext", alwaysLit: true, width: Self.headerPlusWidth,
                            font: .system(size: 16, weight: .heavy)) { flyout.toggle(.new) },
-                LGroupItem("BACKLOG \(store.list.openCount)", role: "pillNow") { flyout.toggle(.backlog) },
-            ], selected: backlogOpen ? 1 : nil, height: 20, unlitRole: "pill")
+                LGroupItem("BACKLOG \(store.list.openCount)", role: backlogFlash ? "alert" : "pillNow") { flyout.toggle(.backlog) },
+            ], selected: (backlogOpen || backlogFlash) ? 1 : nil, height: 20, unlitRole: "pill")
             .help(backlogOpen ? "Every task" : "New task or every task")
             Spacer(minLength: 4)
             Text("PINNED \(store.list.pinnedCount)/\(TodoLimits.maxPinned)").font(lfont(12)).tracking(0.8).foregroundColor(t("dim"))
-                .opacity(barOut ? 0 : 1)
+                .opacity(barOut && !stub ? 0 : 1)
         }
         .frame(height: TodoMetrics.headerHeight)
     }
 
-    private func row(_ item: TodoItem, _ t: Theme) -> some View {
+    private func row(_ item: TodoItem, _ t: Theme, flashing: Bool, stub: Bool) -> some View {
         let selected = flyout.target == .detail(item.id)
+        let rowFlash = flashing && flyout.lastRequested == .detail(item.id)
+        let showStub = selected && stub && flyout.phase != .closed
         return HStack(spacing: 8) {
             Button { complete(item) } label: {
-                LPill(theme: t, label: item.priority.letter, role: priorityRole(item.priority), height: 20, width: 34)
+                LPill(theme: t, label: item.priority.letter,
+                      role: rowFlash ? "alert" : priorityRole(item.priority), height: 20, width: 34)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressDim())
@@ -145,12 +167,21 @@ struct TodoRows: View {
                 HStack(spacing: 8) {
                     Text(item.title.uppercased())
                         .font(lfont(15))
-                        .foregroundColor(selected ? t("accent") : t("text"))
+                        .foregroundColor(rowFlash ? t("alert") : selected ? t("accent") : t("text"))
                         .lineLimit(1).truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let (text, color) = dueText(item, now: model.now, t: t) {
-                        Text(text).font(lfont(12)).foregroundColor(color).fixedSize()
+                        Text(text).font(lfont(12)).foregroundColor(rowFlash ? t("alert") : color).fixedSize()
                     }
+                    if showStub {
+                        LSegmentShape(first: false, last: true, radius: FlyoutWindow.barHeight / 2)
+                            .fill(Color(hex: priorityHex(item.priority, t)))
+                            .frame(width: 14, height: FlyoutWindow.barHeight)
+                    }
+                }
+                .padding(.horizontal, rowFlash ? 4 : 0)
+                .background {
+                    if rowFlash { RoundedRectangle(cornerRadius: 4).fill(t("alert").opacity(0.22)) }
                 }
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())

@@ -16,7 +16,8 @@ struct MissionLogsFlyoutRoot: View {
             ZStack(alignment: .topLeading) {
                 Color.clear
                 if state.drawn {
-                    let arm = TodoArm(y: (state.anchorY - r.minY) / s, length: (g.size.width - r.maxX) / s)
+                    let arm = TodoArm.make(connector: state.connector, anchorY: state.anchorY,
+                                           panelMinY: r.minY, scale: s)
                     MissionLogsPane(model: model, state: state, arm: arm)
                         .flyoutScaled(size: r.size, scale: s)
                         .modifier(FlyoutGrow(phase: state.phase, rect: r, anchorY: state.anchorY, scale: s,

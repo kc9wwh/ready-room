@@ -96,9 +96,12 @@ struct TodoPanelFrame<Content: View>: View {
 
     /// The bridge: from what opened the panel into the middle of the rail.
     private func armBar(_ arm: TodoArm, hex: String) -> some View {
-        Color.clear
+        let shape = LSegmentShape(first: arm.detachedCap && !armTrailing,
+                                  last: arm.detachedCap && armTrailing,
+                                  radius: FlyoutWindow.barHeight / 2)
+        return Color.clear
             .frame(width: arm.length + rail / 2, height: FlyoutWindow.barHeight)
-            .surface(theme, hex)
+            .surface(theme, hex, shape)
             .offset(x: armTrailing ? arm.length : -arm.length, y: arm.y - FlyoutWindow.barHeight / 2)
     }
 

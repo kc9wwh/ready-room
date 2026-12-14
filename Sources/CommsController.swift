@@ -38,10 +38,15 @@ final class CommsController {
     private let sidePanelState = CommsSidePanelState()
     private var sidePanel: CommsSidePanelWindow?
     private var sidePanelShown = false
+    private weak var hostWindow: NSWindow?
     private let debriefPanelState = CommsSidePanelState()
     private var debriefWindow: CommsSidePanelWindow?
+    private var debriefSlot: PopoutSlot?
+    private var debriefShown = false
     private let daxPanelState = CommsSidePanelState()
     private var daxPanelWindow: CommsSidePanelWindow?
+    private var daxOpsSlot: PopoutSlot?
+    private var daxPanelShown = false
     /// The one TUI pane: every shell tab lives in this flyout, sharing its window and pin.
     private var terminalFlyout: TerminalFlyoutWindow?
     /// The pane's state, mirrored onto the QUICK pill.
@@ -230,6 +235,7 @@ final class CommsController {
 
     /// Once the panel window exists: place the row, make both surfaces, and follow config changes.
     func attach(host: NSWindow) {
+        self.hostWindow = host
         slot.host = host
         let flyoutWindow = CommsFlyoutWindow(model: app, comms: comms, state: flyout, slot: slot, spectrum: spectrum, viz: viz)
         flyoutWindow.onShownChange = { [weak self] in self?.updateViz() }
@@ -265,6 +271,9 @@ final class CommsController {
                                       layer: .underlay),
             width: DebriefMetrics.windowWidth,
             frame: { [weak self] screen, visible, scale in
+                if let slot = self?.debriefSlot {
+                    return DebriefMetrics.popoutWindowFrame(for: slot, scale: scale)
+                }
                 let panel = self?.sidePanelFrame(screen: screen, visible: visible, scale: scale)
                     ?? CommsSidePanelMetrics.frame(in: visible, scale: scale)
                 return DebriefMetrics.frame(panel: panel, visible: visible, scale: scale)
@@ -280,6 +289,9 @@ final class CommsController {
             glass: daxPanelRoot(.underlay),
             width: DaxPanelMetrics.windowWidth,
             frame: { [weak self] screen, visible, scale in
+                if let slot = self?.daxOpsSlot {
+                    return DebriefMetrics.popoutWindowFrame(for: slot, scale: scale)
+                }
                 let panel = self?.sidePanelFrame(screen: screen, visible: visible, scale: scale)
                     ?? CommsSidePanelMetrics.frame(in: visible, scale: scale)
                 return DaxPanelMetrics.frame(panel: panel, visible: visible, scale: scale)
@@ -288,12 +300,6 @@ final class CommsController {
         daxPanelWindow.growPhases = true
         daxPanelWindow.onCancel = { [weak daxPanel] in daxPanel?.close() }
         self.daxPanelWindow = daxPanelWindow
-        // Opening the ops panel clears the other surfaces that share the left slot; a new approval counts as opening.
-        daxPanel.onOpened = { [weak self] in
-            self?.debrief.close()
-            self?.minimizeTerminals()
-            self?.closeMissionLogs()
-        }
         // New panel content is filed under the exchange in flight, for its LOG pill.
         daxPanel.messageID = { [weak comms] in comms?.currentExchange }
         // ALWAYS ALLOW on a mission card or its debrief: save the rule once the question is approved.
@@ -301,6 +307,7 @@ final class CommsController {
         // The row's only move hook: the flyout follows the row, and the side panel the column's screen and scale.
         slot.onMove = { [weak self] in
             guard let self else { return }
+            self.updatePopoutStrip()
             self.flyoutWindow?.relayout()
             self.syncSurfaces(open: self.comms.isOpen)
             self.relayoutTerminal()
@@ -315,6 +322,7 @@ final class CommsController {
         layoutWatch = app.$cfg.sink { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.updatePopoutStrip()
                 self.syncSurfaces(open: self.comms.isOpen)
                 self.relayoutTerminal()
                 self.relayoutMissionLogs()
@@ -344,7 +352,11 @@ final class CommsController {
         ).sink { [weak self] onScreen, specsConfig in
             DispatchQueue.main.async { self?.specs.setActive(onScreen, config: specsConfig) }
         }
-        daxOpenWatch = daxPanel.$isOpen.removeDuplicates().sink { [weak self] _ in
+        daxOpenWatch = Publishers.CombineLatest3(
+            daxPanel.$isOpen.removeDuplicates(),
+            daxPanel.$payload.map { $0?.id }.removeDuplicates(),
+            daxPanel.$pendingApprovals.map(\.isEmpty).removeDuplicates()
+        ).sink { [weak self] _ in
             DispatchQueue.main.async { self?.syncDaxPanel() }
         }
         // A new or resolved approval, from Dax or a mission: rebuild the queue once the value is stored.
@@ -375,7 +387,23 @@ final class CommsController {
     /// After wake, mlx-audio gets a moment to come back before the look.
     private static let wakeDelay: TimeInterval = 5
 
-    func place() { slot.place() }
+    func place() {
+        slot.place()
+        updatePopoutStrip()
+    }
+
+    var sidePanelScreenFrame: CGRect? {
+        guard sidePanelShown, let screen = columnScreen else { return nil }
+        return sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: CGFloat(app.cfg.scale))
+    }
+
+    private func updatePopoutStrip() {
+        guard let screen = columnScreen else { return }
+        let scale = CGFloat(app.cfg.scale)
+        let leftFrame = hostWindow?.frame ?? slot.frame ?? .zero
+        app.popouts.updateStrip(leftColumn: leftFrame, rightComms: sidePanelScreenFrame,
+                                visible: screen.visibleFrame, scale: scale)
+    }
 
     var enabled: Bool { app.cfg.dax.enabled }
     var hotkeyDisplay: String? { hotkey.spec?.display }
@@ -416,10 +444,9 @@ final class CommsController {
 
     /// The QUICK TUI pill: opens the pane, restores it, or shrinks it. Its tabs keep running either way.
     private func openTerminal() {
-        debrief.close()
-        daxPanel.close()
         guard let screen = columnScreen,
               let tuiCenter = sidePanelState.tuiAnchorY else { return }
+        updatePopoutStrip()
         let scale = CGFloat(app.cfg.scale)
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let screenY = panel.maxY - tuiCenter * scale
@@ -430,11 +457,16 @@ final class CommsController {
             // Showing already: this tap shrinks the panel back into the sidebar; every tab keeps running.
             terminalFlyout?.minimize()
         case .restore:
-            terminalFlyout?.open(commsPanel: panel, tuiAnchorY: screenY, on: screen)
+            if terminalFlyout?.open(commsPanel: panel, tuiAnchorY: screenY, on: screen) != true {
+                terminalSessions.minimized()
+            }
         case .start:
             let flyout = makeTerminalFlyout()
             terminalFlyout = flyout
-            flyout.open(commsPanel: panel, tuiAnchorY: screenY, on: screen)
+            if !flyout.open(commsPanel: panel, tuiAnchorY: screenY, on: screen) {
+                terminalFlyout = nil
+                terminalSessions.ended()
+            }
         }
         syncQuickTerminals()
     }
@@ -513,6 +545,7 @@ final class CommsController {
     /// Where the MISSION LOGS pop-out goes, making it when there's no window yet; it takes the left slot.
     private func missionLogsTarget() -> (flyout: MissionLogsFlyoutWindow, panel: CGRect, anchor: CGFloat, screen: NSScreen)? {
         guard let screen = columnScreen else { return nil }
+        updatePopoutStrip()
         let scale = CGFloat(app.cfg.scale)
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let anchor = sidePanelState.missionLogsAnchorY.map { panel.maxY - $0 * scale } ?? panel.midY
@@ -520,8 +553,6 @@ final class CommsController {
             missionLogsFlyout = MissionLogsFlyoutWindow(model: app, root: missions.missionsRoot)
         }
         guard let flyout = missionLogsFlyout else { return nil }
-        debrief.close()
-        daxPanel.close()
         return (flyout, panel, anchor, screen)
     }
 
@@ -594,12 +625,14 @@ final class CommsController {
         guard let sidePanel else { return }
         if open && comms.config.display == .panel || missionsShowing, app.showComms, let screen = columnScreen {
             sidePanelShown = true
+            updatePopoutStrip()
             refloat(state: floatState)
             // Never takes the keyboard, so the hotkey doesn't pull focus from the app you're typing in. Called on
             // every move, config change and isOpen publish; a repeat at the same place and scale does nothing.
             sidePanel.show(on: screen, scale: CGFloat(app.cfg.scale))
         } else {
             sidePanelShown = false
+            updatePopoutStrip()
             refloat(state: floatState)
             sidePanel.hide()
             debrief.close()
@@ -614,30 +647,114 @@ final class CommsController {
 
     private func syncDebrief(openID: String?) {
         guard let debriefWindow else { return }
-        if openID != nil {
-            minimizeTerminals()
-            closeMissionLogs()
-            daxPanel.close()
-        }
-        let shown = sidePanelShown && openID != nil
-        refloatDebrief(open: shown, state: debriefFloatState)
-        if shown, let screen = columnScreen {
-            debriefWindow.show(on: screen, scale: CGFloat(app.cfg.scale))
-        } else {
+        let wantShown = sidePanelShown && openID != nil
+        guard wantShown, let id = openID, let screen = columnScreen else {
+            debriefShown = false
+            debriefSlot = nil
+            app.popouts.close(.debrief)
+            refloatDebrief(open: false, state: debriefFloatState)
             debriefWindow.hide()
+            updateViz()
+            return
         }
+        updatePopoutStrip()
+        let scale = CGFloat(app.cfg.scale)
+        let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
+        let anchorY = sidePanelState.missionCardCenters[id].map { panel.maxY - $0 * scale } ?? panel.midY
+        let entry = PopoutCoordinator.Entry(
+            id: .debrief,
+            side: .right,
+            anchorY: anchorY,
+            preferredSize: CGSize(width: DebriefMetrics.width * scale, height: 640 * scale),
+            minSize: CGSize(width: 400 * scale, height: 390 * scale),
+            anchorAlign: .fromTop(135 * scale),
+            applySlot: { [weak self] popoutSlot in
+                guard let self, let win = self.debriefWindow else { return }
+                let s = CGFloat(self.app.cfg.scale)
+                self.debriefSlot = popoutSlot
+                self.debriefPanelState.slotManaged = true
+                self.debriefPanelState.connector = popoutSlot.connector
+                self.debriefPanelState.connectorAnchorY = (popoutSlot.rect.maxY - popoutSlot.connectorY) / max(s, 0.01)
+                if self.debriefShown, let scr = self.columnScreen {
+                    win.show(on: scr, scale: s)
+                }
+            }
+        )
+        if app.popouts.openOrUpdate(entry) == nil {
+            debriefShown = false
+            debriefSlot = nil
+            refloatDebrief(open: false, state: debriefFloatState)
+            debrief.close()
+            updateViz()
+            return
+        }
+        debriefShown = true
+        refloatDebrief(open: true, state: debriefFloatState)
+        debriefWindow.show(on: screen, scale: scale)
         updateViz()
+    }
+
+    private func daxOpsAnchorY(panel: CGRect, scale: CGFloat) -> CGFloat {
+        if let payload = daxPanel.payload, payload.kind == .dispatch,
+           let id = payload.missionIDs.first,
+           let cardCenter = sidePanelState.missionCardCenters[id] {
+            return panel.maxY - cardCenter * scale
+        }
+        if let opsCenter = sidePanelState.opsAnchorY {
+            return panel.maxY - opsCenter * scale
+        }
+        return panel.maxY - 220 * scale
     }
 
     /// Shows or hides the ops sub-panel with its model's open state, beside the side panel.
     private func syncDaxPanel() {
         guard let daxPanelWindow else { return }
-        let shown = sidePanelShown && daxPanel.isOpen
-        if shown, let screen = columnScreen {
-            daxPanelWindow.show(on: screen, scale: CGFloat(app.cfg.scale))
-        } else {
+        let wantShown = sidePanelShown && daxPanel.isOpen
+        guard wantShown, let screen = columnScreen else {
+            daxPanelShown = false
+            daxOpsSlot = nil
+            app.popouts.close(.daxOps)
             daxPanelWindow.hide()
+            refloatOps()
+            return
         }
+        updatePopoutStrip()
+        let scale = CGFloat(app.cfg.scale)
+        let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
+        let anchorY = daxOpsAnchorY(panel: panel, scale: scale)
+        let hasRichBody = daxPanel.hasPendingApprovals || {
+            guard let p = daxPanel.payload else { return false }
+            return !p.fields.isEmpty || !p.checklist.isEmpty || !p.items.isEmpty || !p.links.isEmpty || !p.missionIDs.isEmpty
+        }()
+        let prefH: CGFloat = (hasRichBody ? 460 : 320) * scale
+        let entry = PopoutCoordinator.Entry(
+            id: .daxOps,
+            side: .right,
+            anchorY: anchorY,
+            preferredSize: CGSize(width: DaxPanelMetrics.width * scale, height: prefH),
+            minSize: CGSize(width: 360 * scale, height: 240 * scale),
+            anchorAlign: .fromTop(75 * scale),
+            applySlot: { [weak self] popoutSlot in
+                guard let self, let win = self.daxPanelWindow else { return }
+                let s = CGFloat(self.app.cfg.scale)
+                self.daxOpsSlot = popoutSlot
+                self.daxPanelState.slotManaged = true
+                self.daxPanelState.connector = popoutSlot.connector
+                self.daxPanelState.connectorAnchorY = (popoutSlot.rect.maxY - popoutSlot.connectorY) / max(s, 0.01)
+                if self.daxPanelShown, let scr = self.columnScreen {
+                    win.show(on: scr, scale: s)
+                }
+            }
+        )
+        if app.popouts.openOrUpdate(entry) == nil {
+            daxPanelShown = false
+            daxOpsSlot = nil
+            daxPanel.close()
+            refloatOps()
+            return
+        }
+        daxPanelShown = true
+        daxPanelWindow.show(on: screen, scale: scale)
         refloatOps()
     }
 

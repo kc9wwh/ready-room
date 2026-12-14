@@ -28,17 +28,40 @@ struct DebriefDisplayRoot: View {
             let s = state.scale
             let totalW = geo.size.width / s
             let totalH = geo.size.height / s
-            let connector = min(DebriefMetrics.connector, totalW)
-            let panelW = max(0, totalW - connector)
             let activeID = debrief.openID ?? debrief.displayedID
 
             if let m = missions.missions.first(where: { $0.id == activeID }) {
-                DebriefPanel(theme: t, cfg: cfg, mission: m, debrief: debrief, missions: missions,
-                             viz: viz, kind: comms.config.visualizer, state: state,
-                             panelWidth: panelW, connector: connector,
-                             anchorY: sidePanelState.missionCardCenters[m.id])
-                    .frame(width: totalW, height: totalH, alignment: .topLeading)
-                    .scaleEffect(s, anchor: .topLeading)
+                if state.slotManaged {
+                    let margin = Reveal.margin
+                    let connLen: CGFloat = {
+                        switch state.connector {
+                        case .full(let len): return len / max(s, 0.01)
+                        case .stubAndCap: return TodoArm.detachedCapLength
+                        }
+                    }()
+                    let rightPad: CGFloat = state.connector == .stubAndCap ? margin : 0
+                    let panelW = max(0, totalW - margin - connLen - rightPad)
+                    let panelH = max(0, totalH - 2 * margin)
+                    let anchor = state.connectorAnchorY ?? panelH / 2
+                    DebriefPanel(theme: t, cfg: cfg, mission: m, debrief: debrief, missions: missions,
+                                 viz: viz, kind: comms.config.visualizer, state: state,
+                                 panelWidth: panelW, connector: connLen,
+                                 connectorStyle: state.connector, anchorY: anchor)
+                        .frame(width: panelW + connLen, height: panelH, alignment: .topLeading)
+                        .offset(x: margin, y: margin)
+                        .frame(width: totalW, height: totalH, alignment: .topLeading)
+                        .scaleEffect(s, anchor: .topLeading)
+                } else {
+                    let connector = min(DebriefMetrics.connector, totalW)
+                    let panelW = max(0, totalW - connector)
+                    DebriefPanel(theme: t, cfg: cfg, mission: m, debrief: debrief, missions: missions,
+                                 viz: viz, kind: comms.config.visualizer, state: state,
+                                 panelWidth: panelW, connector: connector,
+                                 connectorStyle: .full(length: connector * s),
+                                 anchorY: sidePanelState.missionCardCenters[m.id])
+                        .frame(width: totalW, height: totalH, alignment: .topLeading)
+                        .scaleEffect(s, anchor: .topLeading)
+                }
             }
         }
         .environment(\.colorScheme, .dark)
@@ -59,6 +82,7 @@ private struct DebriefPanel: View {
     @ObservedObject var state: CommsSidePanelState
     let panelWidth: CGFloat
     let connector: CGFloat
+    var connectorStyle: PopoutConnector = .full(length: LCARSSpec.bridgeGap)
     let anchorY: CGFloat?
     @Environment(\.glassLayer) private var layer
 
@@ -87,13 +111,15 @@ private struct DebriefPanel: View {
                 if let team = blocks.team, let log = blocks.log {
                     DebriefShell(theme: t, cfg: cfg, team: proxy[team], log: proxy[log], anchorY: anchorY,
                                  windowRight: panelWidth + connector, inset: inset,
-                                 teamHex: debriefHex(debrief.state, t), text: text, hidden: hidden) {
+                                 teamHex: debriefHex(debrief.state, t), text: text,
+                                 connectorStyle: connectorStyle, hidden: hidden) {
                         debrief.close()
                     }
                 }
             }
         }
-        .modifier(DebriefReveal(phase: state.phase, panelWidth: panelWidth, connector: connector, anchorY: anchorY))
+        .modifier(DebriefReveal(phase: state.phase, panelWidth: panelWidth, connector: connector,
+                                anchorY: anchorY, detachedCap: connectorStyle == .stubAndCap))
     }
 }
 
@@ -148,6 +174,7 @@ private struct DebriefReveal: ViewModifier {
     let panelWidth: CGFloat
     let connector: CGFloat
     let anchorY: CGFloat?
+    var detachedCap = false
 
     func body(content: Content) -> some View {
         let m = Reveal.margin
@@ -158,8 +185,9 @@ private struct DebriefReveal: ViewModifier {
                 let h = g.size.height
                 let barY = anchorY ?? h / 2
                 let open = phase == .open
+                let rightPad = detachedCap ? m : 0
                 Rectangle()
-                    .frame(width: phase == .closed ? 0 : (open ? totalW + m : connector),
+                    .frame(width: phase == .closed ? 0 : (open ? totalW + m + rightPad : connector + rightPad),
                            height: open ? h + 2 * m : barH + 2 * m)
                     .offset(x: phase == .closed ? totalW : (open ? -m : panelWidth),
                             y: open ? -m : barY - barH / 2 - m)

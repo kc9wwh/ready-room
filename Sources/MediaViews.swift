@@ -64,6 +64,7 @@ struct MediaSlotLayout: Layout {
 
 struct MediaPanel: View {
     @ObservedObject var model: Model
+    var deckStub = false
 
     var body: some View {
         let p = model.mediaExpansion
@@ -82,6 +83,14 @@ struct MediaPanel: View {
             VideoSlot(model: model)
                 .opacity(p)
                 .layoutValue(key: MediaSlotKind.self, value: 1)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if deckStub {
+                LSegmentShape(first: false, last: true, radius: FlyoutWindow.barHeight / 2)
+                    .fill(model.theme("pillNext"))
+                    .frame(width: 14, height: FlyoutWindow.barHeight)
+                    .padding(.bottom, 12)
+            }
         }
         .clipped()
     }

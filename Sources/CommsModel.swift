@@ -130,10 +130,8 @@ final class CommsModel: ObservableObject {
     /// What she's doing while she works, from her latest tool call ("SEARCHING SLACK"); nil once she's
     /// writing her answer, and between turns.
     @Published private(set) var activity: String?
-    /// A pinned panel doesn't close by itself.
-    @Published var pinned = false {
-        didSet { pinned ? cancelAutoClose() : scheduleAutoClose() }
-    }
+    /// A pinned flyout drops back onto the desktop when idle instead of floating above other apps.
+    @Published var pinned = false
 
     /// Replies are shown, not spoken. Resets at launch, and on moving to the flyout, which has no MUTE to show it.
     /// Muting while she talks stops her at once.
@@ -143,13 +141,11 @@ final class CommsModel: ObservableObject {
     /// DOCK / POP OUT: the app writes dax.display; the model doesn't write config itself.
     var onSwitchDisplay: ((DaxDisplay) -> Void)?
 
-    /// Switching surface while it's out keeps the turn and the questions; only the auto-close rule changes.
+    /// Switching surface while it's out keeps the turn and the questions.
     var config: DaxConfig {
         didSet {
             guard config.display != oldValue.display else { return }
             if config.display == .flyout { muted = false }
-            guard isOpen else { return }
-            if config.display == .flyout { scheduleAutoClose() } else { cancelAutoClose() }
         }
     }
     var isPanelMode: Bool { config.display == .panel }
@@ -176,7 +172,6 @@ final class CommsModel: ObservableObject {
     private var turnID = 0
     private var turnTask: Task<Void, Never>?
     private var revealWork: DispatchWorkItem?
-    private var closeWork: DispatchWorkItem?
     private var nextExchangeID = 0
     /// The exchange of the turn in flight, once it exists. Read by the ops panel to tie its content to a message.
     private(set) var currentExchange: Int?
@@ -246,7 +241,6 @@ final class CommsModel: ObservableObject {
     func sendText(_ text: String) {
         let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard canTalk, !said.isEmpty else { return }
-        cancelAutoClose()
         notice = nil
         if state.isBusy || state == .listening { cutIn() }
         onTurnStarts?()
@@ -273,7 +267,6 @@ final class CommsModel: ObservableObject {
         stopTurn()
         hold = HoldToTalk()
         revealWork?.cancel()
-        cancelAutoClose()
         notice = nil
         state = .standby
         setFocus(false)
@@ -320,7 +313,6 @@ final class CommsModel: ObservableObject {
             if isPanelMode { hide() } else if state.isBusy || state == .listening { hide() } else { close() }
         } else {
             open()
-            if !isPanelMode { scheduleAutoClose() }
         }
     }
 
@@ -338,9 +330,8 @@ final class CommsModel: ObservableObject {
         open()
     }
 
-    /// Another flyout opened: put the panel away, but let the turn carry on.
+    /// Put the panel away, letting any turn in progress carry on.
     func hide() {
-        cancelAutoClose()
         isOpen = false
         onHide?()
     }
@@ -359,7 +350,6 @@ final class CommsModel: ObservableObject {
 
     private func beginListening(revealAfter delay: TimeInterval) {
         guard !state.isBusy, state != .listening else { return }
-        cancelAutoClose()
         notice = nil
         switch recorder.access {
         case .denied:
@@ -377,7 +367,6 @@ final class CommsModel: ObservableObject {
                 guard self.notice == Self.micPrompt, self.state == .standby else { return }
                 if granted {
                     self.notice = "MICROPHONE ALLOWED · TALK AGAIN"
-                    self.scheduleAutoClose()
                 } else {
                     self.notice = nil
                     self.fail(CommsProblem(title: "NO MICROPHONE ACCESS",
@@ -421,7 +410,6 @@ final class CommsModel: ObservableObject {
         recorder.cancel()
         level = 0
         state = .standby
-        if isOpen { scheduleAutoClose() }
         setFocus(false)
     }
 
@@ -434,7 +422,7 @@ final class CommsModel: ObservableObject {
             notice = "TOO SHORT · HOLD TO TALK"
             state = .standby
             setFocus(false)
-            return scheduleAutoClose()
+            return
         }
         open()
         setFocus(true)
@@ -513,7 +501,6 @@ final class CommsModel: ObservableObject {
             currentExchange = nil
             state = denials.isEmpty ? .standby : .needsApproval(denials)
             setFocus(false)
-            if denials.isEmpty { scheduleAutoClose() }
         } catch {
             guard isCurrent(id) else { return }
             fail(Self.problem(for: error, config: config))
@@ -704,32 +691,12 @@ final class CommsModel: ObservableObject {
         state = .error(problem)
         open()
         setFocus(false)
-        scheduleAutoClose()
     }
 
     // MARK: Panel and audio focus
 
     private func open() {
-        cancelAutoClose()
         isOpen = true
-    }
-
-    private func scheduleAutoClose() {
-        cancelAutoClose()
-        guard isOpen, !pinned, !isPanelMode, config.autoCloseSeconds > 0 else { return }
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, !self.pinned, !self.state.isBusy, self.state != .listening else { return }
-            if case .needsApproval = self.state { return }
-            self.isOpen = false
-            self.notice = nil
-        }
-        closeWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + config.autoCloseSeconds, execute: work)
-    }
-
-    private func cancelAutoClose() {
-        closeWork?.cancel()
-        closeWork = nil
     }
 
     private func setFocus(_ on: Bool) {

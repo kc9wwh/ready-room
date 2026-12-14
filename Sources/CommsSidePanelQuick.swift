@@ -8,6 +8,8 @@ struct QuickAccessButtons: View {
     let theme: Theme
     var status: QuickTerminalStatus = .idle
     var tabCount = 0
+    var flashing = false
+    var connector: PopoutConnector? = nil
     var onQuickTerminal: () -> Void = {}
     @Environment(\.glassLayer) private var glassLayer
 
@@ -34,7 +36,8 @@ struct QuickAccessButtons: View {
     private var tui: LGroupItem {
         // Typed apart: CI's compiler can't infer `48 + (cond ? 14 : 0)` as a CGFloat.
         let width: CGFloat = tabCount > 1 ? 62 : 48
-        return LGroupItem(CommsSidePanelChrome.tuiLabel(tabs: tabCount), role: CommsSidePanelChrome.quickRole(status),
+        let role = flashing ? "alert" : CommsSidePanelChrome.quickRole(status)
+        return LGroupItem(CommsSidePanelChrome.tuiLabel(tabs: tabCount), role: role,
                           alwaysLit: true, width: width) { onQuickTerminal() }
     }
 
@@ -42,9 +45,16 @@ struct QuickAccessButtons: View {
     @ViewBuilder
     private var bridge: some View {
         if status == .open {
-            Rectangle().fill(theme("pillNow"))
-                .frame(width: 20, height: LCARSSpec.bridgeHeight)
-                .offset(x: -8)
+            if connector == .stubAndCap {
+                LSegmentShape(first: true, last: false, radius: LCARSSpec.bridgeHeight / 2)
+                    .fill(theme("pillNow"))
+                    .frame(width: 14, height: LCARSSpec.bridgeHeight)
+                    .offset(x: -4)
+            } else {
+                Rectangle().fill(theme("pillNow"))
+                    .frame(width: 20, height: LCARSSpec.bridgeHeight)
+                    .offset(x: -8)
+            }
         }
     }
 

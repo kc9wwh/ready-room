@@ -524,6 +524,7 @@ MainActor.assumeIsolated {
     renderMissionScenes(model: model, spectrum: spectrum, opened: opened, out: out)
     renderMissionLogScenes(model: model, out: out)
     renderOpsScenes(model: model, spectrum: spectrum, opened: opened, out: out)
+    renderMultiPopoutScene(model: model, spectrum: spectrum, opened: opened, out: out)
     // Offline terminal renders preview the glass flyout over the bright stand-in wallpaper.
     model.cfg.glass = GlassStyle(on: true, tint: GlassStyle.defaultTint)
     // Representative screen inside the right-rail frame with a connector.
@@ -853,4 +854,197 @@ func renderOps(_ name: String, model: Model, spectrum: SpectrumMonitor, opened: 
     render(SidePanelScene(model: model, comms: comms, state: state, viz: viz, missions: missions, daxPanel: dax),
            width: SidePanelScene.width, height: SidePanelScene.height, crop: SidePanelScene.height, scale: 2,
            to: "\(out)/\(name).png")
+}
+
+/// Simultaneous multi-popout desktop scene laid out with `PopoutLayout.solve(...)`, demonstrating vertical
+/// stacking, clear Lane-1 full bridges, blocked Lane-1 `.stubAndCap` rounded stubs/caps, and zero overlap.
+struct MultiPopoutScene: View {
+    let model: Model
+    let comms: CommsModel
+    let todoState: TodoFlyoutState
+    let weatherState: WeatherAlertFlyoutState
+    let weatherAudio: WeatherAudioPlayer
+    let weatherAlert: WxAlert
+    let sidePanelState: CommsSidePanelState
+    let sideViz: VizDriver
+    let missions: MissionControl
+    let daxPanel: DaxPanelModel
+    let daxState: CommsSidePanelState
+    let logsState: MissionLogsFlyoutState
+    let slots: [PopoutID: PopoutSlot]
+
+    static let width: CGFloat = 1920
+    static let height: CGFloat = 1160
+    static let colWidth: CGFloat = 360
+    static let sideWidth: CGFloat = CommsSidePanelMetrics.width
+
+    var body: some View {
+        let h = Self.height
+        ZStack(alignment: .topLeading) {
+            LinearGradient(colors: [Color(hex: "#101828"), Color(hex: "#1E3A4C")],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            RootView(model: model)
+                .frame(width: Self.colWidth, height: h, alignment: .top)
+                .overlayPreferenceValue(TodoSlotFrame.self, alignment: .topLeading) { slot in
+                    ZStack(alignment: .topLeading) {
+                        Color.clear
+                        if let slot {
+                            TodoRows(model: model, store: model.todos, flyout: todoState)
+                                .frame(width: slot.width, height: slot.height)
+                                .offset(x: slot.minX, y: slot.minY)
+                        }
+                    }
+                }
+                .overlayPreferenceValue(CommsSlotFrame.self, alignment: .topLeading) { slot in
+                    ZStack(alignment: .topLeading) {
+                        Color.clear
+                        if let slot {
+                            CommsRow(model: model, comms: comms, flyout: CommsFlyoutState(), missions: missions)
+                                .frame(width: slot.width, height: slot.height)
+                                .offset(x: slot.minX, y: slot.minY)
+                        }
+                    }
+                }
+
+            CommsSidePanelRoot(model: model, comms: comms, state: sidePanelState, viz: sideViz,
+                               missions: missions,
+                               debrief: DebriefModel(missions: missions, speech: SilentSpeech(),
+                                                     voiceFor: { _ in SilentSpeech() }, recorder: SilentRecorder(),
+                                                     player: SilentPlayer(), otherVoiceBusy: { false }),
+                               specs: SystemSpecsModel(preview: .demo), daxPanel: daxPanel)
+                .frame(width: Self.sideWidth, height: h - 37)
+                .offset(x: Self.width - Self.sideWidth - 14, y: 23)
+
+            if let s = slots[.todo] {
+                let arm = TodoArm.make(connector: s.connector, anchorY: h - s.connectorY,
+                                       panelMinY: h - s.rect.maxY, scale: 1)
+                TodoBacklogPane(model: model, store: model.todos, state: todoState, arm: arm)
+                    .frame(width: s.rect.width, height: s.rect.height)
+                    .offset(x: s.rect.minX, y: h - s.rect.maxY)
+            }
+            if let s = slots[.comms] {
+                let arm = TodoArm.make(connector: s.connector, anchorY: h - s.connectorY,
+                                       panelMinY: h - s.rect.maxY, scale: 1)
+                CommsPanel(model: model, comms: comms, spectrum: SpectrumMonitor(), arm: arm,
+                           contentShown: true, meters: .bars, dock: {})
+                    .frame(width: s.rect.width, height: s.rect.height)
+                    .offset(x: s.rect.minX, y: h - s.rect.maxY)
+            }
+            if let s = slots[.weather] {
+                let arm = TodoArm.make(connector: s.connector, anchorY: h - s.connectorY,
+                                       panelMinY: h - s.rect.maxY, scale: 1)
+                WeatherAlertPane(model: model, state: weatherState, audio: weatherAudio,
+                                 alert: weatherAlert, arm: arm)
+                    .frame(width: s.rect.width, height: s.rect.height)
+                    .offset(x: s.rect.minX, y: h - s.rect.maxY)
+            }
+            if let s = slots[.daxOps] {
+                let wf = DebriefMetrics.popoutWindowFrame(for: s, scale: 1)
+                DaxPanelRoot(model: model, daxPanel: daxPanel, missions: missions,
+                             state: daxState, sidePanelState: sidePanelState)
+                    .frame(width: wf.width, height: wf.height)
+                    .offset(x: wf.minX, y: h - wf.maxY)
+            }
+            if let s = slots[.missionLogs] {
+                let arm = TodoArm.make(connector: s.connector, anchorY: h - s.connectorY,
+                                       panelMinY: h - s.rect.maxY, scale: 1)
+                MissionLogsPane(model: model, state: logsState, arm: arm)
+                    .frame(width: s.rect.width, height: s.rect.height)
+                    .offset(x: s.rect.minX, y: h - s.rect.maxY)
+            }
+        }
+        .frame(width: Self.width, height: h)
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+@MainActor
+func renderMultiPopoutScene(model: Model, spectrum: SpectrumMonitor, opened: Date, out: String) {
+    let multiModel = demoModel()
+    let demoAlert = WxAlert(
+        id: "wx-1", event: "Winter Weather Advisory", severity: "Moderate",
+        urgency: "Expected", certainty: "Likely",
+        headline: "Winter Weather Advisory until 10:00 PM CST",
+        description: "Mixed precipitation expected. Plan on slippery road conditions.",
+        instruction: "Slow down and use caution while traveling.",
+        areaDesc: "Central County", senderName: "NWS Office", awipsID: "WWY"
+    )
+    multiModel.alerts = [demoAlert]
+    let todoHeight = TodoBacklogLayout.height(
+        multiModel.todos.list.backlog(.all, sort: .priority, ascending: false)
+    )
+    let strip = CGRect(x: MultiPopoutScene.colWidth, y: 14,
+                       width: MultiPopoutScene.width - MultiPopoutScene.colWidth - MultiPopoutScene.sideWidth - 14,
+                       height: MultiPopoutScene.height - 51)
+    let specs: [PopoutSpec] = [
+        PopoutSpec(id: .todo, side: .left, anchorY: 165, preferredSize: CGSize(width: 374, height: todoHeight),
+                   minSize: CGSize(width: 300, height: 240), anchorAlign: .fromBottom(18), preferredLane: 0, order: 1),
+        PopoutSpec(id: .comms, side: .left, anchorY: 810, preferredSize: CGSize(width: 360, height: 320),
+                   minSize: CGSize(width: 300, height: 220), anchorAlign: .center, preferredLane: 1, order: 2),
+        PopoutSpec(id: .weather, side: .left, anchorY: 260, preferredSize: CGSize(width: 340, height: 400),
+                   minSize: CGSize(width: 300, height: 260), anchorAlign: .center, preferredLane: 1, order: 3),
+        PopoutSpec(id: .daxOps, side: .right, anchorY: 880, preferredSize: CGSize(width: 440, height: 420),
+                   minSize: CGSize(width: 360, height: 240), anchorAlign: .fromTop(75), preferredLane: 0, order: 4),
+        PopoutSpec(id: .missionLogs, side: .right, anchorY: 460, preferredSize: CGSize(width: 380, height: 400),
+                   minSize: CGSize(width: 320, height: 260), anchorAlign: .center, preferredLane: 0, order: 5),
+    ]
+    let solved = PopoutLayout.solve(requests: specs, strip: strip, scale: 1)
+    multiModel.popouts.stage(slots: solved.slots)
+
+    let comms = demoComms()
+    comms.config.display = .panel
+    comms.stage(.speaking, exchanges: [calendarDone, ciDone], channelOpened: opened)
+    let viz = VizDriver(comms: comms, spectrum: spectrum)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    viz.showStill(panelFrame(.speaking))
+
+    let todoState = TodoFlyoutState()
+    todoState.drawn = .backlog
+    todoState.target = .backlog
+    todoState.phase = .open
+
+    let weatherState = WeatherAlertFlyoutState()
+    weatherState.drawn = true
+    weatherState.phase = .open
+    weatherState.alerts = [demoAlert]
+    weatherState.selectedID = demoAlert.id
+
+    let sideState = CommsSidePanelState()
+    sideState.revealed = true
+    sideState.phase = .open
+    sideState.onScreen = true
+
+    let missions = stagedMissions("multi", [
+        card("M1", "Acme SSO feature request", "FR from Tuesday's Acme call", .done, minutes: 14),
+        card("M2", "Globex FileVault policy", "Bash script and Fleet policy", .running, minutes: 4),
+    ])
+
+    let daxPanel = DaxPanelModel()
+    daxPanel.stage(payload: DaxPanelPayload.sanitized(
+        id: "multi-brief", kind: .brief, title: "Multi-popout layout",
+        subtitle: "2D lane packing + Option B3 hybrid connectors",
+        fields: [DaxPanelField(label: "LANES", value: "2L / 1R", tone: .accent),
+                 DaxPanelField(label: "OVERLAP", value: "ZERO", tone: .info)]))
+
+    let daxState = CommsSidePanelState()
+    daxState.revealed = true
+    daxState.phase = .open
+    daxState.slotManaged = true
+    if let ops = solved.slots[.daxOps] {
+        daxState.connector = ops.connector
+        daxState.connectorAnchorY = ops.rect.maxY - ops.connectorY
+    }
+
+    let logsState = MissionLogsFlyoutState(root: scratch.appendingPathComponent("missions").path)
+    logsState.reload()
+    logsState.drawn = true
+    logsState.phase = .open
+
+    render(MultiPopoutScene(model: multiModel, comms: comms, todoState: todoState,
+                            weatherState: weatherState, weatherAudio: WeatherAudioPlayer(),
+                            weatherAlert: demoAlert, sidePanelState: sideState,
+                            sideViz: viz, missions: missions, daxPanel: daxPanel, daxState: daxState,
+                            logsState: logsState, slots: solved.slots),
+           width: MultiPopoutScene.width, height: MultiPopoutScene.height,
+           crop: MultiPopoutScene.height, scale: 2, to: "\(out)/comms-multi-popout.png")
 }

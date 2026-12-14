@@ -53,6 +53,8 @@ final class DebriefModel: ObservableObject {
     static let nothingNote = "NOTHING TO DEBRIEF YET"
 
     @Published private(set) var openID: String?
+    /// Last card clicked for debrief, used to highlight its pill on overflow flash.
+    @Published var lastRequestedID: String? = nil
     /// Last opened card id, kept across `close()` so the LCARS clip-out animation still draws the content.
     private(set) var displayedID: String?
     @Published private(set) var state = DebriefState.standby
@@ -109,6 +111,7 @@ final class DebriefModel: ObservableObject {
     func open(id: String) {
         guard let m = missions.missions.first(where: { $0.id == id }) else { return }
         guard !m.status.isLive || missions.talking[id] != nil else { return }
+        lastRequestedID = id
         if openID != id {
             if let prev = openID {
                 _ = missions.stopTalk(id: prev)

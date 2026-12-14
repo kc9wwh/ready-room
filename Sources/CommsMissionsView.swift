@@ -12,6 +12,10 @@ struct CommsMissionsSection: View {
     @ObservedObject var missions: MissionControl
     @ObservedObject var debrief: DebriefModel
     let rail: CGFloat
+    var missionLogsFlashing = false
+    var missionLogsConnector: PopoutConnector? = nil
+    var debriefFlashing = false
+    var debriefConnector: PopoutConnector? = nil
     var onMissionLogs: () -> Void = {}
     var onOpenMissionLog: (String) -> Void = { _ in }
     @Environment(\.glassLayer) private var glassLayer
@@ -25,7 +29,7 @@ struct CommsMissionsSection: View {
                     Text(missions.headerLabel)
                         .font(lfont(12)).tracking(0.96).foregroundColor(t("labelHi")).lineLimit(1)
                     Spacer(minLength: 4)
-                    LPill(theme: t, label: "MISSION LOGS", role: "pillNext", height: 22) { onMissionLogs() }
+                    LPill(theme: t, label: "MISSION LOGS", role: missionLogsFlashing ? "alert" : "pillNext", height: 22) { onMissionLogs() }
                         .fixedSize()
                         .help("Browse past mission debriefs")
                         .background(GeometryReader { geo in
@@ -35,10 +39,20 @@ struct CommsMissionsSection: View {
                                     ? nil : geo.frame(in: .named(CommsSidePanelRoot.space)).midY)
                         })
                 }
+                .background(alignment: .leading) {
+                    if missionLogsConnector == .stubAndCap {
+                        LSegmentShape(first: true, last: false, radius: LCARSSpec.bridgeHeight / 2)
+                            .fill(t("railAtmos"))
+                            .frame(width: 14, height: LCARSSpec.bridgeHeight)
+                            .offset(x: -4)
+                    }
+                }
                 MissionRowsLayout(spacing: 10) {
                     ForEach(missions.missions) { m in
                         MissionCard(theme: t, mission: m, activity: missions.activity[m.id], question: missions.questions[m.id]?.first,
-                                    isDebriefOpen: debrief.openID == m.id, missions: missions, debrief: debrief,
+                                    isDebriefOpen: debrief.openID == m.id,
+                                    debriefFlashing: debriefFlashing, debriefConnector: debriefConnector,
+                                    missions: missions, debrief: debrief,
                                     onOpenMissionLog: onOpenMissionLog)
                             .layoutValue(key: CardRank.self, value: m.keepRank)
                     }
@@ -56,6 +70,8 @@ struct MissionCard: View {
     let activity: String?
     let question: PermissionRequest?
     let isDebriefOpen: Bool
+    var debriefFlashing = false
+    var debriefConnector: PopoutConnector? = nil
     let missions: MissionControl
     let debrief: DebriefModel
     let onOpenMissionLog: (String) -> Void
@@ -104,9 +120,16 @@ struct MissionCard: View {
     @ViewBuilder
     private func bridge(_ t: Theme) -> some View {
         if isDebriefOpen {
-            Rectangle().fill(t("accent"))
-                .frame(width: 10, height: LCARSSpec.bridgeHeight)
-                .offset(x: -8)
+            if debriefConnector == .stubAndCap {
+                LSegmentShape(first: true, last: false, radius: LCARSSpec.bridgeHeight / 2)
+                    .fill(t("accent"))
+                    .frame(width: 14, height: LCARSSpec.bridgeHeight)
+                    .offset(x: -4)
+            } else {
+                Rectangle().fill(t("accent"))
+                    .frame(width: 10, height: LCARSSpec.bridgeHeight)
+                    .offset(x: -8)
+            }
         }
     }
 
@@ -239,9 +262,10 @@ struct MissionCard: View {
 
     private func debriefPill(_ t: Theme) -> some View {
         let urgent = mission.flagsLeft > 0
-        return LPill(theme: t, label: AwayMission.debriefLabel,
-                     role: urgent ? "alert" : isDebriefOpen ? "accent" : "pill",
-                     lit: urgent || isDebriefOpen, height: Self.rowHeight) {
+        let flashing = debriefFlashing && (debrief.lastRequestedID == mission.id || debrief.lastRequestedID == nil)
+        let role = (urgent || flashing) ? "alert" : isDebriefOpen ? "accent" : "pill"
+        return LPill(theme: t, label: AwayMission.debriefLabel, role: role,
+                     lit: urgent || flashing || isDebriefOpen, height: Self.rowHeight) {
             if isDebriefOpen {
                 missions.acknowledge(id: mission.id)
                 debrief.close()

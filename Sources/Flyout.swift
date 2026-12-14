@@ -1,11 +1,11 @@
 import AppKit
 import SwiftUI
 
-// What every grow-out panel shares (TASKS and COMMS): one borderless window from the column's right edge to
-// the screen's edge that stays that size, the float-while-focused level rule (COMMS may also float without
-// focus), and the open sequence (the connector bar first, then the panel growing from it) with its reverse.
-// Only one flyout is out at a time. The panel setup (`makeFlyoutPanel`) and the level rule (`OverlayLevel`) are
-// shared with the COMMS side panel.
+// What every grow-out panel shares: one borderless window from the column's right edge (or COMMS's left
+// edge) to the screen's edge that stays that size, the float-while-focused level rule (COMMS may also float
+// without focus), and the open sequence (the connector bar first, then the panel growing from it) with its
+// reverse. Multiple pop-outs stay open together and are arranged in non-overlapping 2D lanes by PopoutCoordinator.
+// The panel setup (`makeFlyoutPanel`) and the level rule (`OverlayLevel`) are shared with the COMMS side panel.
 // See .claude/skills/lcars-overlay-windows/SKILL.md.
 
 /// How far the open/close animation has got: the connector bar extends first, then the panel grows.
@@ -96,9 +96,6 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
     static let growDuration = 0.3
     static let shrinkDuration = 0.22
 
-    /// The flyout that's out now; opening another closes it.
-    private static weak var current: FlyoutWindow?
-
     /// Made once `self` exists, as the panel's delegate: set at the end of `init`, never nil after.
     private(set) var panel: FlyoutPanel!
     /// The flyout's glass, drawn in a window behind `panel` that never takes focus.
@@ -112,8 +109,6 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
         get { panel.onCancel }
         set { panel.onCancel = newValue }
     }
-    /// Another flyout opened: the owner should close (or hide) its own.
-    var onDisplaced: (() -> Void)?
     /// Float over other apps even without the keyboard (COMMS during a turn, which never takes focus).
     var floatsUnfocused = false {
         didSet { if floatsUnfocused != oldValue { updateLevel() } }
@@ -135,8 +130,6 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
     /// Shows the window and plays the bar, then the grow; `grown` runs once the panel is out (at once if it
     /// already was). With `focus`, the flyout takes the keyboard.
     func open(focus: Bool, grown: (() -> Void)? = nil) {
-        if let other = Self.current, other !== self { other.onDisplaced?() }
-        Self.current = self
         closing?.cancel()
         closing = nil
         if isOpen {
@@ -164,7 +157,6 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
     func close(closed: (() -> Void)? = nil) {
         guard isOpen else { return }
         isOpen = false
-        if Self.current === self { Self.current = nil }
         withAnimation(.easeIn(duration: Self.shrinkDuration)) { state.phase = .bar }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
@@ -263,8 +255,8 @@ struct FlyoutGrow: ViewModifier {
         let width: CGFloat
         let x: CGFloat
         if open {
-            width = arm + rect.width + m
-            x = armOnLeft ? -arm : -m
+            width = arm + rect.width + 2 * m
+            x = armOnLeft ? -(arm + m) : -m
         } else if phase == .closed {
             width = 0
             x = armOnLeft ? -arm : rect.width
@@ -289,4 +281,11 @@ extension View {
             .scaleEffect(s, anchor: .topLeading)
             .frame(width: size.width, height: size.height, alignment: .topLeading)
     }
+}
+
+/// Observes `PopoutCoordinator` so any view holding `model` redraws on slot or overflow-flash changes.
+struct PopoutObserver<Content: View>: View {
+    @ObservedObject var popouts: PopoutCoordinator
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
 }
