@@ -109,7 +109,12 @@ final class WebKitBrowserEngine: NSObject, BrowserEngine {
     }
 
     func load(_ url: URL, in tab: UUID) {
-        page(for: tab).web.load(URLRequest(url: url))
+        let web = page(for: tab).web
+        if url.isFileURL {
+            web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        } else {
+            web.load(URLRequest(url: url))
+        }
     }
 
     func goBack(_ tab: UUID) { pages[tab]?.web.goBack() }
