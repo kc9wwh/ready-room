@@ -234,11 +234,15 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
             topChannelCount = got.top?.count
             rows = got.rows ?? []
             if let total = got.unread { unread = total }
+            // The Unreads header's own tally beats the sidebar-row sum when it is on the page.
+            if let fresh = got.newMessages { unread = fresh }
             log.debug("slack scrape unread=\(String(describing: got.unread)) activity=\(String(describing: got.activity)) todos=\(String(describing: got.todos)) top=\(got.top?.name ?? "-", privacy: .public) \(got.top?.count ?? 0)")
             let badges = (got.badges ?? []).joined(separator: " § ")
             let ulabels = (got.ulabels ?? []).joined(separator: " § ")
             log.debug("slack badges=\(badges, privacy: .public)")
             log.debug("slack ulabels=\(ulabels, privacy: .public)")
+            let heads = (got.heads ?? []).joined(separator: " § ")
+            log.debug("slack heads=\(heads, privacy: .public)")
             // The tick re-reads the page's own title and URL, so a boot redirect whose navigation
             // events were missed still lands on the right readout state within one tick.
             if let title = got.title { updateFromPage(title: title, url: got.url ?? "") }
@@ -301,6 +305,8 @@ private struct SlackScrape: Codable {
     var top: Top?
     var badges: [String]?
     var ulabels: [String]?
+    var newMessages: Int?
+    var heads: [String]?
 
     struct Top: Codable {
         var name: String
@@ -323,7 +329,7 @@ enum SlackWeb {
         return m ? parseInt(m[1].replace(/,/g, ''), 10) : null;
       };
       const rows = [];
-      const nav = /^(unreads?|home|activity|to-?dos|saved|recap|drafts|starred|agent sessions)\\b/i;
+      const nav = /^(unreads?|home|activity|to-?dos|saved|recap|drafts|starred|agent sessions|all conversations|all)\\b/i;
       labels.forEach((el) => {
         const a = el.getAttribute('aria-label') || '';
         if (!/unread/i.test(a)) return;
@@ -348,7 +354,10 @@ enum SlackWeb {
         badges: [...document.querySelectorAll('[class*=badge]')].slice(0, 24)
           .map((e) => ((e.getAttribute('aria-label') || '') + '::' + (e.textContent || '').trim()).slice(0, 70)),
         ulabels: labels.filter((e) => /unread|mention/i.test(e.getAttribute('aria-label') || '')).slice(0, 24)
-          .map((e) => (e.getAttribute('aria-label') || '').slice(0, 90))
+          .map((e) => (e.getAttribute('aria-label') || '').slice(0, 90)),
+        newMessages: (() => { const m = (document.body?.innerText || '').match(/(\\d[\\d,]*)\\s+new messages?/i); return m ? parseInt(m[1].replace(/,/g, ''), 10) : null; })(),
+        heads: [...document.querySelectorAll('h1, h2, h3')].slice(0, 10)
+          .map((e) => (e.textContent || '').trim().slice(0, 60))
       });
     })()
     """

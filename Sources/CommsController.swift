@@ -593,7 +593,8 @@ final class CommsController {
         guard stripShown else { return 0 }
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let strip = SlackDockGeometry.stripFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
-                                                 columnMaxX: columnMaxX(screen, scale: scale))
+                                                 columnMaxX: columnMaxX(screen, scale: scale),
+                                                 rowCount: app.slack.rows.count)
         return strip.maxY + SlackDockMetrics.gap * scale
     }
 
@@ -621,7 +622,8 @@ final class CommsController {
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let frame = SlackDockGeometry.stripFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
                                                  columnMaxX: columnMaxX(screen, scale: scale),
-                                                 below: terminalFrame(screen: screen, scale: scale))
+                                                 below: terminalFrame(screen: screen, scale: scale),
+                                                 rowCount: app.slack.rows.count)
         slackStrip.place(frame: frame, shown: stripShown)
     }
 

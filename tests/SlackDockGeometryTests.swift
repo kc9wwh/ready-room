@@ -7,6 +7,7 @@ let slackDockGeometryTests: [(String, () throws -> Void)] = [
     ("testStripFrameBottomAligned", testStripFrameBottomAligned),
     ("testStripFrameClampedToPanel", testStripFrameClampedToPanel),
     ("testStripFrameBelowTerminal", testStripFrameBelowTerminal),
+    ("testStripFrameSlimWithoutRows", testStripFrameSlimWithoutRows),
 ]
 
 private let dockVisible = CGRect(x: 0, y: 0, width: 1920, height: 1055)
@@ -35,9 +36,9 @@ func testDockFrameClampedToRoom() {
 
 func testStripFrameBottomAligned() {
     let frame = SlackDockGeometry.stripFrame(panel: dockComms, visible: dockVisible, scale: 1,
-                                             columnMaxX: dockColumnMaxX)
+                                             columnMaxX: dockColumnMaxX, rowCount: 3)
     check(frame.minY == dockComms.minY, "strip sits on the panel's bottom: \(frame.minY)")
-    check(frame.height == SlackDockMetrics.stripHeight, "strip height: \(frame.height)")
+    check(frame.height == SlackDockMetrics.stripHeight, "strip height with rows: \(frame.height)")
     check(frame.maxX == dockComms.minX - SlackDockMetrics.connector, "strip leaves the connector gap")
     check(frame.width == SlackDockMetrics.stripDesiredWidth, "strip width: \(frame.width)")
 }
@@ -49,6 +50,17 @@ func testStripFrameBelowTerminal() {
     check(frame.maxY == terminal.minY - SlackDockMetrics.gap,
           "strip tucks under the pane with one gap: \(frame.maxY) vs \(terminal.minY)")
     check(frame.minY > dockComms.minY, "strip rides up with the pane, not the panel bottom")
+}
+
+func testStripFrameSlimWithoutRows() {
+    let frame = SlackDockGeometry.stripFrame(panel: dockComms, visible: dockVisible, scale: 1,
+                                             columnMaxX: dockColumnMaxX, rowCount: 0)
+    check(frame.height == SlackDockMetrics.stripBaseHeight,
+          "no rows, no slab: the strip shrinks to its header and footer: \(frame.height)")
+    let one = SlackDockGeometry.stripFrame(panel: dockComms, visible: dockVisible, scale: 1,
+                                           columnMaxX: dockColumnMaxX, rowCount: 1)
+    check(one.height == SlackDockMetrics.stripBaseHeight + SlackDockMetrics.stripRowHeight,
+          "one row adds one row height: \(one.height)")
 }
 
 func testStripFrameClampedToPanel() {
