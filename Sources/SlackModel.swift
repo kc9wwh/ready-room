@@ -196,12 +196,13 @@ enum SlackWeb {
         return m ? parseInt(m[1].replace(/,/g, ''), 10) : null;
       };
       const rows = [];
-      const nav = /^(unreads?|home|activity|to-?dos|saved|recap|drafts|starred|agent sessions)$/i;
+      const nav = /^(unreads?|home|activity|to-?dos|saved|recap|drafts|starred|agent sessions)\\b/i;
       labels.forEach((el) => {
         const a = el.getAttribute('aria-label') || '';
         if (!/unread/i.test(a)) return;
         const m = a.match(/(\\d[\\d,]*)/);
-        const name = a.replace(/,?\\s*\\d[\\d,]*\\s+unread.*$/i, '').replace(/,?\\s*unread.*$/i, '').trim();
+        const name = a.replace(/,?\\s*\\d[\\d,]*\\s+unread.*$/i, '').replace(/,?\\s*unread.*$/i, '')
+          .replace(/[\\s(,]+\\d[\\d,]*\\)?\\s*$/, '').trim();
         if (nav.test(name)) return;
         rows.push({ name: name || a, count: m ? parseInt(m[1].replace(/,/g, ''), 10) : 1, mention: /mention/i.test(a) });
       });
