@@ -192,15 +192,17 @@ enum SlackWeb {
       const badge = (re) => {
         const el = labels.find((x) => re.test(x.getAttribute('aria-label') || ''));
         if (!el) return null;
-        const m = (el.getAttribute('aria-label') || '').match(/(\\d[\\d,]*)/);
+        const m = ((el.getAttribute('aria-label') || '') + ' ' + (el.textContent || '')).match(/(\\d[\\d,]*)/);
         return m ? parseInt(m[1].replace(/,/g, ''), 10) : null;
       };
       const rows = [];
+      const nav = /^(unreads?|home|activity|to-?dos|saved|recap|drafts|starred|agent sessions)$/i;
       labels.forEach((el) => {
         const a = el.getAttribute('aria-label') || '';
         if (!/unread/i.test(a)) return;
         const m = a.match(/(\\d[\\d,]*)/);
         const name = a.replace(/,?\\s*\\d[\\d,]*\\s+unread.*$/i, '').replace(/,?\\s*unread.*$/i, '').trim();
+        if (nav.test(name)) return;
         rows.push({ name: name || a, count: m ? parseInt(m[1].replace(/,/g, ''), 10) : 1, mention: /mention/i.test(a) });
       });
       rows.sort((x, y) => y.count - x.count);
