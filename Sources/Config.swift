@@ -51,7 +51,6 @@ struct AppConfig {
     /// Spectrum analyzer in the AUDIO section, from a Core Audio tap of Spotify's output.
     var spotifyAnalyzer = true
     var tasksEnabled = true
-    var browser = BrowserConfig()
     /// COMMS, the push-to-talk voice assistant; off unless `dax.enabled`.
     var dax = DaxConfig()
     /// System telemetry section in the COMMS side panel (`"specs"` in config.json).
@@ -126,7 +125,6 @@ struct AppConfig {
         c.tasksEnabled = (dict(root["tasks"])["enabled"] as? Bool) ?? c.tasksEnabled
         c.dax = DaxConfig(json: dict(root["dax"]))
         c.specs = SystemSpecsConfig(json: dict(root["specs"]))
-        c.browser = BrowserConfig(json: dict(root["browser"]))
         let pace = dict(root["pace"])
         c.paceEnabled = (pace["enabled"] as? Bool) ?? c.paceEnabled
         c.paceWarnWithin = num(pace["warnWithin"]) ?? c.paceWarnWithin

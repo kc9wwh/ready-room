@@ -18,40 +18,6 @@
   <string>1</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
-  <key>CFBundleURLTypes</key>
-  <array>
-    <dict>
-      <key>CFBundleTypeRole</key>
-      <string>Viewer</string>
-      <key>CFBundleURLName</key>
-      <string>Web site URL</string>
-      <key>CFBundleURLSchemes</key>
-      <array>
-        <string>http</string>
-        <string>https</string>
-      </array>
-    </dict>
-  </array>
-  <key>CFBundleDocumentTypes</key>
-  <array>
-    <dict>
-      <key>CFBundleTypeName</key>
-      <string>HTML document</string>
-      <key>CFBundleTypeRole</key>
-      <string>Viewer</string>
-      <key>LSHandlerRank</key>
-      <string>Alternate</string>
-      <key>LSItemContentTypes</key>
-      <array>
-        <string>public.html</string>
-        <string>public.xhtml</string>
-      </array>
-    </dict>
-  </array>
-  <key>NSUserActivityTypes</key>
-  <array>
-    <string>NSUserActivityTypeBrowsingWeb</string>
-  </array>
   <key>LSUIElement</key>
   <true/>
   <key>NSHighResolutionCapable</key>
@@ -72,9 +38,7 @@
   <key>NSCalendarsUsageDescription</key>
   <string>Ready Room shows your upcoming events on the desktop panel.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Ready Room listens only while you hold the COMMS hotkey or after you click TALK, and sends what you say to the speech server on this Mac to turn it into text. Browser calls use the microphone only after you allow them.</string>
-  <key>NSCameraUsageDescription</key>
-  <string>Ready Room uses the camera for video calls in browser tabs only after you allow them.</string>
+  <string>Ready Room listens only while you hold the COMMS hotkey or after you click TALK, and sends what you say to the speech server on this Mac to turn it into text.</string>
   <key>NSLocationUsageDescription</key>
   <string>Ready Room reads your current Wi-Fi network name (SSID) for the DIAG panel. Your location is never stored or shared.</string>
   <key>NSLocationWhenInUseUsageDescription</key>

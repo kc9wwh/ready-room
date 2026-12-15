@@ -3,7 +3,7 @@ import Foundation
 import WebKit
 
 /// Reads and clears claude.ai cookies in WebKit's shared default store so URLSession polls share clearance cookies
-/// with Ready Room's sign-in window and built-in WEB browser.
+/// with Ready Room's sign-in window.
 enum ClaudeCookieBridge {
     @MainActor
     static func allCookies() async -> [HTTPCookie] {
@@ -87,7 +87,7 @@ final class ClaudeAuthWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         config.websiteDataStore = .default()
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
         let web = WKWebView(frame: .zero, configuration: config)
-        web.customUserAgent = BrowserUserAgent.current
+        web.customUserAgent = WebUserAgent.current
         web.navigationDelegate = self
         web.uiDelegate = self
         webView = web
@@ -242,7 +242,7 @@ final class ClaudeAuthWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     ) -> WKWebView? {
         closePopup()
         let popup = WKWebView(frame: NSRect(x: 0, y: 0, width: 500, height: 600), configuration: configuration)
-        popup.customUserAgent = BrowserUserAgent.current
+        popup.customUserAgent = WebUserAgent.current
         popup.navigationDelegate = self
         popup.uiDelegate = self
 

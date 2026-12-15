@@ -89,7 +89,7 @@ final class CommsController {
     private var wakeObserver: NSObjectProtocol?
     private var noteWatch: AnyCancellable?
 
-    init(app: Model, browser: BrowserToolSource? = nil) {
+    init(app: Model) {
         self.app = app
         let cfg = app.cfg.dax
         speech = MLXAudio(config: cfg)
@@ -101,7 +101,7 @@ final class CommsController {
         missionRunner = MissionRunner(config: cfg, missionConfig: { serverRef.value?.missionConfig(for: $0) })
         missions = MissionControl(agent: missionRunner, store: .standard, root: cfg.workdir + "/missions", voices: leaderVoices)
         missions.allowExtra = cfg.allowExtra
-        missionServer = MissionServer(control: missions, panel: daxPanel, browser: browser)
+        missionServer = MissionServer(control: missions, panel: daxPanel)
         serverRef.value = missionServer
         let player = VoicePlayer(spectrum: spectrum)
         comms = CommsModel(config: cfg, speech: speech, agent: runner, recorder: recorder, player: player)
@@ -185,7 +185,7 @@ final class CommsController {
         }
     }
 
-    /// A browser page handed to Dax: the model opens the right COMMS surface and starts a normal text turn.
+    /// Typed input for Dax: opens the right COMMS surface and starts a normal text turn.
     func sendText(_ text: String) {
         comms.sendText(text)
     }

@@ -11,7 +11,6 @@ final class MissionServer: @unchecked Sendable {
 
     private let control: MissionControl
     private let panel: DaxPanelModel?
-    private weak var browser: BrowserToolSource?
     private let queue = DispatchQueue(label: "ready-room.mission-server")
     private let lock = NSLock()
     private var listener: NWListener?
@@ -21,10 +20,9 @@ final class MissionServer: @unchecked Sendable {
     private var missionTokens: [String: String] = [:]
     private var configDir: URL?
 
-    init(control: MissionControl, panel: DaxPanelModel? = nil, browser: BrowserToolSource? = nil) {
+    init(control: MissionControl, panel: DaxPanelModel? = nil) {
         self.control = control
         self.panel = panel
-        self.browser = browser
     }
 
     /// Starts listening and writes Dax's config file. Returns its path.
@@ -154,7 +152,6 @@ final class MissionServer: @unchecked Sendable {
         guard dax || folder != nil else { return respond(connection, 401) }
         let control = self.control
         let panel = self.panel
-        let browser = self.browser
         Task {
             let reply: Data?
             if let folder {
@@ -164,8 +161,9 @@ final class MissionServer: @unchecked Sendable {
             } else {
                 reply = await MCPRouter.reply(to: body, tools: MissionTools.dax, name: Self.daxName) { name, args in
                     let request = ToolRequest(name: name, args: args)
-                    return await MissionTools.callDaxAsync(request.name, request.args, control: control, panel: panel,
-                                                           browser: browser)
+                    return await MainActor.run {
+                        MissionTools.callDax(request.name, request.args, control: control, panel: panel)
+                    }
                 }
             }
             if let reply { self.respond(connection, 200, body: reply) } else { self.respond(connection, 202) }

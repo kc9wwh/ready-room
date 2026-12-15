@@ -15,6 +15,7 @@ let claudeUsageTests: [(String, () throws -> Void)] = [
     ("testClaudeSessionCookieExtractionAndRenewal", testClaudeSessionCookieExtractionAndRenewal),
     ("testClaudeCloudflareDetection", testClaudeCloudflareDetection),
     ("testClaudeAuthStoreRoundTripAndPermissions", testClaudeAuthStoreRoundTripAndPermissions),
+    ("testWebUserAgent", testWebUserAgent),
 ]
 
 private func approx(_ a: Double?, _ b: Double) -> Bool {
@@ -287,4 +288,10 @@ func testClaudeAuthStoreRoundTripAndPermissions() throws {
     try legacy.write(to: file)
     let decodedLegacy = ClaudeAuthStore.load(url: file)
     check(decodedLegacy.isSignedIn && !decodedLegacy.signedOut, "legacy missing signedOut defaults false")
+}
+
+func testWebUserAgent() {
+    let expected = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15"
+    check(WebUserAgent.current == expected, "Safari UA: \(WebUserAgent.current)")
+    check(WebUserAgent.make(safariVersion: "18.6").contains("Version/18.6 Safari/605.1.15"), "version helper")
 }
