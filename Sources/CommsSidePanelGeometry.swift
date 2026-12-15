@@ -156,6 +156,12 @@ enum DaxPanelMetrics {
     }
 }
 
+/// Whether a show supersedes pending bar-to-panel grow work.
+enum CommsSidePanelOpening {
+    /// A repeat only reframes the visible panel; its pending grow must finish.
+    static func shouldCancel(wasRevealed: Bool) -> Bool { !wasRevealed }
+}
+
 /// Where the side panel's window was put, and at what scale.
 struct CommsSidePanelPlacement: Equatable {
     let frame: CGRect
