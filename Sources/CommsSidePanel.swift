@@ -90,10 +90,12 @@ final class CommsSidePanelWindow: NSObject, NSWindowDelegate {
         // Shown again during the close delay: keep the window, and the masks reverse from where they are.
         ordering?.cancel()
         ordering = nil
-        opening?.cancel()
-        opening = nil
-        let next = CommsSidePanelPlacement(frame: frameBuilder(screen.frame, screen.visibleFrame, scale), scale: scale)
         let wasRevealed = state.revealed
+        if CommsSidePanelOpening.shouldCancel(wasRevealed: wasRevealed) {
+            opening?.cancel()
+            opening = nil
+        }
+        let next = CommsSidePanelPlacement(frame: frameBuilder(screen.frame, screen.visibleFrame, scale), scale: scale)
         if growPhases, !panel.isVisible {
             state.phase = .closed
         }
