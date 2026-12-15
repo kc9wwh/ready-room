@@ -78,7 +78,7 @@ struct CommsSidePanelRoot: View {
                 } else {
                     CommsSidePanelStack {
                         CommsPanelHeader(theme: t, comms: comms, missions: missions, debrief: debrief,
-                                         hour24: cfg.hour24, rail: rail, stardate: stardate(model.now))
+                                         slack: model.slack, hour24: cfg.hour24, rail: rail)
                             .modifier(SidePanelReveal(section: 0, total: totalSections, revealed: state.revealed))
                         CommsVoiceSection(theme: t, comms: comms, viz: viz, onScreen: state.onScreen,
                                           rail: rail, panelWidth: panelWidth, daxPanel: daxPanel)

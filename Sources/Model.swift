@@ -12,6 +12,9 @@ final class Model: ObservableObject {
     @Published var cfg = AppConfig.load() {
         didSet {
             if cfg.media != oldValue.media { animateMedia(to: cfg.media) }
+            if started, cfg.slack.enabled != oldValue.slack.enabled {
+                slack.start(enabled: cfg.slack.enabled)
+            }
             if cfg.claudeSource != oldValue.claudeSource {
                 claudeGeneration += 1
                 claudeInFlight = false
@@ -57,6 +60,8 @@ final class Model: ObservableObject {
     private var spectrumWatch: AnyCancellable?
     /// Tasks from ~/.config/ready-room/tasks.json.
     let todos: TodoStore
+    /// The Slack readout's hidden probe page; started by start(), never loaded for renders.
+    let slack = SlackModel()
     private var todosWatch: AnyCancellable?
     var onLayoutChange: (() -> Void)?
 
@@ -90,6 +95,7 @@ final class Model: ObservableObject {
 
     func start() {
         started = true
+        slack.start(enabled: cfg.slack.enabled)
         // The panel shows the store's warning line, so redraw when the store changes.
         todosWatch = todos.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         calendarStatus = calendar.status

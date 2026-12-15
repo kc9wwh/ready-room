@@ -15,11 +15,14 @@ let commsSidePanelChromeTests: [(String, () throws -> Void)] = [
     ("testQuickPillsFollowTheirSession", testQuickPillsFollowTheirSession),
     ("testSysLines", testSysLines),
     ("testLogWhoLabelsMatchTheDebrief", testLogWhoLabelsMatchTheDebrief),
-    ("testDaxCascadeRowsLineUp", testDaxCascadeRowsLineUp),
     ("testElbowSectionsAreTallEnoughForTheirElbows", testElbowSectionsAreTallEnoughForTheirElbows),
     ("testOpsBottomBarNeverBlank", testOpsBottomBarNeverBlank),
     ("testMissionLogsFooter", testMissionLogsFooter),
     ("testSidePanelLayoutLeavesTheFrameDivider", testSidePanelLayoutLeavesTheFrameDivider),
+    ("testSlackUnreadFromTitle", testSlackUnreadFromTitle),
+    ("testSlackNeedsSignIn", testSlackNeedsSignIn),
+    ("testSlackReadoutLines", testSlackReadoutLines),
+    ("testSlackConfigLoading", testSlackConfigLoading),
 ]
 
 private typealias C = CommsSidePanelChrome
@@ -127,18 +130,6 @@ func testLogWhoLabelsMatchTheDebrief() {
     check(C.logWhoWidth == 48, "who-labels are \(C.logWhoWidth) wide")
 }
 
-func testDaxCascadeRowsLineUp() {
-    var cal = Calendar(identifier: .gregorian)
-    cal.timeZone = TimeZone(secondsFromGMT: 0)!
-    let opened = cal.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: 8, minute: 14))!
-    let rows = C.cascadeRows(missionIDs: ["M1", "M2"], opened: opened, exchanges: 4, live: 1, stardate: "80924.9", calendar: cal)
-    check(rows.count == 3, "\(rows.count) rows")
-    check(rows.allSatisfy { $0.count == C.cascadeWidth }, "ragged: \(rows)")
-    check(rows[0].hasPrefix("M1 M2 0814"), "live values lead: \(rows[0])")
-    check(C.cascadeRows(missionIDs: [], opened: nil, exchanges: 0, live: 0, stardate: "", calendar: cal).allSatisfy { $0.count == C.cascadeWidth },
-          "an empty panel still fills the cascade")
-}
-
 func testElbowSectionsAreTallEnoughForTheirElbows() {
     let elbow = LCARSElbow.height
     check(C.sectionMinHeight(topElbow: false, bottomElbow: false) == 0, "a plain section takes its content's height")
@@ -167,6 +158,50 @@ func testSidePanelLayoutLeavesTheFrameDivider() {
     let used = heights.reduce(0, +) + spacing * 4 + divider
     check(used == 900, "sections and gaps fill the panel: \(heights) use \(used)")
     check(heights[2] == 200, "missions keep their natural height: \(heights)")
+}
+
+func testSlackUnreadFromTitle() {
+    check(C.slackUnread(fromTitle: "(13) Unreads | Fleet | Slack") == 13, "badge count")
+    check(C.slackUnread(fromTitle: "(1) #help-customers | Fleet | Slack") == 1, "a channel title's badge")
+    check(C.slackUnread(fromTitle: "Unreads | Fleet | Slack") == 0, "the Unreads view with no badge is caught up")
+    check(C.slackUnread(fromTitle: "#general | Fleet | Slack") == nil, "a plain channel title says nothing")
+    check(C.slackUnread(fromTitle: "Sign in | Slack") == nil, "the sign-in page has no count")
+    check(C.slackUnread(fromTitle: "(abc) Unreads") == nil, "a malformed badge is not zero")
+    check(C.slackUnread(fromTitle: "") == nil, "no title yet")
+}
+
+func testSlackNeedsSignIn() {
+    check(C.slackNeedsSignIn(url: "https://app.slack.com/signin", title: "Sign in | Slack"), "the sign-in page")
+    check(C.slackNeedsSignIn(url: "https://slack.com/get-started", title: "Get started"), "the get-started page")
+    check(!C.slackNeedsSignIn(url: "https://fleet.slack.com/client/T123/C1", title: "#general | Fleet | Slack"), "inside the client")
+    check(!C.slackNeedsSignIn(url: "https://app.slack.com/client", title: "(3) Unreads | Slack"), "the client root with a badge")
+}
+
+func testSlackReadoutLines() {
+    let full = C.slackReadoutLines(enabled: true, needsSignIn: false, unread: 13, mentions: 2,
+                                   activity: 4, todos: 13, topChannel: "#help-customers", topChannelCount: 3)
+    check(full == ["SLACK · 13 UNREAD · 2 MENTIONS", "ACTIVITY 4 · TO-DOS 13 · #HELP-CUSTOMERS 3"], "\(full)")
+    let quiet = C.slackReadoutLines(enabled: true, needsSignIn: false, unread: 0, mentions: 0,
+                                    activity: nil, todos: nil, topChannel: nil, topChannelCount: nil)
+    check(quiet == ["SLACK · ALL CAUGHT UP", "ACTIVITY — · TO-DOS —"], "\(quiet)")
+    let bare = C.slackReadoutLines(enabled: true, needsSignIn: false, unread: 5, mentions: nil,
+                                   activity: nil, todos: nil, topChannel: nil, topChannelCount: nil)
+    check(bare == ["SLACK · 5 UNREAD", "ACTIVITY — · TO-DOS —"], "\(bare)")
+    let loading = C.slackReadoutLines(enabled: true, needsSignIn: false, unread: nil, mentions: nil,
+                                      activity: nil, todos: nil, topChannel: nil, topChannelCount: nil)
+    check(loading == ["SLACK · …", "ACTIVITY — · TO-DOS —"], "\(loading)")
+    let signIn = C.slackReadoutLines(enabled: true, needsSignIn: true, unread: nil, mentions: nil,
+                                     activity: nil, todos: nil, topChannel: nil, topChannelCount: nil)
+    check(signIn == ["SLACK · SIGN IN NEEDED", "ACTIVITY — · TO-DOS —"], "\(signIn)")
+    let off = C.slackReadoutLines(enabled: false, needsSignIn: false, unread: 13, mentions: nil,
+                                  activity: nil, todos: nil, topChannel: nil, topChannelCount: nil)
+    check(off == ["SLACK · OFF", "ACTIVITY — · TO-DOS —"], "\(off)")
+}
+
+func testSlackConfigLoading() {
+    check(AppConfig.load(data: Data("{}".utf8)).slack.enabled, "slack on by default")
+    let off = AppConfig.load(data: Data(#"{"slack": {"enabled": false}}"#.utf8))
+    check(!off.slack.enabled, "slack.enabled false parses")
 }
 
 /// The shell tabs replaced QUICK's CLAUDE, GEMINI and OPEN CODE pills: QUICK keeps only TUI.

@@ -126,6 +126,13 @@ func demoModel() -> Model {
     ]
     m.usage = ClaudeUsage(session: UsageWindow(utilization: 43, resetsAt: now.addingTimeInterval(2 * 3600)),
                           weekly: UsageWindow(utilization: 57, resetsAt: now.addingTimeInterval(4 * 86400)), fetchedAt: now)
+    m.slack.enabled = true
+    m.slack.unread = 13
+    m.slack.mentions = 2
+    m.slack.activity = 4
+    m.slack.todos = 13
+    m.slack.topChannel = "#help-customers"
+    m.slack.topChannelCount = 3
     return m
 }
 

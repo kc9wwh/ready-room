@@ -1,7 +1,7 @@
 import SwiftUI
 
 // The side panel's top frame: her name, state and hotkey, how long the channel has been open, the away teams,
-// and a data cascade, over a bar whose left end hides the panel or pops her back out to the flyout. Its elbow
+// and the Slack readout, over a bar whose left end hides the panel or pops her back out to the flyout. Its elbow
 // curves down into that bar; a 10-pt divider separates it from the main frame below.
 
 struct CommsPanelHeader: View {
@@ -9,9 +9,9 @@ struct CommsPanelHeader: View {
     @ObservedObject var comms: CommsModel
     let missions: MissionControl
     let debrief: DebriefModel
+    let slack: SlackModel
     let hour24: Bool
     let rail: CGFloat
-    let stardate: String
 
     var body: some View {
         let t = theme
@@ -34,8 +34,7 @@ struct CommsPanelHeader: View {
                 }
                 .frame(height: 64)
                 Text(channelLine).font(lfont(12)).tracking(0.96).foregroundColor(t("labelHi")).lineLimit(1)
-                DaxAwayReadout(theme: t, missions: missions, debrief: debrief, opened: comms.channelOpened,
-                               exchanges: comms.exchangeCount, stardate: stardate)
+                DaxAwayReadout(theme: t, missions: missions, debrief: debrief, slack: slack)
             }
         }
     }
@@ -47,29 +46,46 @@ struct CommsPanelHeader: View {
     }
 }
 
-/// "5 AWAY TEAMS · 1 DEBRIEF OPEN" and the cascade under it, in a view of their own so only they redraw as
-/// missions change.
+/// "5 AWAY TEAMS · 1 DEBRIEF OPEN" and the Slack readout under it, in a view of their own so only they
+/// redraw as missions change. The readout is its own view again, so a new Slack count redraws two lines.
 private struct DaxAwayReadout: View {
     let theme: Theme
     @ObservedObject var missions: MissionControl
     @ObservedObject var debrief: DebriefModel
-    let opened: Date?
-    let exchanges: Int
-    let stardate: String
+    let slack: SlackModel
 
     var body: some View {
         let t = theme
-        let cards = missions.missions
-        let rows = CommsSidePanelChrome.cascadeRows(missionIDs: cards.map(\.id), opened: opened, exchanges: exchanges,
-                                                    live: cards.filter(\.status.isLive).count, stardate: stardate)
         VStack(alignment: .leading, spacing: 8) {
-            Text(CommsSidePanelChrome.awayTeamsLine(teams: cards.count, debriefsOpen: debrief.openID == nil ? 0 : 1))
+            Text(CommsSidePanelChrome.awayTeamsLine(teams: missions.missions.count,
+                                                    debriefsOpen: debrief.openID == nil ? 0 : 1))
                 .font(lfont(16)).tracking(0.8).foregroundColor(t("text")).lineLimit(1)
-            // A character grid, as in the column, so the rows line up at both edges.
-            LCascade(theme: t, rows: rows, spacing: 0, cellWidth: CommsSidePanelChrome.cascadeCell,
-                     roles: ["info", "info", "numeral"])
-                .frame(width: CommsSidePanelChrome.cascadeCell * CGFloat(CommsSidePanelChrome.cascadeWidth),
-                       alignment: .leading)
+            SlackReadout(theme: t, slack: slack)
+        }
+    }
+}
+
+/// Slack's unread, activity and to-do counts from the hidden probe page. The only way in is the SIGN IN
+/// pill while the page is a sign-in wall; the docked pane is a later step.
+private struct SlackReadout: View {
+    let theme: Theme
+    @ObservedObject var slack: SlackModel
+
+    var body: some View {
+        let t = theme
+        let lines = CommsSidePanelChrome.slackReadoutLines(
+            enabled: slack.enabled, needsSignIn: slack.needsSignIn, unread: slack.unread,
+            mentions: slack.mentions, activity: slack.activity, todos: slack.todos,
+            topChannel: slack.topChannel, topChannelCount: slack.topChannelCount)
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                Text(lines[0]).font(lfont(13)).tracking(0.8).foregroundColor(t("info")).lineLimit(1)
+                if slack.enabled, slack.needsSignIn {
+                    LPill(theme: t, label: "SIGN IN", role: "pillNow", height: 20) { slack.showSignIn() }
+                }
+                Spacer(minLength: 0)
+            }
+            Text(lines[1]).font(lfont(13)).tracking(0.8).foregroundColor(t("numeral")).lineLimit(1)
         }
     }
 }

@@ -1,0 +1,166 @@
+import AppKit
+import Foundation
+import WebKit
+
+/// The Slack readout's data: a hidden Slack Web page, loaded but never shown, whose title carries the
+/// unread count and whose sidebar badges the scrape reads. Shown only for sign-in, from the readout's
+/// SIGN IN pill; the docked pane that reuses this page is a later step.
+@MainActor
+final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
+    @Published var enabled = false
+    @Published var needsSignIn = false
+    @Published var unread: Int?
+    @Published var mentions: Int?
+    @Published var activity: Int?
+    @Published var todos: Int?
+    @Published var topChannel: String?
+    @Published var topChannelCount: Int?
+
+    private var window: NSWindow?
+    private var webView: WKWebView?
+    private var titleWatch: NSKeyValueObservation?
+    private var scrapeTimer: Timer?
+    private var running = false
+
+    /// Starts (or, with enabled off, stops) the hidden page. Called from Model.start and on config edits.
+    func start(enabled: Bool) {
+        self.enabled = enabled
+        guard enabled else { stop(); return }
+        guard !running else { return }
+        running = true
+        let web = makeWebView()
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 750),
+                           styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
+        win.title = "Slack"
+        win.isReleasedWhenClosed = false
+        win.delegate = self
+        win.contentView = web
+        window = win
+        web.load(URLRequest(url: SlackWeb.clientURL))
+        scrapeTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            DispatchQueue.main.async { self?.scrape() }
+        }
+    }
+
+    private func stop() {
+        scrapeTimer?.invalidate()
+        scrapeTimer = nil
+        running = false
+        needsSignIn = false
+        unread = nil
+        mentions = nil
+        activity = nil
+        todos = nil
+        topChannel = nil
+        topChannelCount = nil
+        if let webView, let blank = URL(string: "about:blank") {
+            webView.load(URLRequest(url: blank))
+        }
+        window?.orderOut(nil)
+    }
+
+    /// Brings the hidden page forward so Slack can be signed into; closing it keeps the page loaded.
+    func showSignIn() {
+        guard let window else { return }
+        window.center()
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func makeWebView() -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        config.preferences.javaScriptCanOpenWindowsAutomatically = true
+        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1100, height: 750), configuration: config)
+        web.customUserAgent = WebUserAgent.current
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        titleWatch = web.observe(\.title, options: [.new]) { [weak self] webView, _ in
+            DispatchQueue.main.async { self?.updateFromPage(webView) }
+        }
+        webView = web
+        return web
+    }
+
+    private func updateFromPage(_ web: WKWebView) {
+        let url = web.url?.absoluteString ?? ""
+        let title = web.title ?? ""
+        needsSignIn = CommsSidePanelChrome.slackNeedsSignIn(url: url, title: title)
+        if let count = CommsSidePanelChrome.slackUnread(fromTitle: title) { unread = count }
+    }
+
+    private func scrape() {
+        guard running, let webView, !needsSignIn else { return }
+        webView.evaluateJavaScript(SlackWeb.scrapeScript) { [weak self] result, _ in
+            guard let self, let text = result as? String, let data = text.data(using: .utf8),
+                  let got = try? JSONDecoder().decode(SlackScrape.self, from: data) else { return }
+            activity = got.activity
+            todos = got.todos
+            mentions = got.mentions
+            topChannel = got.top?.name
+            topChannelCount = got.top?.count
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        updateFromPage(webView)
+        scrape()
+    }
+
+    /// Closing the sign-in window only hides it: the page stays loaded behind the readout.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        sender.orderOut(nil)
+        return false
+    }
+
+    /// Sign-in (Google, Okta) opens pop-ups; keep the flow in this page so it completes.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        webView.load(navigationAction.request)
+        return nil
+    }
+}
+
+private struct SlackScrape: Codable {
+    var activity: Int?
+    var todos: Int?
+    var mentions: Int?
+    var top: Top?
+
+    struct Top: Codable {
+        var name: String
+        var count: Int
+    }
+}
+
+enum SlackWeb {
+    static let clientURL = URL(string: "https://app.slack.com/client")!
+
+    /// Sidebar badges by their aria-labels, and the busiest unread row. Best effort: a label Slack
+    /// renames just reads as unknown, never as a wrong count.
+    static let scrapeScript = """
+    (() => {
+      const labels = [...document.querySelectorAll('[aria-label]')];
+      const badge = (re) => {
+        const el = labels.find((x) => re.test(x.getAttribute('aria-label') || ''));
+        if (!el) return null;
+        const m = (el.getAttribute('aria-label') || '').match(/(\\d[\\d,]*)/);
+        return m ? parseInt(m[1].replace(/,/g, ''), 10) : null;
+      };
+      const rows = [];
+      labels.forEach((el) => {
+        const a = el.getAttribute('aria-label') || '';
+        const m = a.match(/^(.+?)(?:,|\\s+)\\s*(\\d[\\d,]*)\\s+unread/i);
+        if (m) rows.push({ name: m[1].trim(), count: parseInt(m[2].replace(/,/g, ''), 10), mention: /mention/i.test(a) });
+      });
+      rows.sort((x, y) => y.count - x.count);
+      const tagged = rows.filter((r) => r.mention);
+      return JSON.stringify({
+        activity: badge(/activity/i),
+        todos: badge(/to-?dos/i),
+        mentions: tagged.length ? tagged.length : null,
+        top: rows[0] || null
+      });
+    })()
+    """
+}
