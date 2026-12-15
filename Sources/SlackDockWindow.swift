@@ -108,7 +108,7 @@ final class SlackDockWindow {
     }
 
     private func layout(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
-        let win = window.coverLeft(of: commsPanel, on: screen)
+        let win = window.coverLeft(of: commsPanel, on: screen, bottom: commsPanel.minY)
         state.scale = CGFloat(model.cfg.scale)
         state.anchorY = win.maxY - anchorY
         state.panelRect = CGRect(x: frame.minX - win.minX, y: win.maxY - frame.maxY,

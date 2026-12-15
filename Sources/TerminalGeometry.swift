@@ -9,7 +9,8 @@ struct TerminalInsets {
 }
 
 enum TerminalMetrics {
-    static let defaultSize = CGSize(width: 840, height: 560)
+    /// The TUI and the Slack pane stacked below it share one width.
+    static let defaultSize = CGSize(width: SlackDockMetrics.desiredWidth, height: 560)
     static let connector = LCARSSpec.bridgeGap
     static let barHeight = LCARSSpec.bridgeHeight
     static let gap: CGFloat = 0
@@ -57,8 +58,12 @@ struct TerminalConnectorPlacement: Equatable {
 }
 
 enum TerminalGeometry {
-    static func coverLeftFrame(commsPanel: CGRect, visible: CGRect) -> CGRect {
-        return CGRect(x: visible.minX, y: visible.minY, width: max(0, commsPanel.minX - visible.minX), height: visible.height)
+    /// The left-covering flyout window. `bottom` extends it below the menu bar's visible frame when a
+    /// pane is bottom-aligned with the side panel; otherwise its LCARS bottom bar is clipped away.
+    static func coverLeftFrame(commsPanel: CGRect, visible: CGRect, bottom: CGFloat? = nil) -> CGRect {
+        let minY = min(visible.minY, bottom ?? visible.minY)
+        return CGRect(x: visible.minX, y: minY, width: max(0, commsPanel.minX - visible.minX),
+                      height: visible.maxY - minY)
     }
 
     /// Returns the panel frame (including LCARS rails) in screen coordinates, placed so `anchorY` (the QUICK

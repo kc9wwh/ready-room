@@ -6,10 +6,11 @@ let slackDockGeometryTests: [(String, () throws -> Void)] = [
     ("testDockFrameClampedToRoom", testDockFrameClampedToRoom),
     ("testDockFrameClampedToPanelHeight", testDockFrameClampedToPanelHeight),
     ("testDockStatusNeverBlank", testDockStatusNeverBlank),
+    ("testDockSizeAndGap", testDockSizeAndGap),
 ]
 
-private let dockVisible = CGRect(x: 0, y: 0, width: 1920, height: 1055)
-private let dockComms = CGRect(x: 1546, y: 14, width: 360, height: 1027)
+private let dockVisible = CGRect(x: 0, y: 0, width: 2560, height: 1055)
+private let dockComms = CGRect(x: 2186, y: 14, width: 360, height: 1027)
 private let dockColumnMaxX: CGFloat = 428
 
 func testDockFrameBottomAligned() {
@@ -30,6 +31,14 @@ func testDockFrameClampedToRoom() {
     check(frame.width > 0 && frame.minX >= dockColumnMaxX + SlackDockMetrics.margin,
           "clamped inside the room right of the column: \(frame)")
     check(frame.maxX == comms.minX - SlackDockMetrics.connector, "still leaves the connector gap")
+}
+
+func testDockSizeAndGap() {
+    check(SlackDockMetrics.desiredWidth == 1104, "Slack width is 920 × 1.2")
+    check(SlackDockMetrics.desiredHeight == 768, "Slack height is 640 × 1.2")
+    check(SlackDockMetrics.gap == 2 * LCARSSpec.panelGap, "the TUI-to-Slack seam is doubled")
+    check(TerminalMetrics.defaultSize.width == SlackDockMetrics.desiredWidth,
+          "the TUI matches Slack's width")
 }
 
 func testDockStatusNeverBlank() {

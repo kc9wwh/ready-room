@@ -204,9 +204,10 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
     }
 
     /// Sizes the window from the screen's left edge to the COMMS panel's left edge, top to bottom.
+    /// `bottom` includes a bottom-aligned pane's margin below the visible frame (Slack's bottom bar).
     @discardableResult
-    func coverLeft(of commsPanel: CGRect, on screen: NSScreen) -> CGRect {
-        let win = TerminalGeometry.coverLeftFrame(commsPanel: commsPanel, visible: screen.visibleFrame)
+    func coverLeft(of commsPanel: CGRect, on screen: NSScreen, bottom: CGFloat? = nil) -> CGRect {
+        let win = TerminalGeometry.coverLeftFrame(commsPanel: commsPanel, visible: screen.visibleFrame, bottom: bottom)
         panel.setFrame(win, display: true)
         underlay.setFrame(win, display: true)
         return win

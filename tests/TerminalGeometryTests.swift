@@ -3,6 +3,7 @@ import Foundation
 
 let terminalGeometryTests: [(String, () throws -> Void)] = [
     ("testCoverLeftFrame", testCoverLeftFrame),
+    ("testCoverLeftIncludesPanelBottom", testCoverLeftIncludesPanelBottom),
     ("testPanelStaysLeftOfComms", testPanelStaysLeftOfComms),
     ("testPanelInsideBounds", testPanelInsideBounds),
     ("testScaling", testScaling),
@@ -28,6 +29,14 @@ let terminalGeometryTests: [(String, () throws -> Void)] = [
 private let screen = CGRect(x: 0, y: 0, width: 1920, height: 1080)
 private let visible = CGRect(x: 0, y: 0, width: 1920, height: 1055)
 private let comms = CGRect(x: 1546, y: 14, width: 360, height: 1027)
+
+func testCoverLeftIncludesPanelBottom() {
+    let menuVisible = CGRect(x: 0, y: 30, width: 1920, height: 1025)
+    let frame = TerminalGeometry.coverLeftFrame(commsPanel: comms, visible: menuVisible, bottom: comms.minY)
+    check(frame.minY == comms.minY, "window includes the panel's bottom margin: \(frame.minY)")
+    check(frame.maxY == menuVisible.maxY, "top unchanged")
+    check(frame.height == menuVisible.maxY - comms.minY, "height grows by the bottom margin")
+}
 
 func testPanelRespectsBottomLimit() {
     let panel = TerminalGeometry.terminalPanel(commsPanel: comms, visible: visible, scale: 1, anchorY: 500,
