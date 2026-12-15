@@ -1,21 +1,24 @@
 import SwiftUI
 
-// The QUICK section's TUI pill. Its color says where the pane stands: open, running minimized, or nothing
-// running. The pane's tabs hold every shell, so QUICK needs no other
-// launchers. The terminal's bridge leaves the TUI pill while its pane is open.
+// The QUICK section's TUI and SLACK pills: dock tabs for the two panes that share the side panel's
+// left slot. Each pill's color says where its pane stands — open, running minimized behind the strip,
+// or nothing running. The open pane's bridge leaves its pill. The pane's tabs hold every shell, so
+// QUICK needs no other launchers.
 
 struct QuickAccessButtons: View {
     let theme: Theme
     var status: QuickTerminalStatus = .idle
     var tabCount = 0
+    var slackStatus: QuickTerminalStatus = .idle
     var onQuickTerminal: () -> Void = {}
+    var onSlack: () -> Void = {}
     @Environment(\.glassLayer) private var glassLayer
 
     static let height: CGFloat = 26
 
     var body: some View {
         HStack(spacing: 0) {
-            LGroup(theme: theme, items: [tui], height: Self.height)
+            LGroup(theme: theme, items: [tui, slack], height: Self.height)
                 .fixedSize()
                 .background(alignment: .leading) { bridge }
                 .background {
@@ -31,28 +34,43 @@ struct QuickAccessButtons: View {
         }
     }
 
+    // Typed apart: CI's compiler can't infer `48 + (cond ? 14 : 0)` as a CGFloat.
+    private var tuiWidth: CGFloat { tabCount > 1 ? 62 : 48 }
+
     private var tui: LGroupItem {
-        // Typed apart: CI's compiler can't infer `48 + (cond ? 14 : 0)` as a CGFloat.
-        let width: CGFloat = tabCount > 1 ? 62 : 48
-        return LGroupItem(CommsSidePanelChrome.tuiLabel(tabs: tabCount), role: CommsSidePanelChrome.quickRole(status),
-                          alwaysLit: true, width: width) { onQuickTerminal() }
+        LGroupItem(CommsSidePanelChrome.tuiLabel(tabs: tabCount), role: CommsSidePanelChrome.quickRole(status),
+                   alwaysLit: true, width: tuiWidth) { onQuickTerminal() }
     }
 
-    /// The stub of the terminal's 14-pt bridge, from the panel's left edge in under the open TUI pill.
+    private var slack: LGroupItem {
+        LGroupItem("SLACK", role: CommsSidePanelChrome.quickRole(slackStatus),
+                   alwaysLit: true, width: 54) { onSlack() }
+    }
+
+    /// The stub of the open pane's bridge, from the panel's left edge in under its pill. The pills sit
+    /// in one row, so the terminal's anchor midpoint serves the dock's bridge too.
     @ViewBuilder
     private var bridge: some View {
         if status == .open {
             Rectangle().fill(theme("pillNow"))
                 .frame(width: 20, height: LCARSSpec.bridgeHeight)
                 .offset(x: -8)
+        } else if slackStatus == .open {
+            Rectangle().fill(theme("pillNow"))
+                .frame(width: 20, height: LCARSSpec.bridgeHeight)
+                .offset(x: tuiWidth + 4 - 8)
         }
     }
 
     private var tooltip: String {
+        if slackStatus == .open { return "Slack pane open. Click SLACK to minimize" }
         switch status {
         case .open: return "TUI pane open. Click TUI to minimize"
         case .minimized: return "TUI running in the background; click TUI to restore"
-        case .idle: return "Open the TUI pane"
+        case .idle:
+            return slackStatus == .minimized
+                ? "Slack running in the background; click SLACK to restore"
+                : "Open the TUI or Slack pane"
         }
     }
 }

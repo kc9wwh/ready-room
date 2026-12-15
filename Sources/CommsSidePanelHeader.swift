@@ -10,6 +10,7 @@ struct CommsPanelHeader: View {
     let missions: MissionControl
     let debrief: DebriefModel
     let slack: SlackModel
+    let onSlackDock: () -> Void
     let hour24: Bool
     let rail: CGFloat
 
@@ -34,7 +35,7 @@ struct CommsPanelHeader: View {
                 }
                 .frame(height: 64)
                 Text(channelLine).font(lfont(12)).tracking(0.96).foregroundColor(t("labelHi")).lineLimit(1)
-                DaxAwayReadout(theme: t, missions: missions, debrief: debrief, slack: slack)
+                DaxAwayReadout(theme: t, missions: missions, debrief: debrief, slack: slack, onSlackDock: onSlackDock)
             }
         }
     }
@@ -53,6 +54,7 @@ private struct DaxAwayReadout: View {
     @ObservedObject var missions: MissionControl
     @ObservedObject var debrief: DebriefModel
     let slack: SlackModel
+    let onSlackDock: () -> Void
 
     var body: some View {
         let t = theme
@@ -60,16 +62,17 @@ private struct DaxAwayReadout: View {
             Text(CommsSidePanelChrome.awayTeamsLine(teams: missions.missions.count,
                                                     debriefsOpen: debrief.openID == nil ? 0 : 1))
                 .font(lfont(16)).tracking(0.8).foregroundColor(t("text")).lineLimit(1)
-            SlackReadout(theme: t, slack: slack)
+            SlackReadout(theme: t, slack: slack, onOpen: onSlackDock)
         }
     }
 }
 
-/// Slack's unread, activity and to-do counts from the hidden probe page. The only way in is the SIGN IN
-/// pill while the page is a sign-in wall; the docked pane is a later step.
+/// Slack's unread, activity and to-do counts from the probe page. The SIGN IN pill (only while the page
+/// is a sign-in wall) opens the dock on the sign-in page; the SLACK QUICK pill is the way in otherwise.
 private struct SlackReadout: View {
     let theme: Theme
     @ObservedObject var slack: SlackModel
+    let onOpen: () -> Void
 
     var body: some View {
         let t = theme
@@ -81,7 +84,7 @@ private struct SlackReadout: View {
             HStack(spacing: 8) {
                 Text(lines[0]).font(lfont(13)).tracking(0.8).foregroundColor(t("info")).lineLimit(1)
                 if slack.enabled, slack.needsSignIn {
-                    LPill(theme: t, label: "SIGN IN", role: "pillNow", height: 20) { slack.showSignIn() }
+                    LPill(theme: t, label: "SIGN IN", role: "pillNow", height: 20) { onOpen() }
                 }
                 Spacer(minLength: 0)
             }

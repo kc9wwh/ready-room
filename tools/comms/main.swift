@@ -133,6 +133,8 @@ func demoModel() -> Model {
     m.slack.todos = 13
     m.slack.topChannel = "#help-customers"
     m.slack.topChannelCount = 3
+    m.slack.rows = [SlackModel.SlackRow(name: "#vip", count: 1)]
+    m.slack.loaded = true
     return m
 }
 

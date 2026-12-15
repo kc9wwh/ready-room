@@ -46,6 +46,9 @@ final class CommsController {
     private var terminalFlyout: TerminalFlyoutWindow?
     /// The pane's state, mirrored onto the QUICK pill.
     private var terminalSessions = QuickTerminalSessions()
+    /// The always-on Slack strip under the TUI pane, and its dock's state watch.
+    private var slackStrip: SlackStripWindow?
+    private var slackWatch: AnyCancellable?
     private var missionLogsFlyout: MissionLogsFlyoutWindow?
     private var terminalFocusWatch: AnyCancellable?
     private var watch: AnyCancellable?
@@ -205,6 +208,7 @@ final class CommsController {
     /// Quitting: open mission questions get a no, runs stop, and the server closes.
     func shutdown() {
         specs.shutdown()
+        app.slack.shutdown()
         closeTerminals()
         closeMissionLogs()
         missions.shutdown()
@@ -239,11 +243,13 @@ final class CommsController {
             content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
                                         missions: missions, debrief: debrief, specs: specs, daxPanel: daxPanel, layer: .content,
                                         onQuickTerminal: { [weak self] in self?.openTerminal() },
+                                        onSlackDock: { [weak self] in self?.openSlack() },
                                         onMissionLogs: { [weak self] in self?.openMissionLogs() },
                                         onOpenMissionLog: { [weak self] path in self?.openMissionLog(path) }),
             glass: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
                                       missions: missions, debrief: debrief, specs: specs, daxPanel: daxPanel, layer: .underlay,
                                       onQuickTerminal: { [weak self] in self?.openTerminal() },
+                                      onSlackDock: { [weak self] in self?.openSlack() },
                                       onMissionLogs: { [weak self] in self?.openMissionLogs() },
                                       onOpenMissionLog: { [weak self] path in self?.openMissionLog(path) }),
             width: CGFloat(app.cfg.width),
@@ -293,6 +299,13 @@ final class CommsController {
             self?.debrief.close()
             self?.minimizeTerminals()
             self?.closeMissionLogs()
+            self?.closeSlackDock()
+        }
+        // The dock closing (its CLOSE pill, a tab switch) re-syncs its pill, the strip and the TUI clamp.
+        app.slack.onDockClose = { [weak self] in
+            self?.syncQuickSlack()
+            self?.placeSlackStrip()
+            self?.relayoutTerminal()
         }
         // New panel content is filed under the exchange in flight, for its LOG pill.
         daxPanel.messageID = { [weak comms] in comms?.currentExchange }
@@ -305,6 +318,7 @@ final class CommsController {
             self.syncSurfaces(open: self.comms.isOpen)
             self.relayoutTerminal()
             self.relayoutMissionLogs()
+            self.relayoutSlack()
         }
         floatState = comms.state
         apply(app.cfg.dax)
@@ -318,6 +332,7 @@ final class CommsController {
                 self.syncSurfaces(open: self.comms.isOpen)
                 self.relayoutTerminal()
                 self.relayoutMissionLogs()
+                self.relayoutSlack()
             }
         }
         openWatch = comms.$isOpen.removeDuplicates().sink { [weak self] open in
@@ -343,6 +358,18 @@ final class CommsController {
             app.$cfg.map(\.specs).removeDuplicates()
         ).sink { [weak self] onScreen, specsConfig in
             DispatchQueue.main.async { self?.specs.setActive(onScreen, config: specsConfig) }
+        }
+        // The dock pill, the strip and the TUI clamp follow the Slack page's own state.
+        slackWatch = Publishers.Merge3(
+            app.slack.$dockOpen.removeDuplicates(),
+            app.slack.$enabled.removeDuplicates(),
+            app.slack.$loaded.removeDuplicates()
+        ).sink { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.syncQuickSlack()
+                self?.placeSlackStrip()
+                self?.relayoutTerminal()
+            }
         }
         daxOpenWatch = daxPanel.$isOpen.removeDuplicates().sink { [weak self] _ in
             DispatchQueue.main.async { self?.syncDaxPanel() }
@@ -418,6 +445,7 @@ final class CommsController {
     private func openTerminal() {
         debrief.close()
         daxPanel.close()
+        closeSlackDock()
         guard let screen = columnScreen,
               let tuiCenter = sidePanelState.tuiAnchorY else { return }
         let scale = CGFloat(app.cfg.scale)
@@ -430,11 +458,13 @@ final class CommsController {
             // Showing already: this tap shrinks the panel back into the sidebar; every tab keeps running.
             terminalFlyout?.minimize()
         case .restore:
-            terminalFlyout?.open(commsPanel: panel, tuiAnchorY: screenY, on: screen)
+            terminalFlyout?.open(commsPanel: panel, tuiAnchorY: screenY, on: screen,
+                                 bottomLimit: stripBottomLimit(screen: screen, scale: scale))
         case .start:
             let flyout = makeTerminalFlyout()
             terminalFlyout = flyout
-            flyout.open(commsPanel: panel, tuiAnchorY: screenY, on: screen)
+            flyout.open(commsPanel: panel, tuiAnchorY: screenY, on: screen,
+                        bottomLimit: stripBottomLimit(screen: screen, scale: scale))
         }
         syncQuickTerminals()
     }
@@ -487,6 +517,87 @@ final class CommsController {
         sidePanelState.quickTerminalTabs = terminalSessions.tabCount
     }
 
+    // MARK: Slack dock and strip
+
+    /// The column's right edge in screen coordinates, for clamping pop-outs clear of it.
+    private func columnMaxX(_ screen: NSScreen, scale: CGFloat) -> CGFloat {
+        screen.frame.minX + CGFloat(app.cfg.left) + CGFloat(app.cfg.width) * scale
+    }
+
+    /// The SLACK pill (or the strip, or SIGN IN): toggles the dock in the slot the TUI pane uses.
+    /// Opening it shrinks the TUI pane; the strip stays out of its way by closing with the dock.
+    private func openSlack() {
+        debrief.close()
+        daxPanel.close()
+        closeMissionLogs()
+        guard app.slack.enabled else { return }
+        if app.slack.dockOpen {
+            app.slack.closeDock()
+            return
+        }
+        guard let screen = columnScreen else { return }
+        minimizeTerminals()
+        let scale = CGFloat(app.cfg.scale)
+        let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
+        let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
+                                                columnMaxX: columnMaxX(screen, scale: scale))
+        app.slack.openDock(frame: frame, theme: app.theme)
+        syncQuickSlack()
+        placeSlackStrip()
+    }
+
+    /// The dock gives the slot back: its page returns to the hidden probe and keeps loading there.
+    private func closeSlackDock() {
+        guard app.slack.dockOpen else { return }
+        app.slack.closeDock()
+    }
+
+    /// Mirrors the dock's state onto the SLACK pill: open, loaded behind the strip, or never opened.
+    private func syncQuickSlack() {
+        sidePanelState.quickSlack = app.slack.dockOpen ? .open : app.slack.loaded ? .minimized : .idle
+    }
+
+    /// Whether the strip is out: Slack on, side panel out, dock closed. It shares the TUI's floor.
+    private var stripShown: Bool {
+        app.slack.enabled && sidePanelShown && !app.slack.dockOpen
+    }
+
+    /// The screen-coordinate floor the TUI pane may not cross while the strip is out below it.
+    private func stripBottomLimit(screen: NSScreen, scale: CGFloat) -> CGFloat {
+        guard stripShown else { return 0 }
+        let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
+        let strip = SlackDockGeometry.stripFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
+                                                 columnMaxX: columnMaxX(screen, scale: scale))
+        return strip.maxY + SlackDockMetrics.gap * scale
+    }
+
+    /// Places (making once) and shows or hides the strip under the TUI pane's slot.
+    private func placeSlackStrip() {
+        guard let screen = columnScreen else { return }
+        if slackStrip == nil {
+            slackStrip = SlackStripWindow(model: app, slack: app.slack) { [weak self] in self?.openSlack() }
+        }
+        guard let slackStrip else { return }
+        let scale = CGFloat(app.cfg.scale)
+        let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
+        let frame = SlackDockGeometry.stripFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
+                                                 columnMaxX: columnMaxX(screen, scale: scale))
+        slackStrip.place(frame: frame, shown: stripShown)
+    }
+
+    /// Follows screen, scale and panel moves, like the terminal pane.
+    private func relayoutSlack() {
+        guard let screen = columnScreen else { return }
+        if app.slack.dockOpen {
+            let scale = CGFloat(app.cfg.scale)
+            let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
+            let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
+                                                    columnMaxX: columnMaxX(screen, scale: scale))
+            app.slack.placeDock(frame: frame)
+        }
+        placeSlackStrip()
+    }
+
     private func relayoutTerminal() {
         guard let screen = columnScreen,
               let tuiCenter = sidePanelState.tuiAnchorY,
@@ -494,7 +605,8 @@ final class CommsController {
         let scale = CGFloat(app.cfg.scale)
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let screenY = panel.maxY - tuiCenter * scale
-        terminalFlyout.relayout(commsPanel: panel, tuiAnchorY: screenY, on: screen)
+        terminalFlyout.relayout(commsPanel: panel, tuiAnchorY: screenY, on: screen,
+                                bottomLimit: stripBottomLimit(screen: screen, scale: scale))
     }
 
     /// The MISSION LOGS pop-out: compact, opening leftward from the COMMS panel, anchored to its button. A second
@@ -522,6 +634,7 @@ final class CommsController {
         guard let flyout = missionLogsFlyout else { return nil }
         debrief.close()
         daxPanel.close()
+        closeSlackDock()
         return (flyout, panel, anchor, screen)
     }
 
@@ -606,9 +719,11 @@ final class CommsController {
             daxPanel.close()
             minimizeTerminals()
             closeMissionLogs()
+            closeSlackDock()
         }
         syncDebrief(openID: debrief.openID)
         syncDaxPanel()
+        placeSlackStrip()
         updateViz()
     }
 
@@ -618,6 +733,7 @@ final class CommsController {
             minimizeTerminals()
             closeMissionLogs()
             daxPanel.close()
+            closeSlackDock()
         }
         let shown = sidePanelShown && openID != nil
         refloatDebrief(open: shown, state: debriefFloatState)

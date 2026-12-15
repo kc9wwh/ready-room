@@ -3,7 +3,7 @@ import Foundation
 
 let commsSidePanelChromeTests: [(String, () throws -> Void)] = [
     ("testRailCodesArePaddedCounts", testRailCodesArePaddedCounts),
-    ("testQuickHoldsOnlyTheTUI", testQuickHoldsOnlyTheTUI),
+    ("testQuickHoldsTUIAndSlack", testQuickHoldsTUIAndSlack),
     ("testHeaderCodeIsTheChannelClock", testHeaderCodeIsTheChannelClock),
     ("testAwayTeamsLine", testAwayTeamsLine),
     ("testSidePanelBarsMeetTheirElbows", testSidePanelBarsMeetTheirElbows),
@@ -212,10 +212,12 @@ func testSlackConfigLoading() {
     check(!off.slack.enabled, "slack.enabled false parses")
 }
 
-/// The shell tabs replaced QUICK's CLAUDE, GEMINI and OPEN CODE pills: QUICK keeps only TUI.
-func testQuickHoldsOnlyTheTUI() throws {
+/// QUICK holds the TUI and SLACK pills only: the shell tabs replaced QUICK's CLAUDE, GEMINI and OPEN
+/// CODE launchers, and Slack joins as a dock tab, not a launcher.
+func testQuickHoldsTUIAndSlack() throws {
     let quick = try String(contentsOfFile: "Sources/CommsSidePanelQuick.swift", encoding: .utf8)
     for name in ["CLAUDE", "GEMINI", "OPEN CODE", "CommsQuickLauncher"] {
         check(!quick.contains(name), "QUICK has no \(name)")
     }
+    check(quick.contains("\"SLACK\""), "QUICK holds a SLACK pill")
 }

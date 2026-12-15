@@ -53,6 +53,7 @@ struct CommsSidePanelRoot: View {
     var daxPanel: DaxPanelModel? = nil
     var layer = GlassLayer.inline
     var onQuickTerminal: () -> Void = {}
+    var onSlackDock: () -> Void = {}
     var onMissionLogs: () -> Void = {}
     var onOpenMissionLog: (String) -> Void = { _ in }
 
@@ -78,7 +79,7 @@ struct CommsSidePanelRoot: View {
                 } else {
                     CommsSidePanelStack {
                         CommsPanelHeader(theme: t, comms: comms, missions: missions, debrief: debrief,
-                                         slack: model.slack, hour24: cfg.hour24, rail: rail)
+                                         slack: model.slack, onSlackDock: onSlackDock, hour24: cfg.hour24, rail: rail)
                             .modifier(SidePanelReveal(section: 0, total: totalSections, revealed: state.revealed))
                         CommsVoiceSection(theme: t, comms: comms, viz: viz, onScreen: state.onScreen,
                                           rail: rail, panelWidth: panelWidth, daxPanel: daxPanel)
@@ -99,8 +100,8 @@ struct CommsSidePanelRoot: View {
                         }
                         RSection(theme: t, railWidth: rail, railHex: t.hexValue("pillNow"), code: "QUICK") {
                             QuickAccessButtons(theme: t, status: state.quickTerminal,
-                                               tabCount: state.quickTerminalTabs,
-                                               onQuickTerminal: onQuickTerminal)
+                                               tabCount: state.quickTerminalTabs, slackStatus: state.quickSlack,
+                                               onQuickTerminal: onQuickTerminal, onSlack: onSlackDock)
                         }
                         .modifier(SidePanelReveal(section: quickIndex, total: totalSections, revealed: state.revealed))
                         CommsSysSection(theme: t, comms: comms, stardate: stardate(model.now), rail: rail,
