@@ -471,6 +471,7 @@ final class CommsController {
                         bottomLimit: slackPaneBottomLimit(screen: screen, scale: scale))
         }
         syncQuickTerminals()
+        relayoutSlack()
     }
 
     /// The pane is made once and kept until its last tab ends: CLOSE, ⌘W on the last tab, exit, or shutdown.
@@ -513,6 +514,7 @@ final class CommsController {
         terminalSessions.minimized()
         syncQuickTerminals()
         applyFloat()
+        relayoutSlack()
     }
 
     /// Mirrors the pane's state onto the QUICK pill; the side panel's content and glass both read it.
@@ -541,7 +543,8 @@ final class CommsController {
         let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
                                                 columnMaxX: columnMaxX(screen, scale: scale))
         app.slack.openDockForBoot(frame: frame, anchorY: slackAnchorY(panel: panel, scale: scale),
-                                  commsPanel: panel, on: screen)
+                                  commsPanel: panel, on: screen,
+                                  above: terminalFrame(screen: screen, scale: scale))
         syncQuickSlack()
     }
 
@@ -568,7 +571,8 @@ final class CommsController {
         let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
                                                 columnMaxX: columnMaxX(screen, scale: scale))
         app.slack.openDock(frame: frame, anchorY: slackAnchorY(panel: panel, scale: scale),
-                           commsPanel: panel, on: screen)
+                           commsPanel: panel, on: screen,
+                           above: terminalFrame(screen: screen, scale: scale))
         syncQuickSlack()
         relayoutTerminal()
     }
@@ -582,6 +586,17 @@ final class CommsController {
     /// Mirrors the pane's state onto the SLACK pill: open, loaded minimized, or never opened.
     private func syncQuickSlack() {
         sidePanelState.quickSlack = app.slack.dockOpen ? .open : app.slack.loaded ? .minimized : .idle
+    }
+
+    /// The TUI pane's frame while it is open, so Slack's QUICK spine can join its bottom edge.
+    private func terminalFrame(screen: NSScreen, scale: CGFloat) -> CGRect? {
+        guard let terminalFlyout, terminalFlyout.isOpen, let center = sidePanelState.tuiAnchorY else { return nil }
+        let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
+        let anchorY = panel.maxY - center * scale
+        return TerminalGeometry.terminalPanel(commsPanel: panel, visible: screen.visibleFrame, scale: scale,
+                                              anchorY: anchorY, columnMaxX: columnMaxX(screen, scale: scale),
+                                              inset: PanelBackdrop.inset(app.cfg),
+                                              bottomLimit: slackPaneBottomLimit(screen: screen, scale: scale))
     }
 
     /// The screen-coordinate floor the TUI pane may not cross while the Slack pane is out below it:
@@ -602,7 +617,8 @@ final class CommsController {
         let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
                                                 columnMaxX: columnMaxX(screen, scale: scale))
         app.slack.placeDock(frame: frame, anchorY: slackAnchorY(panel: panel, scale: scale),
-                            commsPanel: panel, on: screen)
+                            commsPanel: panel, on: screen,
+                            above: terminalFrame(screen: screen, scale: scale))
     }
 
     private func relayoutTerminal() {

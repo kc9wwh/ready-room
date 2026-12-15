@@ -36,12 +36,15 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     private var titleWatch: NSKeyValueObservation?
     private var scrapeTimer: Timer?
     private var running = false
+    private var zoom: CGFloat = 1.2
     private let log = Logger(subsystem: "com.github.kc9wwh.ready-room", category: "slack")
     private var lastLoggedState = ""
 
     /// Starts (or, with enabled off, stops) the hidden page. Called from Model.start and on config edits.
-    func start(enabled: Bool) {
+    func start(enabled: Bool, zoom: Double = 1.2) {
         self.enabled = enabled
+        self.zoom = CGFloat(zoom)
+        webView?.pageZoom = self.zoom
         guard enabled else { stop(); return }
         guard !running else { return }
         running = true
@@ -99,17 +102,17 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
 
     /// Opens the dock: the frame's NSViewRepresentable re-hosts the probe page and takes the keyboard.
     /// The pane is nonexclusive, so the TUI stays open above it.
-    func openDock(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
+    func openDock(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen, above: CGRect? = nil) {
         guard webView != nil, let dockPane else { return }
         dockOpen = true
-        dockPane.open(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen)
+        dockPane.open(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen, above: above)
     }
 
     /// Opens the dock purely as the boot surface: it closes itself at the terminal state unless the
     /// user claims it first (markDockUserOpened, from the SLACK pill during boot).
-    func openDockForBoot(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
+    func openDockForBoot(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen, above: CGRect? = nil) {
         bootDockAuto = true
-        openDock(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen)
+        openDock(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen, above: above)
     }
 
     /// The user took the boot dock: keep it open past the terminal state like any pill-opened dock.
@@ -118,9 +121,9 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     }
 
     /// Re-places the dock while it is out (screen, scale or panel moves).
-    func placeDock(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
+    func placeDock(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen, above: CGRect? = nil) {
         guard dockOpen else { return }
-        dockPane?.relayout(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen)
+        dockPane?.relayout(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen, above: above)
     }
 
     /// Closes the dock with the shared shrink animation, then returns the page to the hidden probe.
@@ -145,6 +148,8 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         config.websiteDataStore = .default()
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1100, height: 750), configuration: config)
+        web.pageZoom = zoom
+        web.underPageBackgroundColor = NSColor(Color(hex: "#12151C"))
         web.customUserAgent = WebUserAgent.current
         web.navigationDelegate = self
         web.uiDelegate = self

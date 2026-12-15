@@ -30,6 +30,9 @@ struct TodoPanelFrame<Content: View>: View {
     var railPanels: [TodoRailPanel] = []
     /// The bridge's color, to match the rail panel it lands on; nil takes the frame's.
     var armHex: String? = nil
+    /// A rail-colored spine continuing above the top elbow (the stacked Slack/TUI QUICK line).
+    var spine: CGFloat = 0
+    var spineHex: String? = nil
     /// A DOCK ▸ cap before PIN, when set (COMMS: moves her to the side panel).
     var dock: (() -> Void)? = nil
     /// A PIN toggle before the close cap, when set (COMMS).
@@ -86,6 +89,13 @@ struct TodoPanelFrame<Content: View>: View {
     private func shell(_ railHex: String) -> some View {
         let panels = column(railHex)
         return ZStack(alignment: .topLeading) {
+            if spine > 0 {
+                Rectangle().fill(Color(hex: spineHex ?? railHex))
+                    .frame(width: rail, height: spine + 4)
+                    .offset(y: -spine)
+                    .frame(maxWidth: .infinity, alignment: railTrailing ? .trailing : .leading)
+                    .allowsHitTesting(false)
+            }
             TodoRailColumn(theme: theme, panels: panels, mirrored: railTrailing)
             VStack(spacing: 0) {
                 topBar(panels.first?.hex ?? railHex)

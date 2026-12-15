@@ -56,6 +56,8 @@ struct TerminalGrow: ViewModifier {
     let windowSize: CGSize
     let anchorY: CGFloat
     let scale: CGFloat
+    /// A spine continuing above the panel, included in the open mask (Slack's stacked QUICK rail).
+    var topExtension: CGFloat = 0
 
     private var revealPhase: TerminalRevealPhase {
         switch phase {
@@ -67,7 +69,8 @@ struct TerminalGrow: ViewModifier {
 
     func body(content: Content) -> some View {
         let geometry = TerminalGeometry.leftGrow(panelRect: rect, windowSize: windowSize, anchorY: anchorY,
-                                                 scale: scale, margin: Reveal.margin * scale, phase: revealPhase)
+                                                 scale: scale, margin: Reveal.margin * scale, phase: revealPhase,
+                                                 topExtension: topExtension)
         content
             .mask(alignment: .topLeading) {
                 Rectangle()

@@ -27,6 +27,13 @@ enum SlackDockGeometry {
         return CGRect(x: right - width, y: panel.minY, width: width, height: height)
     }
 
+    /// How far the QUICK spine extends above Slack. With the TUI open, only the seam separates their
+    /// rails; Slack alone draws through the empty TUI-sized area above it.
+    static func spineLength(distanceToPaneAbove: CGFloat?, scale: CGFloat) -> CGFloat {
+        if let distanceToPaneAbove { return max(0, distanceToPaneAbove) }
+        return (TerminalMetrics.defaultSize.height + SlackDockMetrics.gap) * scale
+    }
+
     /// The Slack pane's bottom status: always words, never a blank segment.
     static func status(unread: Int?, activity: Int?, todos: Int?) -> String {
         let count = unread.map { $0 == 0 ? "ALL CAUGHT UP" : "\($0) UNREAD" } ?? "CONNECTING"

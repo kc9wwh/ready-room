@@ -14,6 +14,7 @@ let terminalGeometryTests: [(String, () throws -> Void)] = [
     ("testLeftGrowClosedRevealsNothing", testLeftGrowClosedRevealsNothing),
     ("testLeftGrowBarRevealsRightConnector", testLeftGrowBarRevealsRightConnector),
     ("testLeftGrowOpenRevealsPanelAndShadow", testLeftGrowOpenRevealsPanelAndShadow),
+    ("testLeftGrowIncludesStackSpine", testLeftGrowIncludesStackSpine),
     ("testLeftGrowMaskAndContentShareOrigin", testLeftGrowMaskAndContentShareOrigin),
     ("testPanelAvoidsLeftColumn", testPanelAvoidsLeftColumn),
     ("testTerminalContentRectMatchesFrameInsets", testTerminalContentRectMatchesFrameInsets),
@@ -139,6 +140,13 @@ func testLeftGrowOpenRevealsPanelAndShadow() {
                           height: growRect.height + 2 * growMargin)
     check(mask == expected, "open mask contains the panel, right connector, and shadow margin: \(mask)")
     check(mask.maxX == growWindow.width + growMargin, "open mask reaches the right edge of the left-covering window")
+}
+
+func testLeftGrowIncludesStackSpine() {
+    let mask = TerminalGeometry.leftGrow(panelRect: growRect, windowSize: growWindow, anchorY: growAnchor,
+                                         scale: 1, margin: growMargin, phase: .open, topExtension: 570).mask
+    check(mask.minY == growRect.minY - growMargin - 570, "open mask includes the spine above the pane")
+    check(mask.height == growRect.height + 2 * growMargin + 570, "spine height is added once")
 }
 
 func testLeftGrowMaskAndContentShareOrigin() {

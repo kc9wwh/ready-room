@@ -10,6 +10,8 @@ final class SlackDockState: ObservableObject, FlyoutAnimating {
     @Published var anchorY: CGFloat = 0
     @Published var panelRect = CGRect.zero
     @Published var scale: CGFloat = 1
+    /// The TUI's bottom in this window's top-down coordinates; nil when only Slack is open.
+    @Published var upperPaneBottom: CGFloat?
 }
 
 /// Slack's page inside the shared R2 pop-out frame: one 40 right rail, one-path elbows, a CLOSE cap,
@@ -28,10 +30,12 @@ struct SlackDockRoot: View {
             let t = model.theme
             let arm = TodoArm(y: (state.anchorY - r.minY) / s, length: SlackDockMetrics.connector / s)
             let rails = [
-                TodoRailPanel(code: "01", label: "SLACK", hex: t.hexValue("railCore"),
+                TodoRailPanel(code: "01", label: "SLACK", hex: t.hexValue("pillNow"),
                               slot: TodoRailSlot(fixed: 96)),
                 TodoRailPanel(label: "QUICK", hex: t.hexValue("pillNow")),
             ]
+            let distance = state.upperPaneBottom.map { r.minY - $0 }
+            let spine = SlackDockGeometry.spineLength(distanceToPaneAbove: distance, scale: s)
             let status = SlackDockGeometry.status(unread: slack.unread, activity: slack.activity, todos: slack.todos)
             let footer = [LBarSegment(status, role: "pillNow")]
             ZStack(alignment: .topLeading) {
@@ -40,7 +44,8 @@ struct SlackDockRoot: View {
                                arm: arm, armTrailing: true, railTrailing: true,
                                contentShown: state.phase == .open, contentHalo: false,
                                footerSegments: footer, railPanels: rails,
-                               armHex: t.hexValue("pillNow"), close: { slack.closeDock() }) {
+                               armHex: t.hexValue("pillNow"), spine: spine / s, spineHex: t.hexValue("pillNow"),
+                               close: { slack.closeDock() }) {
                     if layer != .underlay, slack.dockOpen, let page = slack.pageForDock {
                         SlackWebRepresentable(page: page)
                     }
@@ -48,7 +53,7 @@ struct SlackDockRoot: View {
                 .flyoutScaled(size: r.size, scale: s)
                 .frame(width: r.width, height: r.height, alignment: .topLeading)
                 .modifier(TerminalGrow(phase: state.phase, rect: r, windowSize: g.size,
-                                       anchorY: state.anchorY, scale: s))
+                                       anchorY: state.anchorY, scale: s, topExtension: spine))
             }
             .animation(.easeInOut(duration: 0.25), value: state.panelRect)
         }
@@ -93,24 +98,25 @@ final class SlackDockWindow {
 
     var isOpen: Bool { window.isOpen }
 
-    func open(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
-        layout(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen)
+    func open(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen, above: CGRect? = nil) {
+        layout(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen, above: above)
         window.open(focus: true)
     }
 
-    func relayout(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
+    func relayout(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen, above: CGRect? = nil) {
         guard window.isOpen else { return }
-        layout(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen)
+        layout(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen, above: above)
     }
 
     func close(closed: @escaping () -> Void) {
         window.close(closed: closed)
     }
 
-    private func layout(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
+    private func layout(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen, above: CGRect?) {
         let win = window.coverLeft(of: commsPanel, on: screen, bottom: commsPanel.minY)
         state.scale = CGFloat(model.cfg.scale)
         state.anchorY = win.maxY - anchorY
+        state.upperPaneBottom = above.map { win.maxY - $0.minY }
         state.panelRect = CGRect(x: frame.minX - win.minX, y: win.maxY - frame.maxY,
                                  width: frame.width, height: frame.height)
     }
@@ -121,7 +127,8 @@ final class SlackDockWindow {
 struct SlackDockOfflineScene: View {
     static var size: CGSize {
         CGSize(width: SlackDockMetrics.desiredWidth + SlackDockMetrics.connector + 2 * Reveal.margin,
-               height: SlackDockMetrics.desiredHeight + 2 * Reveal.margin)
+               height: SlackDockMetrics.desiredHeight + TerminalMetrics.defaultSize.height
+                   + SlackDockMetrics.gap + 2 * Reveal.margin)
     }
 
     let model: Model
@@ -134,7 +141,8 @@ struct SlackDockOfflineScene: View {
         state = SlackDockState()
         state.phase = .open
         state.scale = 1
-        state.panelRect = CGRect(x: Reveal.margin, y: Reveal.margin,
+        state.panelRect = CGRect(x: Reveal.margin,
+                                 y: Reveal.margin + TerminalMetrics.defaultSize.height + SlackDockMetrics.gap,
                                  width: SlackDockMetrics.desiredWidth, height: SlackDockMetrics.desiredHeight)
         state.anchorY = state.panelRect.minY + TerminalRailLayout.bridgeY(frameHeight: state.panelRect.height)
     }

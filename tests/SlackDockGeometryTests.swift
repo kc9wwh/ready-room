@@ -7,6 +7,8 @@ let slackDockGeometryTests: [(String, () throws -> Void)] = [
     ("testDockFrameClampedToPanelHeight", testDockFrameClampedToPanelHeight),
     ("testDockStatusNeverBlank", testDockStatusNeverBlank),
     ("testDockSizeAndGap", testDockSizeAndGap),
+    ("testStackSpineLengths", testStackSpineLengths),
+    ("testSlackZoomConfig", testSlackZoomConfig),
 ]
 
 private let dockVisible = CGRect(x: 0, y: 0, width: 2560, height: 1055)
@@ -39,6 +41,22 @@ func testDockSizeAndGap() {
     check(SlackDockMetrics.gap == 2 * LCARSSpec.panelGap, "the TUI-to-Slack seam is doubled")
     check(TerminalMetrics.defaultSize.width == SlackDockMetrics.desiredWidth,
           "the TUI matches Slack's width")
+}
+
+func testStackSpineLengths() {
+    check(SlackDockGeometry.spineLength(distanceToPaneAbove: 10, scale: 1) == 10,
+          "with the TUI open, the spine joins its bottom edge across the seam")
+    check(SlackDockGeometry.spineLength(distanceToPaneAbove: nil, scale: 1)
+          == TerminalMetrics.defaultSize.height + SlackDockMetrics.gap,
+          "Slack alone extends the spine through the empty TUI-sized glass above")
+}
+
+func testSlackZoomConfig() {
+    check(AppConfig.load(data: Data("{}".utf8)).slack.zoom == 1.2, "Slack starts zoomed to fill its frame")
+    let cfg = AppConfig.load(data: Data(#"{"slack": {"zoom": 1.35}}"#.utf8))
+    check(cfg.slack.zoom == 1.35, "slack.zoom parses for UI tuning")
+    let clamped = AppConfig.load(data: Data(#"{"slack": {"zoom": 9}}"#.utf8))
+    check(clamped.slack.zoom == 2, "absurd zoom values are clamped")
 }
 
 func testDockStatusNeverBlank() {

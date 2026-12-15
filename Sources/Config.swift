@@ -205,11 +205,14 @@ struct AppConfig {
 /// Settings for the Slack readout (`"slack"` in config.json).
 struct SlackConfig: Equatable {
     var enabled = true
+    /// Slack Web's page zoom, so the app fills its LCARS frame instead of floating in empty space.
+    var zoom: Double = 1.2
 
     init() {}
 
     init(json d: [String: Any]) {
         enabled = (d["enabled"] as? Bool) ?? enabled
+        zoom = max(0.8, min(2, num(d["zoom"]) ?? zoom))
     }
 }
 
