@@ -120,21 +120,16 @@ enum CommsSidePanelChrome {
         return t.lowercased().contains("unreads") ? 0 : nil
     }
 
-    /// Whether a Slack page is a sign-in wall rather than the client. The client check is on the URL
-    /// path, so a sign-in URL whose return_to names /client still reads as a wall.
+    /// Whether a Slack page is a sign-in wall rather than the client. Sign-in titles win first (the
+    /// title can change before the URL catches up), then the URL path decides the client, so a sign-in
+    /// URL whose return_to names /client still reads as a wall.
     static func slackNeedsSignIn(url: String, title: String) -> Bool {
         let u = url.lowercased(), t = title.lowercased()
+        if t.contains("find your workspace") || t.contains("sign in to slack") || t.hasPrefix("sign in") {
+            return true
+        }
         if let parsed = URL(string: url), parsed.path.hasPrefix("/client") { return false }
         return u.contains("signin") || u.contains("/login") || u.contains("get-started")
-            || t.contains("find your workspace") || t.contains("sign in to slack") || t.hasPrefix("sign in")
-    }
-
-    /// Whether the client app itself has booted: on a /client path with a real page title, as opposed
-    /// to the static shell (bare "Slack" title) that loads while the page is hidden.
-    static func slackBooted(url: String, title: String) -> Bool {
-        guard let parsed = URL(string: url), parsed.path.hasPrefix("/client") else { return false }
-        let t = title.trimmingCharacters(in: .whitespaces)
-        return !t.isEmpty && t != "Slack"
     }
 
     /// The header readout's two lines from the probe's counts; unknown segments read "—", never invented.

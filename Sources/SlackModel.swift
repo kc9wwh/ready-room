@@ -3,9 +3,9 @@ import Foundation
 import WebKit
 
 /// The Slack readout's data: a Slack Web page whose title carries the unread count and whose sidebar
-/// badges the scrape reads. It sits visible until the app boots — hidden, Slack never gets past its
-/// shell — then hides; the SIGN IN pill brings it back for sign-in. The docked pane that reuses this
-/// page is a later step.
+/// badges the scrape reads. It sits visible until boot reaches a terminal state (the sign-in wall, or
+/// a known count) — hidden, Slack stalls mid-boot — then hides; the SIGN IN pill brings it back for
+/// sign-in. The docked pane that reuses this page is a later step.
 @MainActor
 final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
     @Published var enabled = false
@@ -103,7 +103,10 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     private func updateFromPage(title: String, url: String) {
         needsSignIn = CommsSidePanelChrome.slackNeedsSignIn(url: url, title: title)
         if let count = CommsSidePanelChrome.slackUnread(fromTitle: title) { unread = count }
-        if booting, needsSignIn || unread != nil || CommsSidePanelChrome.slackBooted(url: url, title: title) {
+        // Only terminal states hide the boot window. A merely changed title is mid-boot: hiding then
+        // re-stalls the page (hidden pages stop progressing), so booted-but-countless stays up until
+        // the scrape or a later title lands a count, or the user closes it.
+        if booting, needsSignIn || unread != nil {
             booting = false
             window?.orderOut(nil)
         }
@@ -137,8 +140,10 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         if unread == nil { needsSignIn = true }
     }
 
-    /// Closing the sign-in window only hides it: the page stays loaded behind the readout.
+    /// Closing the sign-in window only hides it: the page stays loaded behind the readout. Closing
+    /// during boot ends boot mode — the user took the window, later counts just land in the readout.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        booting = false
         sender.orderOut(nil)
         return false
     }
