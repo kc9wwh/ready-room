@@ -1,9 +1,9 @@
 import SwiftUI
 
-// The QUICK section's TUI and SLACK pills: dock tabs for the two panes that share the side panel's
-// left slot. Each pill's color says where its pane stands — open, running minimized behind the strip,
-// or nothing running. The open pane's bridge leaves its pill. The pane's tabs hold every shell, so
-// QUICK needs no other launchers.
+// The QUICK section's TUI and SLACK pills: toggles for the two panes stacked beside the side panel
+// (TUI above, Slack on the bottom). Each pill's color says where its pane stands — open, running
+// minimized, or nothing running. An open pane's bridge leaves its pill. The pane's tabs hold every
+// shell, so QUICK needs no other launchers.
 
 struct QuickAccessButtons: View {
     let theme: Theme
@@ -47,15 +47,17 @@ struct QuickAccessButtons: View {
                    alwaysLit: true, width: 54) { onSlack() }
     }
 
-    /// The stub of the open pane's bridge, from the panel's left edge in under its pill. The pills sit
-    /// in one row, so the terminal's anchor midpoint serves the dock's bridge too.
+    /// The stub of each open pane's bridge, from the panel's left edge in under its pill. Both panes
+    /// can be open stacked (TUI above Slack), so both stubs can show; the pills share one row, so the
+    /// terminal's anchor midpoint serves the Slack pane's bridge too.
     @ViewBuilder
     private var bridge: some View {
         if status == .open {
             Rectangle().fill(theme("pillNow"))
                 .frame(width: 20, height: LCARSSpec.bridgeHeight)
                 .offset(x: -8)
-        } else if slackStatus == .open {
+        }
+        if slackStatus == .open {
             Rectangle().fill(theme("pillNow"))
                 .frame(width: 20, height: LCARSSpec.bridgeHeight)
                 .offset(x: tuiWidth + 4 - 8)
@@ -63,6 +65,7 @@ struct QuickAccessButtons: View {
     }
 
     private var tooltip: String {
+        if status == .open, slackStatus == .open { return "TUI and Slack panes open, stacked" }
         if slackStatus == .open { return "Slack pane open. Click SLACK to minimize" }
         switch status {
         case .open: return "TUI pane open. Click TUI to minimize"

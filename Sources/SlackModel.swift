@@ -10,12 +10,6 @@ import os
 /// probe window that hosts the page between dock sessions. The SLACK pill reopens the same page.
 @MainActor
 final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
-    struct SlackRow: Codable, Equatable, Identifiable {
-        var name: String
-        var count: Int
-        var id: String { "\(name)|\(count)" }
-    }
-
     @Published var enabled = false
     @Published var needsSignIn = false
     @Published var unread: Int?
@@ -24,8 +18,6 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     @Published var todos: Int?
     @Published var topChannel: String?
     @Published var topChannelCount: Int?
-    /// The busiest unread rows for the strip, busiest first.
-    @Published var rows: [SlackRow] = []
     /// The page has loaded at least once: the dock exists in the background even when it is not out.
     @Published var loaded = false
     @Published var dockOpen = false
@@ -33,7 +25,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     @Published private(set) var booting = false
     /// The dock is up only as the boot surface; a user pill tap during boot claims it (see controller).
     @Published private(set) var bootDockAuto = false
-    /// The dock closed (by its CLOSE pill, a tab switch, or shutdown): the owner re-syncs pills and strip.
+    /// The dock closed (by its CLOSE pill, a tab switch, or shutdown): the owner re-syncs the pill and the TUI.
     var onDockClose: (() -> Void)?
 
     private var window: NSWindow?
@@ -89,7 +81,6 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         todos = nil
         topChannel = nil
         topChannelCount = nil
-        rows = []
         loaded = false
         if let webView, let blank = URL(string: "about:blank") {
             webView.load(URLRequest(url: blank))
@@ -232,7 +223,6 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
             mentions = got.mentions
             topChannel = got.top?.name
             topChannelCount = got.top?.count
-            rows = got.rows ?? []
             if let total = got.unread { unread = total }
             // The Unreads header's own tally beats the sidebar-row sum when it is on the page.
             if let fresh = got.newMessages { unread = fresh }
@@ -298,11 +288,11 @@ private struct SlackScrape: Codable {
     var title: String?
     var url: String?
     var unread: Int?
-    var rows: [SlackModel.SlackRow]?
     var activity: Int?
     var todos: Int?
     var mentions: Int?
     var top: Top?
+    // (channel rows are summed into `unread` in the page; the pane itself shows the channels)
     var badges: [String]?
     var ulabels: [String]?
     var newMessages: Int?
@@ -350,7 +340,6 @@ enum SlackWeb {
         todos: badge(/to-?dos/i),
         mentions: tagged.length ? tagged.length : null,
         top: rows[0] || null,
-        rows: rows.slice(0, 3),
         badges: [...document.querySelectorAll('[class*=badge]')].slice(0, 24)
           .map((e) => ((e.getAttribute('aria-label') || '') + '::' + (e.textContent || '').trim()).slice(0, 70)),
         ulabels: labels.filter((e) => /unread|mention/i.test(e.getAttribute('aria-label') || '')).slice(0, 24)

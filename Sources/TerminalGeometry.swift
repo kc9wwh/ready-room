@@ -64,7 +64,7 @@ enum TerminalGeometry {
     /// Returns the panel frame (including LCARS rails) in screen coordinates, placed so `anchorY` (the QUICK
     /// pill's middle) meets the bridge on the quick panel. `inset` is the backdrop's padding around the frame.
     /// `bottomLimit`, when set, is a screen-coordinate floor the panel's bottom may not cross (the Slack
-    /// strip's top, when the strip is showing under the pane): the pane shrinks and rides up to clear it.
+    /// pane's top, when that pane is out below it): the pane shrinks and rides up to clear it.
     static func terminalPanel(commsPanel: CGRect, visible: CGRect, scale: CGFloat, anchorY: CGFloat,
                               columnMaxX: CGFloat? = nil, inset: CGFloat = 0, bottomLimit: CGFloat = 0) -> CGRect {
         let right = commsPanel.minX - TerminalMetrics.gap * scale

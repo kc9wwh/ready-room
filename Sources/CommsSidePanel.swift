@@ -30,7 +30,7 @@ final class CommsSidePanelState: ObservableObject {
     /// Where the TUI pane stands and how many shell tabs it holds, for its QUICK pill.
     @Published var quickTerminal: QuickTerminalStatus = .idle
     @Published var quickTerminalTabs = 0
-    /// Where the Slack dock stands, for its QUICK pill: open, loaded behind the strip, or never opened.
+    /// Where the Slack pane stands, for its QUICK pill: open, loaded minimized, or never opened.
     @Published var quickSlack: QuickTerminalStatus = .idle
 }
 
