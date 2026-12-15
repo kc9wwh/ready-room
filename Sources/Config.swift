@@ -55,6 +55,8 @@ struct AppConfig {
     var dax = DaxConfig()
     /// System telemetry section in the COMMS side panel (`"specs"` in config.json).
     var specs = SystemSpecsConfig()
+    /// The header's Slack readout and its hidden probe page (`"slack"` in config.json).
+    var slack = SlackConfig()
 
     /// Pace coloring: how far ahead of an even burn rate a meter may run before it turns yellow, then red.
     var paceEnabled = true
@@ -125,6 +127,7 @@ struct AppConfig {
         c.tasksEnabled = (dict(root["tasks"])["enabled"] as? Bool) ?? c.tasksEnabled
         c.dax = DaxConfig(json: dict(root["dax"]))
         c.specs = SystemSpecsConfig(json: dict(root["specs"]))
+        c.slack = SlackConfig(json: dict(root["slack"]))
         let pace = dict(root["pace"])
         c.paceEnabled = (pace["enabled"] as? Bool) ?? c.paceEnabled
         c.paceWarnWithin = num(pace["warnWithin"]) ?? c.paceWarnWithin
@@ -196,6 +199,17 @@ struct AppConfig {
               let literal = String(data: data, encoding: .utf8) else { return }
         setDax("allowExtra", literal)
         tick()
+    }
+}
+
+/// Settings for the Slack readout (`"slack"` in config.json).
+struct SlackConfig: Equatable {
+    var enabled = true
+
+    init() {}
+
+    init(json d: [String: Any]) {
+        enabled = (d["enabled"] as? Bool) ?? enabled
     }
 }
 

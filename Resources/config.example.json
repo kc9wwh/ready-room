@@ -39,6 +39,7 @@
   "tasks": { "enabled": true },
   "pace": { "enabled": true, "warnWithin": 5, "alertOver": 10 },
   "specs": { "enabled": true, "bluetooth": true, "keychron": true, "wifiSSID": true, "speedTest": true },
+  "slack": { "enabled": true },
 
   "dax": {
     "enabled": false,

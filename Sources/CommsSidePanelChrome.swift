@@ -18,10 +18,6 @@ func awayRole(_ status: AwayStatus) -> String {
 enum CommsSidePanelChrome {
     /// The COMMS log's who-labels; the debrief's log uses the same width.
     static let logWhoWidth: CGFloat = 48
-    /// Characters in every row of the header's data cascade.
-    static let cascadeWidth = 30
-    /// One cascade character's width, the column's 256 / 34.
-    static let cascadeCell: CGFloat = ColumnChrome.cascadeBlockWidth / CGFloat(ColumnChrome.cascadeWidth)
     /// The shortest a rail panel gets beside an elbow, so its code and label fit.
     static let railPanelMinimum: CGFloat = 44
 
@@ -110,15 +106,53 @@ enum CommsSidePanelChrome {
         return ["MLX-AUDIO ONLINE", hint.map { "HOLD \($0) TO TALK" } ?? "CLICK TALK TO TALK"]
     }
 
-    // MARK: Header cascade
+    // MARK: Header Slack readout
 
-    /// Three rows of live numbers: the teams out, when the channel opened, the counts and the stardate.
-    static func cascadeRows(missionIDs: [String], opened: Date?, exchanges: Int, live: Int, stardate: String,
-                            calendar: Calendar = .current) -> [String] {
-        let digits = stardate.filter(\.isNumber)
-        let tokens = missionIDs + [headerCode(opened: opened, calendar: calendar), String(exchanges),
-                                   String(missionIDs.count), digits, String(live), "2214", "0005"]
-        return ColumnChrome.cascadeRows(tokens, width: cascadeWidth)
+    /// The unread count in a Slack page title: a "(13)" anywhere ("(13) Unreads …", "Unreads (5) …") is
+    /// the count, the Unreads view with no badge is 0, and any other title says nothing (nil) so the
+    /// last count stands.
+    static func slackUnread(fromTitle title: String) -> Int? {
+        let t = title.trimmingCharacters(in: .whitespaces)
+        let range = NSRange(location: 0, length: (t as NSString).length)
+        if let rx = try? NSRegularExpression(pattern: "\\((\\d+)\\)"),
+           let match = rx.firstMatch(in: t, range: range),
+           let digits = Int((t as NSString).substring(with: match.range(at: 1))) {
+            return digits
+        }
+        if t.contains("("), t.contains(")") { return nil }
+        return t.lowercased().contains("unreads") ? 0 : nil
+    }
+
+    /// Whether a Slack page is a sign-in wall rather than the client. Sign-in titles win first (the
+    /// title can change before the URL catches up), then the URL path decides the client, so a sign-in
+    /// URL whose return_to names /client still reads as a wall.
+    static func slackNeedsSignIn(url: String, title: String) -> Bool {
+        let u = url.lowercased(), t = title.lowercased()
+        if t.contains("find your workspace") || t.contains("sign in to slack") || t.hasPrefix("sign in") {
+            return true
+        }
+        if let parsed = URL(string: url), parsed.path.hasPrefix("/client") { return false }
+        return u.contains("signin") || u.contains("/login") || u.contains("get-started")
+    }
+
+    /// The header readout's two lines from the probe's counts; unknown segments read "—", never invented.
+    static func slackReadoutLines(enabled: Bool, needsSignIn: Bool, unread: Int?, mentions: Int?,
+                                  activity: Int?, todos: Int?, topChannel: String?,
+                                  topChannelCount: Int?) -> [String] {
+        let standby = "ACTIVITY — · TO-DOS —"
+        guard enabled else { return ["SLACK · OFF", standby] }
+        if needsSignIn { return ["SLACK · SIGN IN NEEDED", standby] }
+        guard let unread else { return ["SLACK · …", standby] }
+        var first = unread == 0 ? "SLACK · ALL CAUGHT UP" : "SLACK · \(unread) UNREAD"
+        if let mentions, mentions > 0 { first += " · \(mentions) MENTIONS" }
+        var segments: [String] = []
+        if let activity { segments.append("ACTIVITY \(activity)") }
+        if let todos { segments.append("TO-DOS \(todos)") }
+        if let topChannel, !topChannel.isEmpty {
+            segments.append(topChannelCount.map { "\(topChannel.uppercased()) \($0)" }
+                ?? topChannel.uppercased())
+        }
+        return [first, segments.isEmpty ? standby : segments.joined(separator: " · ")]
     }
 
     // MARK: Pop-outs
