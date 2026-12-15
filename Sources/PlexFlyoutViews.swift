@@ -16,10 +16,11 @@ struct PlexFlyoutRoot: View {
             ZStack(alignment: .topLeading) {
                 Color.clear
                 if state.drawn {
-                    let arm = TodoArm(y: (state.anchorY - r.minY) / s, length: r.minX / s)
+                    let arm = TodoArm.make(connector: state.connector, anchorY: state.anchorY, panelMinY: r.minY, scale: s)
                     PlexLibraryPane(model: model, library: library, state: state, arm: arm, onSelect: onSelect)
                         .flyoutScaled(size: r.size, scale: s)
-                        .modifier(FlyoutGrow(phase: state.phase, rect: r, anchorY: state.anchorY, scale: s))
+                        .modifier(FlyoutGrow(phase: state.phase, rect: r, anchorY: state.anchorY, scale: s,
+                                             armLength: arm.length * s))
                 }
             }
             .animation(.easeOut(duration: FlyoutWindow.growDuration), value: state.drawn)

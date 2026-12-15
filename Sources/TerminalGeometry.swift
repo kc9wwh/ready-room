@@ -102,9 +102,10 @@ enum TerminalGeometry {
     /// Reveal geometry for a panel attached to COMMS on its right. The closed mask is empty; the bar mask starts
     /// at the panel's right edge and grows toward COMMS; the open mask includes the panel, connector and shadows.
     static func leftGrow(panelRect rect: CGRect, windowSize: CGSize, anchorY: CGFloat,
-                         scale: CGFloat, margin: CGFloat, phase: TerminalRevealPhase) -> TerminalGrowGeometry {
+                         scale: CGFloat, margin: CGFloat, phase: TerminalRevealPhase,
+                         connectorLength: CGFloat? = nil) -> TerminalGrowGeometry {
         let barHeight = TerminalMetrics.barHeight * scale
-        let connector = max(0, windowSize.width - rect.maxX)
+        let connector = connectorLength ?? max(0, windowSize.width - rect.maxX)
         let mask: CGRect
         switch phase {
         case .closed:

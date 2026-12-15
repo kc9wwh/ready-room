@@ -273,7 +273,11 @@ struct RootView: View {
                              topSegments: firstMain == 0 ? mainTopBar : [],
                              bottomSegments: lastMain == 0 ? bottomBar : [],
                              outerTop: firstMain == 0, outerBottom: lastMain == 0, pulse: isRed) {
-                        AtmosPanel(model: model)
+                        PopoutObserver(popouts: model.popouts) {
+                            AtmosPanel(model: model,
+                                       alertFlashing: model.popouts.isFlashing(.weather),
+                                       alertConnector: model.popouts.connector(for: .weather))
+                        }
                     }
                     .fixedSize(horizontal: false, vertical: true)
                 }
@@ -336,20 +340,25 @@ struct RootView: View {
                 if media {
                     // The AUDIO / VIDEO (and DECK in VIDEO mode) tabs are drawn here as rail panels;
                     // MediaTabsWindow puts real buttons over them.
-                    let lit = MediaSection.activeTab(media: cfg.media, deckOpen: model.deckOpen)
-                    let tabs = MediaSection.tabs(media: cfg.media).map { tab in
-                        RailTab(label: tab.label, active: tab == lit,
-                                activeHex: tab == .deck ? "pillNext" : "accent",
-                                code: MediaSection.code(tab))
+                    PopoutObserver(popouts: model.popouts) {
+                        let lit = MediaSection.activeTab(media: cfg.media, deckOpen: model.deckOpen)
+                        let plexFlash = model.popouts.isFlashing(.plex)
+                        let plexStub = model.popouts.connector(for: .plex) == .stubAndCap
+                        let tabs = MediaSection.tabs(media: cfg.media).map { tab in
+                            let deckFlash = tab == .deck && plexFlash
+                            return RailTab(label: tab.label, active: tab == lit || deckFlash,
+                                           activeHex: deckFlash ? "alert" : (tab == .deck ? "pillNext" : "accent"),
+                                           code: MediaSection.code(tab))
+                        }
+                        LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAtmos"),
+                                 topSegments: firstMain == 6 ? mainTopBar : [],
+                                 bottomSegments: lastMain == 6 ? bottomBar : [],
+                                 outerTop: firstMain == 6, outerBottom: lastMain == 6,
+                                 flush: true, tabs: tabs) {
+                            MediaPanel(model: model, deckStub: plexStub)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
                     }
-                    LSection(theme: t, railWidth: rw, railHex: t.hexValue("railAtmos"),
-                             topSegments: firstMain == 6 ? mainTopBar : [],
-                             bottomSegments: lastMain == 6 ? bottomBar : [],
-                             outerTop: firstMain == 6, outerBottom: lastMain == 6,
-                             flush: true, tabs: tabs) {
-                        MediaPanel(model: model)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.top, LCARSSpec.frameDivider - LCARSSpec.panelGap)
@@ -451,6 +460,8 @@ struct ChronoPanel: View {
 
 struct AtmosPanel: View {
     @ObservedObject var model: Model
+    var alertFlashing = false
+    var alertConnector: PopoutConnector? = nil
 
     var body: some View {
         let t = model.theme
@@ -553,8 +564,25 @@ struct AtmosPanel: View {
 
     @ViewBuilder
     private func alertStatus(_ text: String, color: Color, pulse: Bool) -> some View {
-        let line = Text("▲ " + text).font(lfont(10)).tracking(0.8).foregroundColor(color).lineLimit(1)
-            .modifier(Pulse(active: pulse, low: 0.35, period: 0.6))
+        let fg = alertFlashing ? model.theme("alert") : color
+        let label = Text("▲ " + text).font(lfont(10)).tracking(0.8).foregroundColor(fg).lineLimit(1)
+            .modifier(Pulse(active: pulse && !alertFlashing, low: 0.35, period: 0.6))
+            .padding(.horizontal, alertFlashing ? 4 : 0)
+            .background {
+                if alertFlashing {
+                    RoundedRectangle(cornerRadius: 4).fill(model.theme("alert").opacity(0.28))
+                }
+            }
+        let line = HStack(spacing: 4) {
+            label
+            Spacer(minLength: 4)
+            if alertConnector == .stubAndCap {
+                LSegmentShape(first: false, last: true, radius: FlyoutWindow.barHeight / 2)
+                    .fill(color)
+                    .frame(width: 14, height: FlyoutWindow.barHeight)
+                    .padding(.trailing, -8)
+            }
+        }
         if model.alerts.isEmpty {
             line.preference(key: AtmosAlertFrame.self, value: nil)
         } else {

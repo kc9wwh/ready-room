@@ -24,6 +24,7 @@ struct DebriefShell: View {
     let inset: CGFloat
     let teamHex: String
     let text: DebriefShellText
+    var connectorStyle: PopoutConnector = .full(length: LCARSSpec.bridgeGap)
     let hidden: Bool
     let onClose: () -> Void
 
@@ -86,14 +87,18 @@ struct DebriefShell: View {
                             leadingCap: true, trailingCap: false)
     }
 
-    /// The selected card's connector: accent, 14 tall, from the side panel into the TEAM rail panel.
+    /// The selected card's connector: accent, 14 tall, from the side panel into the TEAM rail panel,
+    /// or a 14-pt rounded cap when detached/shifted in an outer lane.
     private var bridge: some View {
         let barY = DebriefFrame.bridgeY(anchorY: anchorY, frameTop: frame.minY, teamHeight: team.height,
                                         frameHeight: frame.height)
         let x = team.maxX - DebriefFrame.bridgeOverlap
+        let detached = connectorStyle == .stubAndCap
+        let width = detached ? (TodoArm.detachedCapLength + DebriefFrame.bridgeOverlap + inset) : max(0, windowRight - x)
+        let shape = LSegmentShape(first: false, last: detached, radius: LCARSSpec.bridgeHeight / 2)
         return Color.clear
-            .surface(theme, theme.hexValue("accent"))
-            .frame(width: max(0, windowRight - x), height: LCARSSpec.bridgeHeight)
+            .surface(theme, theme.hexValue("accent"), shape)
+            .frame(width: width, height: LCARSSpec.bridgeHeight)
             .offset(x: x, y: barY - LCARSSpec.bridgeHeight / 2)
     }
 

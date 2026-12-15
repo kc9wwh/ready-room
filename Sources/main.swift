@@ -136,6 +136,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let height = max(200, usableTop - c.top - (full.minY + c.bottom))
         let frame = NSRect(x: full.minX + c.left, y: full.minY + c.bottom, width: c.width * c.scale, height: height)
         window.setFrame(frame, display: true)
+        model.popouts.updateStrip(leftColumn: frame, rightComms: comms.sidePanelScreenFrame,
+                                  visible: screen.visibleFrame, scale: CGFloat(c.scale))
         audioControls.place()
         weatherAlertSlot.place()
         weatherAlertFlyoutWindow.relayout()

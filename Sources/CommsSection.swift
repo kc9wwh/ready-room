@@ -60,33 +60,37 @@ struct CommsRow: View {
         let t = model.theme
         // In panel mode she's on the right edge: no connector, and the status line always shows.
         let panelMode = comms.isPanelMode
-        let barOut = !panelMode && flyout.phase != .closed
-        HStack(spacing: 8) {
-            talkButton(t)
-            Button { comms.togglePanel() } label: {
-                HStack(spacing: 6) {
-                    status(t).frame(maxWidth: .infinity, alignment: .leading)
-                    if let hint = comms.hotkeyHint {
-                        Text(hint).font(lfont(12)).tracking(0.8).foregroundColor(t("dim")).fixedSize()
+        PopoutObserver(popouts: model.popouts) {
+            let flashing = model.popouts.isFlashing(.comms)
+            let stub = model.popouts.connector(for: .comms) == .stubAndCap
+            let barOut = !panelMode && flyout.phase != .closed
+            HStack(spacing: 8) {
+                talkButton(t, flashing: flashing)
+                Button { comms.togglePanel() } label: {
+                    HStack(spacing: 6) {
+                        status(t).frame(maxWidth: .infinity, alignment: .leading)
+                        if let hint = comms.hotkeyHint {
+                            Text(hint).font(lfont(12)).tracking(0.8).foregroundColor(t("dim")).fixedSize()
+                        }
                     }
+                    // Hidden under the connector while the flyout is out, but still takes the click that puts it away.
+                    .opacity(barOut && !stub ? 0 : 1)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
                 }
-                // Hidden under the connector while the flyout is out, but still takes the click that puts it away.
-                .opacity(barOut ? 0 : 1)
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
+                .buttonStyle(PressDim())
+                .help(panelMode ? "Show/Hide \(comms.config.name.capitalized)'s panel"
+                                : comms.isOpen ? "Hide the conversation" : "Show the conversation")
+                if showsLight { missionLight(t) }
             }
-            .buttonStyle(PressDim())
-            .help(panelMode ? "Show/Hide \(comms.config.name.capitalized)'s panel"
-                            : comms.isOpen ? "Hide the conversation" : "Show the conversation")
-            if showsLight { missionLight(t) }
+            .frame(height: CommsMetrics.height)
+            .modifier(Halo())
+            // Outside the text shadow, so it's shaded exactly like the flyout's half.
+            .background(alignment: .topLeading) {
+                if !panelMode { connector(t, out: barOut, stub: stub) }
+            }
+            .background(clickCatcher)
         }
-        .frame(height: CommsMetrics.height)
-        .modifier(Halo())
-        // Outside the text shadow, so it's shaded exactly like the flyout's half.
-        .background(alignment: .topLeading) {
-            if !panelMode { connector(t, out: barOut) }
-        }
-        .background(clickCatcher)
     }
 
     /// A card wants Josh and he can't see it: the side panel is put away, or Dax lives in the flyout.
@@ -108,11 +112,11 @@ struct CommsRow: View {
         .help("An away mission needs you. Show the cards")
     }
 
-    private func talkButton(_ t: Theme) -> some View {
+    private func talkButton(_ t: Theme, flashing: Bool) -> some View {
         let listening = comms.state == .listening
         // While she's busy, TALK cuts her off and listens; only a question waiting for APPROVE or DENY blocks it.
         let blocked = !listening && !comms.canTalk
-        let role = listening ? "accent" : blocked ? "pill" : "pillNext"
+        let role = flashing ? "alert" : listening ? "accent" : blocked ? "pill" : "pillNext"
         let name = comms.config.name.capitalized
         return LPill(theme: t, label: listening ? "SEND" : "TALK", role: role, lit: true,
                      height: 21, width: CommsMetrics.talkWidth, enabled: !blocked) {
@@ -155,14 +159,26 @@ struct CommsRow: View {
         Text(text).font(lfont(14)).tracking(0.8).foregroundColor(color).lineLimit(1).truncationMode(.tail)
     }
 
-    /// The bar to the flyout, from inside the TALK pill (which sits on top of it) to the slot's right edge.
-    private func connector(_ t: Theme, out: Bool) -> some View {
+    /// The bar to the flyout, from inside the TALK pill (which sits on top of it) to the slot's right edge,
+    /// or a 14-pt rounded stub at the right edge when shifted/detached in an outer lane.
+    private func connector(_ t: Theme, out: Bool, stub: Bool) -> some View {
         GeometryReader { g in
             let start = CommsMetrics.barStart
-            Rectangle().fill(Color(hex: commsHex(comms.state, t)))
-                .frame(width: out ? max(0, g.size.width - start + 4) : 0, height: FlyoutWindow.barHeight)
-                .modifier(Raised())
-                .offset(x: start, y: (CommsMetrics.height - FlyoutWindow.barHeight) / 2)
+            if out {
+                if stub {
+                    LSegmentShape(first: false, last: true, radius: FlyoutWindow.barHeight / 2)
+                        .fill(Color(hex: commsHex(comms.state, t)))
+                        .frame(width: 14, height: FlyoutWindow.barHeight)
+                        .modifier(Raised())
+                        .offset(x: max(0, g.size.width - 14),
+                                y: (CommsMetrics.height - FlyoutWindow.barHeight) / 2)
+                } else {
+                    Rectangle().fill(Color(hex: commsHex(comms.state, t)))
+                        .frame(width: max(0, g.size.width - start + 4), height: FlyoutWindow.barHeight)
+                        .modifier(Raised())
+                        .offset(x: start, y: (CommsMetrics.height - FlyoutWindow.barHeight) / 2)
+                }
+            }
         }
     }
 }

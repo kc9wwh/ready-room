@@ -17,6 +17,7 @@ final class PlexFlyoutState: ObservableObject, FlyoutAnimating {
     @Published var anchorY: CGFloat = 0
     @Published var panelRect = CGRect.zero
     @Published var scale: CGFloat = 1
+    @Published var connector: PopoutConnector = .full(length: LCARSSpec.bridgeGap)
 
     func toggle() { isOpen.toggle() }
     func open() { isOpen = true }
@@ -55,7 +56,6 @@ final class PlexFlyoutWindow {
             self?.onSelectItem?(serverID, ratingKey)
         }
         window.onCancel = { [weak state] in state?.close() }
-        window.onDisplaced = { [weak state] in state?.close() }
 
         watch = state.$isOpen.removeDuplicates().sink { [weak self] open in
             DispatchQueue.main.async { self?.show(open) }
@@ -67,29 +67,60 @@ final class PlexFlyoutWindow {
         guard open else {
             guard shown else { return }
             shown = false
+            model.popouts.close(.plex)
             library.cancelSignIn()
             window.close { [weak self] in
                 self?.state.drawn = false
             }
             return
         }
-        library.loadIfNeeded()
         shown = true
+        guard registerAndPlace() else {
+            shown = false
+            model.deckOpen = false
+            state.isOpen = false
+            return
+        }
+        library.loadIfNeeded()
         state.drawn = true
-        relayout()
         window.open(focus: true)
     }
 
     func relayout() {
-        guard shown, let hostFrame = host?.frame,
+        guard shown else { return }
+        _ = registerAndPlace()
+    }
+
+    private func registerAndPlace() -> Bool {
+        guard let hostFrame = host?.frame,
+              let screen = NSScreen.screens.first(where: { $0.frame.intersects(hostFrame) }) ?? NSScreen.main else { return false }
+        let s = CGFloat(model.cfg.scale)
+        if model.popouts.strip.width <= 0 {
+            model.popouts.updateStrip(leftColumn: hostFrame, rightComms: model.popouts.rightCommsFrame,
+                                      visible: screen.visibleFrame, scale: s)
+        }
+        let anchor = tabs.deckCenterY ?? tabs.frame?.midY ?? (hostFrame.minY + 120 * s)
+        let pref = CGSize(width: Self.panelSize.width * s, height: Self.panelSize.height * s)
+        let minSize = CGSize(width: 300 * s, height: 240 * s)
+        let assigned = model.popouts.openOrUpdate(PopoutCoordinator.Entry(
+            id: .plex, side: .left, anchorY: anchor,
+            preferredSize: pref, minSize: minSize, anchorAlign: .center,
+            applySlot: { [weak self] popoutSlot in self?.applySlot(popoutSlot) }
+        ))
+        return assigned != nil
+    }
+
+    private func applySlot(_ popoutSlot: PopoutSlot) {
+        guard let hostFrame = host?.frame,
               let screen = NSScreen.screens.first(where: { $0.frame.intersects(hostFrame) }) ?? NSScreen.main else { return }
         let s = CGFloat(model.cfg.scale)
         let win = window.cover(from: hostFrame.maxX, on: screen)
-        let anchor = tabs.deckCenterY ?? tabs.frame?.midY ?? (hostFrame.minY + 120 * s)
-        let size = CGSize(width: Self.panelSize.width * s, height: Self.panelSize.height * s)
-        let rect = TodoGeometry.detailRect(anchorY: anchor, x: win.minX + FlyoutWindow.connector * s, size: size, bounds: win)
         state.scale = s
-        state.anchorY = win.maxY - anchor
-        state.panelRect = CGRect(x: rect.minX - win.minX, y: win.maxY - rect.maxY, width: rect.width, height: rect.height)
+        state.connector = popoutSlot.connector
+        state.anchorY = win.maxY - popoutSlot.connectorY
+        state.panelRect = CGRect(x: popoutSlot.rect.minX - win.minX,
+                                 y: win.maxY - popoutSlot.rect.maxY,
+                                 width: popoutSlot.rect.width,
+                                 height: popoutSlot.rect.height)
     }
 }

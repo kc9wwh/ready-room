@@ -44,8 +44,8 @@ struct DaxConfig: Equatable {
     var voice = ""
     var maxRecordSeconds: Double = 60
     var turnTimeoutSeconds: Double = 300
-    /// How long the flyout stays after she stops talking; 0 keeps it until closed. Also how long the side panel
-    /// floats in front after she finishes, or after it opens while she's idle; 0, not at all.
+    /// How long the COMMS side panel (and its debrief / ops panels) floats in front after a turn ends or after
+    /// opening idle; 0, not at all. (Pop-outs never auto-close.)
     var autoCloseSeconds: Double = 8
     var newSessionDaily = true
     var duckMedia = true

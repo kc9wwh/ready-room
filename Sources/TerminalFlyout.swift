@@ -9,6 +9,7 @@ final class TerminalFlyoutState: ObservableObject, FlyoutAnimating {
     @Published var anchorY: CGFloat = 0
     @Published var panelRect = CGRect.zero
     @Published var scale: CGFloat = 1
+    @Published var connector: PopoutConnector = .full(length: LCARSSpec.bridgeGap)
     /// Keeps the TUI above other apps when it loses focus, until it's unpinned.
     @Published var pinned = false
 }
@@ -25,6 +26,9 @@ final class TerminalFlyoutWindow {
     private var viewRef: TerminalKeyView?
     private var retainedUntilClosed: TerminalFlyoutWindow?
     private var pinWatch: AnyCancellable?
+    private var lastCommsPanel = CGRect.zero
+    private var lastTuiAnchorY: CGFloat = 0
+    private weak var lastScreen: NSScreen?
     var onFocusChange: ((Bool) -> Void)?
     var onClose: (() -> Void)?
     var onMinimize: (() -> Void)?
@@ -57,8 +61,6 @@ final class TerminalFlyoutWindow {
             self.onPinChange?(pinned)
         }
         window.onCancel = { }
-        // Another flyout took the slot: shrink, never end the tabs. CLOSE, the last ⌘W, exit or shutdown end them.
-        window.onDisplaced = { [weak self] in self?.minimize() }
         window.onBecomeKey = { [weak self] in
             self?.onFocusChange?(true)
             self?.focusTerminalView()
@@ -66,17 +68,24 @@ final class TerminalFlyoutWindow {
         window.onResignKey = { [weak self] in self?.onFocusChange?(false) }
     }
 
-    func open(commsPanel: CGRect, tuiAnchorY: CGFloat, on screen: NSScreen) {
-        relayout(commsPanel: commsPanel, tuiAnchorY: tuiAnchorY, on: screen)
+    @discardableResult
+    func open(commsPanel: CGRect, tuiAnchorY: CGFloat, on screen: NSScreen) -> Bool {
+        lastCommsPanel = commsPanel
+        lastTuiAnchorY = tuiAnchorY
+        lastScreen = screen
+        guard registerAndPlace() else { return false }
         if shown {
             focus()
-            return
+            return true
         }
         shown = true
         retainedUntilClosed = nil
         if tabs.isEmpty { tabs.openTab() }
         // A shell that failed to start closed the pane again: keep the window away so the next click retries.
-        guard shown else { return }
+        guard shown else {
+            model.popouts.close(.terminal)
+            return false
+        }
         window.open(focus: true) { [weak self] in
             self?.onFocusChange?(true)
             self?.focus()
@@ -86,6 +95,7 @@ final class TerminalFlyoutWindow {
             guard let self, self.shown else { return }
             self.focus()
         }
+        return true
     }
 
     func focus() {
@@ -126,6 +136,7 @@ final class TerminalFlyoutWindow {
     func minimize() {
         guard shown, window.isOpen else { return }
         shown = false
+        model.popouts.close(.terminal)
         retainedUntilClosed = self
         window.close { [weak self] in self?.retainedUntilClosed = nil }
         onMinimize?()
@@ -136,11 +147,13 @@ final class TerminalFlyoutWindow {
         guard shown || window.isOpen else {
             // The last shell exited while the panel was minimized; the owner must still learn,
             // so the next tap starts a fresh pane.
+            model.popouts.close(.terminal)
             onClose?()
             return
         }
         guard shown else { return }
         shown = false
+        model.popouts.close(.terminal)
         tabs.closeAll()
         if window.isOpen {
             retainedUntilClosed = self
@@ -156,6 +169,7 @@ final class TerminalFlyoutWindow {
             retainedUntilClosed = self
             window.close { [weak self] in self?.retainedUntilClosed = nil }
         }
+        model.popouts.close(.terminal)
         onClose?()
     }
 
@@ -169,15 +183,37 @@ final class TerminalFlyoutWindow {
     }
 
     func relayout(commsPanel: CGRect, tuiAnchorY: CGFloat, on screen: NSScreen) {
+        lastCommsPanel = commsPanel
+        lastTuiAnchorY = tuiAnchorY
+        lastScreen = screen
+        guard shown else { return }
+        _ = registerAndPlace()
+    }
+
+    private func registerAndPlace() -> Bool {
+        guard lastScreen != nil, lastCommsPanel.width > 0 else { return false }
         let s = CGFloat(model.cfg.scale)
-        let win = window.coverLeft(of: commsPanel, on: screen)
-        let columnMaxX = screen.frame.minX + CGFloat(model.cfg.left) + CGFloat(model.cfg.width) * s
+        let pref = CGSize(width: TerminalMetrics.defaultSize.width * s,
+                          height: TerminalMetrics.defaultSize.height * s)
+        let minSize = CGSize(width: 420 * s, height: 410 * s)
+        let assigned = model.popouts.openOrUpdate(PopoutCoordinator.Entry(
+            id: .terminal, side: .right, anchorY: lastTuiAnchorY,
+            preferredSize: pref, minSize: minSize, anchorAlign: .fromBottom(148 * s),
+            applySlot: { [weak self] slot in self?.applySlot(slot) }
+        ))
+        return assigned != nil
+    }
+
+    private func applySlot(_ slot: PopoutSlot) {
+        guard let screen = lastScreen, lastCommsPanel.width > 0 else { return }
+        let s = CGFloat(model.cfg.scale)
+        let win = window.coverLeft(of: lastCommsPanel, on: screen)
         let inset = PanelBackdrop.inset(model.cfg)
-        let panel = TerminalGeometry.terminalPanel(commsPanel: commsPanel, visible: screen.visibleFrame, scale: s,
-                                                   anchorY: tuiAnchorY, columnMaxX: columnMaxX, inset: inset)
-        let placement = TerminalGeometry.connectorPlacement(panelScreenRect: panel, windowFrame: win,
-                                                            anchorY: tuiAnchorY, scale: s, inset: inset)
+        let targetY = slot.connector == .stubAndCap ? slot.connectorY : lastTuiAnchorY
+        let placement = TerminalGeometry.connectorPlacement(panelScreenRect: slot.rect, windowFrame: win,
+                                                            anchorY: targetY, scale: s, inset: inset)
         state.scale = s
+        state.connector = slot.connector
         state.anchorY = placement.barY
         state.panelRect = placement.panel
         let viewport = TerminalGeometry.viewportRect(in: state.panelRect, rail: TerminalRailLayout.rail,

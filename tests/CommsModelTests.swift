@@ -15,7 +15,7 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testCloseCancelsTurn", testCloseCancelsTurn),
     ("testHotkeyTapStartsNothing", testHotkeyTapStartsNothing),
     ("testMicAccessFirstRun", testMicAccessFirstRun),
-    ("testAutoCloseUnlessPinned", testAutoCloseUnlessPinned),
+    ("testFlyoutNeverAutoCloses", testFlyoutNeverAutoCloses),
     ("testPanelModeNeverAutoCloses", testPanelModeNeverAutoCloses),
     ("testPanelToggleHidesAndTurnCarriesOn", testPanelToggleHidesAndTurnCarriesOn),
     ("testEndTurnKeepsSurfaceOut", testEndTurnKeepsSurfaceOut),
@@ -445,12 +445,13 @@ func testMicAccessFirstRun() {
     }
 }
 
-func testAutoCloseUnlessPinned() {
+func testFlyoutNeverAutoCloses() {
     onMain {
         let rig = CommsRig(autoClose: 0.05)
         rig.talk()
         check(spin { rig.model.state == .standby && !rig.speech.spoken.isEmpty }, "turn: \(rig.model.state)")
-        check(spin { !rig.model.isOpen }, "didn't auto-close")
+        spin(0.2) { false }
+        check(rig.model.isOpen, "flyout auto-closed after turn")
 
         rig.model.pinned = true
         rig.talk()
@@ -458,7 +459,8 @@ func testAutoCloseUnlessPinned() {
         spin(0.2) { false }
         check(rig.model.isOpen, "pinned panel closed")
         rig.model.pinned = false
-        check(spin { !rig.model.isOpen }, "unpinning didn't start the close timer")
+        spin(0.2) { false }
+        check(rig.model.isOpen, "unpinning auto-closed flyout")
     }
 }
 
@@ -773,7 +775,8 @@ func testSwitchingDisplayMidApprovalKeepsQuestion() {
         check(awaiting(rig.model)?.requestID == "r1" && rig.model.isOpen, "switch lost the question: \(rig.model.state)")
         rig.model.approve()
         check(spin { rig.model.state == .standby }, "turn \(rig.model.state)")
-        check(spin { !rig.model.isOpen }, "flyout mode didn't resume auto-close")
+        spin(0.2) { false }
+        check(rig.model.isOpen, "flyout mode auto-closed after approval")
     }
 }
 

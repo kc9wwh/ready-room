@@ -52,8 +52,21 @@ extension AnyTransition {
 /// outline and one shadow. In the panel's own unscaled points: `y` is the bar's middle, `length` how far
 /// it reaches left of the panel.
 struct TodoArm: Equatable {
+    static let detachedCapLength: CGFloat = 14
     var y: CGFloat
     var length: CGFloat
+    var detachedCap: Bool = false
+
+    static func make(connector: PopoutConnector, anchorY: CGFloat, panelMinY: CGFloat, scale: CGFloat) -> TodoArm {
+        let s = max(scale, 0.01)
+        let localY = (anchorY - panelMinY) / s
+        switch connector {
+        case .full(let len):
+            return TodoArm(y: localY, length: len / s, detachedCap: false)
+        case .stubAndCap:
+            return TodoArm(y: localY, length: detachedCapLength, detachedCap: true)
+        }
+    }
 }
 
 struct TodoFlyoutRoot: View {
@@ -65,21 +78,32 @@ struct TodoFlyoutRoot: View {
     static let space = "todoFlyout"
 
     var body: some View {
-        GeometryReader { g in
+        GeometryReader { _ in
             let s = state.scale
             let r = state.panelRect
             let open = state.phase == .open
             ZStack(alignment: .topLeading) {
                 Color.clear
                 if let drawn = state.drawn {
-                    primary(drawn, window: g.size, s: s)
-                        .modifier(FlyoutGrow(phase: state.phase, rect: r, anchorY: state.anchorY, scale: s))
-                    if case .backlogDetail = drawn, open, let cascade = cascadeRect(in: g.size) {
+                    let cascade = cascadeRect(for: drawn, in: r, scale: s)
+                    let primarySize: CGSize = {
+                        if case .backlogDetail = drawn, cascade != nil {
+                            return CGSize(width: TodoBacklogLayout.width * s, height: r.height)
+                        }
+                        return r.size
+                    }()
+                    let primaryRect = CGRect(origin: r.origin, size: primarySize)
+                    let arm = TodoArm.make(connector: state.connector, anchorY: state.anchorY,
+                                           panelMinY: primaryRect.minY, scale: s)
+                    primary(drawn, arm: arm, size: primarySize, hasCascade: cascade != nil, s: s)
+                        .modifier(FlyoutGrow(phase: state.phase, rect: primaryRect, anchorY: state.anchorY,
+                                             scale: s, armLength: arm.length * s))
+                    if let cascade, open {
                         // The connector starts at the selected row's right edge, inside the backlog.
-                        let lead = cascade.minX - r.maxX + TodoBacklogLayout.connectorOverlap * s
+                        let lead = cascade.minX - primaryRect.maxX + TodoBacklogLayout.connectorOverlap * s
                         TodoDetailPane(model: model, store: store, state: state, cascade: true,
-                               arm: TodoArm(y: ((state.cascadeY ?? r.midY) - cascade.minY) / s, length: lead / s))
-                    .flyoutScaled(size: cascade.size, scale: s)
+                               arm: TodoArm(y: ((state.cascadeY ?? primaryRect.midY) - cascade.minY) / s, length: lead / s))
+                            .flyoutScaled(size: cascade.size, scale: s)
                             .offset(x: cascade.minX, y: cascade.minY)
                             .transition(.paintIn(lead: lead))
                     }
@@ -96,36 +120,34 @@ struct TodoFlyoutRoot: View {
     }
 
     @ViewBuilder
-    private func primary(_ drawn: TodoFlyoutTarget, window: CGSize, s: CGFloat) -> some View {
-        let r = state.panelRect
-        // Reaches back to the flyout window's left edge, which is the TASKS column's right edge.
-        let arm = TodoArm(y: (state.anchorY - r.minY) / s, length: r.minX / s)
+    private func primary(_ drawn: TodoFlyoutTarget, arm: TodoArm, size: CGSize,
+                         hasCascade: Bool, s: CGFloat) -> some View {
         let content = Group {
             switch drawn {
             case .detail, .new:
                 TodoDetailPane(model: model, store: store, state: state, cascade: false, arm: arm)
             case .backlog, .backlogDetail:
-                if case .backlogDetail = drawn, cascadeRect(in: window) == nil {
-                    // No room beside the backlog: the task takes its place, with a way back.
+                if case .backlogDetail = drawn, !hasCascade {
+                    // Slot is too narrow for side-by-side cascade: show detail in place with a way back.
                     TodoDetailPane(model: model, store: store, state: state, cascade: true, showBack: true, arm: arm)
                 } else {
                     TodoBacklogPane(model: model, store: store, state: state, arm: arm)
                 }
             }
         }
-        content.flyoutScaled(size: r.size, scale: s)
+        content.flyoutScaled(size: size, scale: s)
     }
 
-    /// Where a task opened from the backlog goes: beside the backlog, centered on its row, kept on screen.
-    /// nil when the screen is too narrow for both.
-    private func cascadeRect(in window: CGSize) -> CGRect? {
-        let s = state.scale
-        let r = state.panelRect
-        let size = CGSize(width: TodoGeometry.detailSize.width * s, height: TodoGeometry.detailSize.height * s)
-        let x = r.maxX + FlyoutWindow.connector * s
-        guard x + size.width <= window.width else { return nil }
-        let bounds = CGRect(origin: .zero, size: window)
-        return TodoGeometry.detailRect(anchorY: state.cascadeY ?? r.midY, x: x, size: size, bounds: bounds)
+    /// Where a task opened from the backlog goes: inside the assigned slot beside the backlog, or nil when compact.
+    private func cascadeRect(for drawn: TodoFlyoutTarget, in slotRect: CGRect, scale s: CGFloat) -> CGRect? {
+        guard case .backlogDetail = drawn else { return nil }
+        let needed = (TodoBacklogLayout.width + FlyoutWindow.connector + TodoGeometry.detailSize.width) * s
+        guard slotRect.width >= needed - 1 else { return nil }
+        let x = slotRect.minX + (TodoBacklogLayout.width + FlyoutWindow.connector) * s
+        let w = min(TodoGeometry.detailSize.width * s, max(0, slotRect.maxX - x))
+        let h = min(TodoGeometry.detailSize.height * s, slotRect.height)
+        return TodoGeometry.detailRect(anchorY: state.cascadeY ?? slotRect.midY, x: x,
+                                       size: CGSize(width: w, height: h), bounds: slotRect)
     }
 }
 

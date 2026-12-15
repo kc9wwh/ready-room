@@ -30,6 +30,11 @@ final class CommsSidePanelState: ObservableObject {
     /// Where the TUI pane stands and how many shell tabs it holds, for its QUICK pill.
     @Published var quickTerminal: QuickTerminalStatus = .idle
     @Published var quickTerminalTabs = 0
+    /// True when placed by `PopoutCoordinator` inside a shadow-padded window.
+    @Published var slotManaged = false
+    @Published var connector: PopoutConnector = .full(length: LCARSSpec.bridgeGap)
+    /// Unscaled top-down Y inside the panel content box (excluding Reveal.margin) for slot-managed pop-outs.
+    @Published var connectorAnchorY: CGFloat? = nil
 }
 
 @MainActor

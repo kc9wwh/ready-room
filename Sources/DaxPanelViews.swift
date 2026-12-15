@@ -54,23 +54,53 @@ struct DaxPanelRoot: View {
             let s = state.scale
             let totalW = geo.size.width / s
             let totalH = geo.size.height / s
-            let connector = min(DaxPanelMetrics.connector, totalW)
-            let panelW = max(0, totalW - connector)
             let inset = PanelBackdrop.inset(cfg)
-            let anchorY = dispatchAnchor ?? sidePanelState.opsAnchorY
-            DaxPanelAnchorLayout(anchorY: anchorY) {
-                DaxPanelPopout(model: model, daxPanel: daxPanel, missions: missions, state: state,
-                               onApproveDax: onApproveDax, onDenyDax: onDenyDax,
-                               onAlwaysAllowDax: onAlwaysAllowDax,
-                               onApproveMission: onApproveMission, onDenyMission: onDenyMission,
-                               onAlwaysAllowMission: onAlwaysAllowMission,
-                               onCancelMission: onCancelMission, onOpenDebrief: onOpenDebrief,
-                               onOpenMissionLog: onOpenMissionLog,
-                               panelWidth: panelW, connector: connector,
-                               anchorY: anchorY, boundsHeight: totalH, inset: inset)
+            if state.slotManaged {
+                let margin = Reveal.margin
+                let connLen: CGFloat = {
+                    switch state.connector {
+                    case .full(let len): return len / max(s, 0.01)
+                    case .stubAndCap: return TodoArm.detachedCapLength
+                    }
+                }()
+                let rightPad: CGFloat = state.connector == .stubAndCap ? margin : 0
+                let panelW = max(0, totalW - margin - connLen - rightPad)
+                let panelH = max(0, totalH - 2 * margin)
+                let anchor = state.connectorAnchorY ?? panelH / 2
+                DaxPanelAnchorLayout(anchorY: anchor) {
+                    DaxPanelPopout(model: model, daxPanel: daxPanel, missions: missions, state: state,
+                                   onApproveDax: onApproveDax, onDenyDax: onDenyDax,
+                                   onAlwaysAllowDax: onAlwaysAllowDax,
+                                   onApproveMission: onApproveMission, onDenyMission: onDenyMission,
+                                   onAlwaysAllowMission: onAlwaysAllowMission,
+                                   onCancelMission: onCancelMission, onOpenDebrief: onOpenDebrief,
+                                   onOpenMissionLog: onOpenMissionLog,
+                                   panelWidth: panelW, connector: connLen,
+                                   connectorStyle: state.connector, slotManaged: true,
+                                   anchorY: anchor, boundsHeight: panelH, inset: inset)
+                }
+                .frame(width: panelW + connLen, height: panelH, alignment: .topLeading)
+                .offset(x: margin, y: margin)
+                .frame(width: totalW, height: totalH, alignment: .topLeading)
+                .scaleEffect(s, anchor: .topLeading)
+            } else {
+                let connector = min(DaxPanelMetrics.connector, totalW)
+                let panelW = max(0, totalW - connector)
+                let anchorY = dispatchAnchor ?? sidePanelState.opsAnchorY
+                DaxPanelAnchorLayout(anchorY: anchorY) {
+                    DaxPanelPopout(model: model, daxPanel: daxPanel, missions: missions, state: state,
+                                   onApproveDax: onApproveDax, onDenyDax: onDenyDax,
+                                   onAlwaysAllowDax: onAlwaysAllowDax,
+                                   onApproveMission: onApproveMission, onDenyMission: onDenyMission,
+                                   onAlwaysAllowMission: onAlwaysAllowMission,
+                                   onCancelMission: onCancelMission, onOpenDebrief: onOpenDebrief,
+                                   onOpenMissionLog: onOpenMissionLog,
+                                   panelWidth: panelW, connector: connector,
+                                   anchorY: anchorY, boundsHeight: totalH, inset: inset)
+                }
+                .frame(width: totalW, height: totalH, alignment: .topLeading)
+                .scaleEffect(s, anchor: .topLeading)
             }
-            .frame(width: totalW, height: totalH, alignment: .topLeading)
-            .scaleEffect(s, anchor: .topLeading)
         }
         .environment(\.colorScheme, .dark)
         .environment(\.glassLayer, layer)
@@ -102,6 +132,8 @@ private struct DaxPanelPopout: View {
     let onOpenMissionLog: (String) -> Void
     let panelWidth: CGFloat
     let connector: CGFloat
+    var connectorStyle: PopoutConnector = .full(length: DaxPanelMetrics.connector)
+    var slotManaged = false
     let anchorY: CGFloat?
     let boundsHeight: CGFloat
     let inset: CGFloat
@@ -127,6 +159,7 @@ private struct DaxPanelPopout: View {
                 .background {
                     PanelBackdrop(cfg: cfg, elbow: LCARSMetrics.elbow, legacyRadius: 40, railOnRight: true)
                 }
+                .background(RoundedRectangle(cornerRadius: LCARSMetrics.elbow).fill(clickCatcher))
             connectorArm(t, hex: headHex)
             connectorArm(t, hex: t.hexValue("railAtmos"))
             DaxPanelHeaderSection(theme: t, rail: rail, hex: headHex, kind: kind, payload: payload,
@@ -155,14 +188,17 @@ private struct DaxPanelPopout: View {
                     .opacity(contentOpacity)
             }
         }
-        .modifier(DaxPanelGrow(phase: state.phase, connector: connector))
+        .modifier(DaxPanelGrow(phase: state.phase, connector: connector,
+                               slotManaged: slotManaged, detachedCap: connectorStyle == .stubAndCap))
     }
 
     private var contentOpacity: Double { layer == .underlay ? 0 : 1 }
 
     private func connectorArm(_ t: Theme, hex: String) -> some View {
-        Color.clear
-            .surface(t, hex)
+        let shape = LSegmentShape(first: false, last: connectorStyle == .stubAndCap,
+                                  radius: DaxPanelMetrics.barHeight / 2)
+        return Color.clear
+            .surface(t, hex, shape)
             .opacity(contentOpacity)
     }
 
@@ -215,6 +251,8 @@ private struct DaxPanelBoxLayout: Layout {
 
     let panelWidth: CGFloat
     let connector: CGFloat
+    var connectorStyle: PopoutConnector = .full(length: DaxPanelMetrics.connector)
+    var slotManaged = false
     let anchorY: CGFloat?
     let boundsHeight: CGFloat
     let inset: CGFloat
@@ -236,8 +274,14 @@ private struct DaxPanelBoxLayout: Layout {
         var heights = sectionHeights(subviews)
         let maxContentH = max(0, bounds.height - 2 * inset)
         let gaps = Self.spacing * CGFloat(max(0, heights.count - 1))
-        let over = heights.reduce(0, +) + gaps - maxContentH
-        if over > 0, let last = heights.indices.last { heights[last] = max(0, heights[last] - over) }
+        var over = heights.reduce(0, +) + gaps - maxContentH
+        if over > 0 {
+            for i in heights.indices.reversed() where over > 0 {
+                let cut = min(heights[i], over)
+                heights[i] -= cut
+                over -= cut
+            }
+        }
 
         let placement = DebriefMetrics.connectorPlacement(
             anchorY: anchorY, topHeight: inset + (heights.first ?? 0), panelHeight: bounds.height,
@@ -277,6 +321,8 @@ private struct DaxPanelBoxLayout: Layout {
 private struct DaxPanelGrow: ViewModifier {
     let phase: FlyoutPhase
     let connector: CGFloat
+    var slotManaged = false
+    var detachedCap = false
 
     func body(content: Content) -> some View {
         let m = Reveal.margin
@@ -284,11 +330,13 @@ private struct DaxPanelGrow: ViewModifier {
             GeometryReader { g in
                 let open = phase == .open
                 let bar = min(connector, g.size.width)
+                let rightPad: CGFloat = slotManaged ? (detachedCap ? m : 0) : m
+                let openW = g.size.width + m + (slotManaged && detachedCap ? m : 0)
                 Rectangle()
-                    .frame(width: phase == .closed ? 0 : (open ? g.size.width + m : bar + m),
+                    .frame(width: phase == .closed ? 0 : (open ? openW : bar + m),
                            height: g.size.height + 2 * m)
                     .frame(width: g.size.width, height: g.size.height, alignment: .topTrailing)
-                    .offset(x: m, y: -m)
+                    .offset(x: rightPad, y: -m)
             }
         }
     }

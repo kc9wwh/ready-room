@@ -68,7 +68,9 @@ struct TerminalPanelFrame<Content: View>: View {
         return ZStack(alignment: .topLeading) {
             if let arm {
                 // The bridge from the QUICK pill into the quick panel, 4 pt into the rail so there's no seam.
-                Rectangle().fill(Color(hex: quickHex))
+                let shape = LSegmentShape(first: false, last: arm.detachedCap, radius: FlyoutWindow.barHeight / 2)
+                Color.clear
+                    .surface(t, quickHex, shape)
                     .frame(width: arm.length + 4 + inset, height: FlyoutWindow.barHeight)
                     .offset(x: w - 4, y: arm.y - inset - FlyoutWindow.barHeight / 2)
                     .allowsHitTesting(false)

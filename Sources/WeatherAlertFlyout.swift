@@ -16,6 +16,7 @@ final class WeatherAlertFlyoutState: ObservableObject, FlyoutAnimating {
     @Published var anchorY: CGFloat = 0
     @Published var panelRect = CGRect.zero
     @Published var scale: CGFloat = 1
+    @Published var connector: PopoutConnector = .full(length: LCARSSpec.bridgeGap)
 
     @Published var selectedID: String?
     @Published var alerts: [WxAlert] = []
@@ -65,7 +66,6 @@ final class WeatherAlertFlyoutWindow {
             glass: WeatherAlertFlyoutRoot(model: model, state: state, audio: audio, layer: .underlay)
         )
         window.onCancel = { [weak state] in state?.close() }
-        window.onDisplaced = { [weak state] in state?.close() }
 
         openWatch = state.$isOpen.removeDuplicates().sink { [weak self] open in
             DispatchQueue.main.async { self?.show(open) }
@@ -114,6 +114,7 @@ final class WeatherAlertFlyoutWindow {
             audio.stop()
             guard shown else { return }
             shown = false
+            model.popouts.close(.weather)
             window.close { [weak self] in
                 self?.state.drawn = false
                 self?.state.alerts = []
@@ -135,21 +136,50 @@ final class WeatherAlertFlyoutWindow {
         }
 
         shown = true
+        guard registerAndPlace() else {
+            shown = false
+            state.isOpen = false
+            return
+        }
         state.drawn = true
-        relayout()
         window.open(focus: true)
     }
 
     func relayout() {
-        guard shown, let hostFrame = host?.frame,
+        guard shown else { return }
+        _ = registerAndPlace()
+    }
+
+    private func registerAndPlace() -> Bool {
+        guard let hostFrame = host?.frame,
+              let screen = NSScreen.screens.first(where: { $0.frame.intersects(hostFrame) }) ?? NSScreen.main else { return false }
+        let s = CGFloat(model.cfg.scale)
+        if model.popouts.strip.width <= 0 {
+            model.popouts.updateStrip(leftColumn: hostFrame, rightComms: model.popouts.rightCommsFrame,
+                                      visible: screen.visibleFrame, scale: s)
+        }
+        let anchor = slot.frame?.midY ?? (hostFrame.maxY - 220 * s)
+        let pref = CGSize(width: Self.panelSize.width * s, height: Self.panelSize.height * s)
+        let minSize = CGSize(width: 320 * s, height: 260 * s)
+        let assigned = model.popouts.openOrUpdate(PopoutCoordinator.Entry(
+            id: .weather, side: .left, anchorY: anchor,
+            preferredSize: pref, minSize: minSize, anchorAlign: .center,
+            applySlot: { [weak self] popoutSlot in self?.applySlot(popoutSlot) }
+        ))
+        return assigned != nil
+    }
+
+    private func applySlot(_ popoutSlot: PopoutSlot) {
+        guard let hostFrame = host?.frame,
               let screen = NSScreen.screens.first(where: { $0.frame.intersects(hostFrame) }) ?? NSScreen.main else { return }
         let s = CGFloat(model.cfg.scale)
         let win = window.cover(from: hostFrame.maxX, on: screen)
-        let anchor = slot.frame?.midY ?? (hostFrame.maxY - 220 * s)
-        let size = CGSize(width: Self.panelSize.width * s, height: Self.panelSize.height * s)
-        let rect = TodoGeometry.detailRect(anchorY: anchor, x: win.minX + FlyoutWindow.connector * s, size: size, bounds: win)
         state.scale = s
-        state.anchorY = win.maxY - anchor
-        state.panelRect = CGRect(x: rect.minX - win.minX, y: win.maxY - rect.maxY, width: rect.width, height: rect.height)
+        state.connector = popoutSlot.connector
+        state.anchorY = win.maxY - popoutSlot.connectorY
+        state.panelRect = CGRect(x: popoutSlot.rect.minX - win.minX,
+                                 y: win.maxY - popoutSlot.rect.maxY,
+                                 width: popoutSlot.rect.width,
+                                 height: popoutSlot.rect.height)
     }
 }

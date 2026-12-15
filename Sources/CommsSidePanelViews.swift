@@ -76,36 +76,47 @@ struct CommsSidePanelRoot: View {
                         }
                         .modifier(SidePanelReveal(section: 0, total: totalSections, revealed: state.revealed))
                 } else {
-                    CommsSidePanelStack {
-                        CommsPanelHeader(theme: t, comms: comms, missions: missions, debrief: debrief,
-                                         hour24: cfg.hour24, rail: rail, stardate: stardate(model.now))
-                            .modifier(SidePanelReveal(section: 0, total: totalSections, revealed: state.revealed))
-                        CommsVoiceSection(theme: t, comms: comms, viz: viz, onScreen: state.onScreen,
-                                          rail: rail, panelWidth: panelWidth, daxPanel: daxPanel)
-                            .modifier(SidePanelReveal(section: 1, total: totalSections, revealed: state.revealed))
-                        CommsMissionsSection(theme: t, missions: missions, debrief: debrief, rail: rail,
-                                             onMissionLogs: onMissionLogs, onOpenMissionLog: onOpenMissionLog)
-                            .modifier(SidePanelReveal(section: 2, total: totalSections, revealed: state.revealed))
-                        RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "LOG",
-                                 railCode: CommsSidePanelChrome.railCode(10, count: comms.exchangeCount)) {
-                            CommsLog(theme: t, exchanges: comms.exchanges, name: comms.config.name, hint: comms.hotkeyHint,
-                                     panelMessages: opsMessages, onOpenPanel: openOpsMessage)
+                    PopoutObserver(popouts: model.popouts) {
+                        CommsSidePanelStack {
+                            CommsPanelHeader(theme: t, comms: comms, missions: missions, debrief: debrief,
+                                             hour24: cfg.hour24, rail: rail, stardate: stardate(model.now))
+                                .modifier(SidePanelReveal(section: 0, total: totalSections, revealed: state.revealed))
+                            CommsVoiceSection(theme: t, comms: comms, viz: viz, onScreen: state.onScreen,
+                                              rail: rail, panelWidth: panelWidth, daxPanel: daxPanel,
+                                              opsFlashing: model.popouts.isFlashing(.daxOps),
+                                              opsConnector: model.popouts.connector(for: .daxOps))
+                                .modifier(SidePanelReveal(section: 1, total: totalSections, revealed: state.revealed))
+                            CommsMissionsSection(theme: t, missions: missions, debrief: debrief, rail: rail,
+                                                 missionLogsFlashing: model.popouts.isFlashing(.missionLogs),
+                                                 missionLogsConnector: model.popouts.connector(for: .missionLogs),
+                                                 debriefFlashing: model.popouts.isFlashing(.debrief),
+                                                 debriefConnector: model.popouts.connector(for: .debrief),
+                                                 onMissionLogs: onMissionLogs, onOpenMissionLog: onOpenMissionLog)
+                                .modifier(SidePanelReveal(section: 2, total: totalSections, revealed: state.revealed))
+                            RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "LOG",
+                                     railCode: CommsSidePanelChrome.railCode(10, count: comms.exchangeCount)) {
+                                CommsLog(theme: t, exchanges: comms.exchanges, name: comms.config.name, hint: comms.hotkeyHint,
+                                         panelMessages: opsMessages, opsFlashing: model.popouts.isFlashing(.daxOps),
+                                         onOpenPanel: openOpsMessage)
+                            }
+                            .modifier(SidePanelReveal(section: 3, total: totalSections, revealed: state.revealed))
+                            if showDiag {
+                                CommsDiagSection(theme: t, specs: specs, config: cfg.specs, rail: rail)
+                                    .modifier(SidePanelReveal(section: CommsSidePanelMetrics.diagIndex,
+                                                              total: totalSections, revealed: state.revealed))
+                            }
+                            RSection(theme: t, railWidth: rail, railHex: t.hexValue("pillNow"), code: "QUICK") {
+                                QuickAccessButtons(theme: t, status: state.quickTerminal,
+                                                   tabCount: state.quickTerminalTabs,
+                                                   flashing: model.popouts.isFlashing(.terminal),
+                                                   connector: model.popouts.connector(for: .terminal),
+                                                   onQuickTerminal: onQuickTerminal)
+                            }
+                            .modifier(SidePanelReveal(section: quickIndex, total: totalSections, revealed: state.revealed))
+                            CommsSysSection(theme: t, comms: comms, stardate: stardate(model.now), rail: rail,
+                                            railCode: showDiag ? "12-0001" : "11-0001")
+                                .modifier(SidePanelReveal(section: sysIndex, total: totalSections, revealed: state.revealed))
                         }
-                        .modifier(SidePanelReveal(section: 3, total: totalSections, revealed: state.revealed))
-                        if showDiag {
-                            CommsDiagSection(theme: t, specs: specs, config: cfg.specs, rail: rail)
-                                .modifier(SidePanelReveal(section: CommsSidePanelMetrics.diagIndex,
-                                                          total: totalSections, revealed: state.revealed))
-                        }
-                        RSection(theme: t, railWidth: rail, railHex: t.hexValue("pillNow"), code: "QUICK") {
-                            QuickAccessButtons(theme: t, status: state.quickTerminal,
-                                               tabCount: state.quickTerminalTabs,
-                                               onQuickTerminal: onQuickTerminal)
-                        }
-                        .modifier(SidePanelReveal(section: quickIndex, total: totalSections, revealed: state.revealed))
-                        CommsSysSection(theme: t, comms: comms, stardate: stardate(model.now), rail: rail,
-                                        railCode: showDiag ? "12-0001" : "11-0001")
-                            .modifier(SidePanelReveal(section: sysIndex, total: totalSections, revealed: state.revealed))
                     }
                     .foregroundColor(t("text"))
                     .padding(PanelBackdrop.inset(cfg))
@@ -217,6 +228,8 @@ struct CommsVoiceSection: View {
     var panelWidth: CGFloat = CommsSidePanelMetrics.width
     /// The ops sub-panel, whose EXPAND pill stands in for APPROVE / DENY here.
     var daxPanel: DaxPanelModel? = nil
+    var opsFlashing = false
+    var opsConnector: PopoutConnector? = nil
 
     /// The R2 side panel keeps the visualizer near the mock's 190, so the top frame and the cards fit with it.
     static let maxVizHeight: CGFloat = 200
@@ -245,9 +258,18 @@ struct CommsVoiceSection: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                CommsStrip(theme: t, comms: comms, meters: .none, onOPS: opsAction)
+                CommsStrip(theme: t, comms: comms, meters: .none, opsFlashing: opsFlashing, onOPS: opsAction)
                     .fixedSize(horizontal: false, vertical: true)
                 buttons(t)
+            }
+        }
+        .background(alignment: .leading) {
+            if opsConnector == .stubAndCap {
+                let hex = daxPanel?.hasPendingApprovals == true ? t.hexValue("warn") : t.hexValue("railTop")
+                LSegmentShape(first: true, last: false, radius: LCARSSpec.bridgeHeight / 2)
+                    .fill(Color(hex: hex))
+                    .frame(width: 14, height: LCARSSpec.bridgeHeight)
+                    .offset(x: -4)
             }
         }
         .background(GeometryReader { g in

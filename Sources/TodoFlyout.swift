@@ -46,6 +46,9 @@ final class TodoFlyoutState: ObservableObject, FlyoutAnimating {
     @Published var anchorY: CGFloat = 0
     @Published var panelRect = CGRect.zero
     @Published var scale: CGFloat = 1
+    @Published var connector: PopoutConnector = .full(length: LCARSSpec.bridgeGap)
+    /// Last trigger clicked (`.new`, `.backlog`, `.detail(id)`), so overflow flash highlights it.
+    @Published var lastRequested: TodoFlyoutTarget? = nil
     /// Middle of the selected backlog row, flyout coordinates; set by the backlog view.
     @Published var cascadeY: CGFloat?
 
@@ -55,8 +58,14 @@ final class TodoFlyoutState: ObservableObject, FlyoutAnimating {
     @Published var filter = TodoBacklogFilter.all
 
     /// The same target again closes the flyout; another one switches to it.
-    func toggle(_ t: TodoFlyoutTarget) { target = target == t ? nil : t }
-    func open(_ t: TodoFlyoutTarget) { target = t }
+    func toggle(_ t: TodoFlyoutTarget) {
+        lastRequested = t
+        target = target == t ? nil : t
+    }
+    func open(_ t: TodoFlyoutTarget) {
+        lastRequested = t
+        target = t
+    }
     func close() { target = nil }
 
     /// Esc: from a backlog task back to the backlog, otherwise closed.
@@ -84,8 +93,6 @@ final class TodoFlyoutWindow {
         window = FlyoutWindow(state: state, content: TodoFlyoutRoot(model: model, store: model.todos, state: state),
                               glass: TodoFlyoutRoot(model: model, store: model.todos, state: state, layer: .underlay))
         window.onCancel = { [weak state] in state?.back() }
-        // COMMS opened: TASKS closes, saving first.
-        window.onDisplaced = { [weak state] in state?.close() }
         window.onResignKey = { [weak model] in model?.todos.flush() }
 
         // @Published fires before the value is stored: use the value handed over.
@@ -111,11 +118,22 @@ final class TodoFlyoutWindow {
             collapse()
             return
         }
+        let previous = shown
+        shown = target
+        guard registerAndPlace(for: target) else {
+            shown = previous
+            if previous == nil {
+                store.editing = nil
+                state.editor = nil
+                state.target = nil
+            } else {
+                state.target = previous
+            }
+            return
+        }
         store.editing = target.taskID
         prepareEditor(for: target)
         state.drawn = target
-        shown = target
-        relayout()
         window.open(focus: true) { [weak self] in self?.focusTitleIfNew() }
     }
 
@@ -155,6 +173,7 @@ final class TodoFlyoutWindow {
     private func collapse() {
         guard shown != nil else { return }
         shown = nil
+        model.popouts.close(.todo)
         window.close { [weak self] in
             self?.state.drawn = nil
             self?.state.editor = nil
@@ -174,39 +193,75 @@ final class TodoFlyoutWindow {
     // MARK: Layout
 
     /// Window: from the column's right edge to the screen's edge, top to bottom of the usable screen.
-    /// The panel is placed by the target's anchor row or the TASKS header.
+    /// The panel is placed inside the coordinator's assigned slot and anchored to the row or header.
     func relayout() {
-        guard let target = shown, let rowsFrame = rows.frame,
-              let screen = NSScreen.screens.first(where: { $0.frame.intersects(rowsFrame) }) ?? NSScreen.main else { return }
-        let s = CGFloat(model.cfg.scale)
-        let vis = screen.visibleFrame
-        let win = window.cover(from: rowsFrame.maxX, on: screen)
-        let x = win.minX + FlyoutWindow.connector * s
-        let bounds = CGRect(x: win.minX, y: win.minY, width: win.width, height: win.height)
+        guard let target = shown else { return }
+        _ = registerAndPlace(for: target)
+    }
 
+    private func registerAndPlace(for target: TodoFlyoutTarget) -> Bool {
+        guard let rowsFrame = rows.frame,
+              let screen = NSScreen.screens.first(where: { $0.frame.intersects(rowsFrame) }) ?? NSScreen.main else { return false }
+        let s = CGFloat(model.cfg.scale)
+        let hostFrame = rows.host?.frame ?? rowsFrame
+        if model.popouts.strip.width <= 0 {
+            model.popouts.updateStrip(leftColumn: hostFrame, rightComms: model.popouts.rightCommsFrame,
+                                      visible: screen.visibleFrame, scale: s)
+        }
         let anchor: CGFloat
-        let rect: CGRect
+        let pref: CGSize
+        let minSize: CGSize
+        let align: PopoutAnchorAlign
         switch target {
         case .detail(let id):
             let index = model.todos.list.panel.firstIndex { $0.id == id }
-            // A task that left the panel (unpinned, done) keeps the row it was opened from.
-            anchor = index.flatMap { rows.rowCenterY($0) } ?? screenY(state.anchorY, win)
-            rect = TodoGeometry.detailRect(anchorY: anchor, x: x, size: scaled(TodoGeometry.detailSize, s), bounds: bounds)
+            if let center = index.flatMap({ rows.rowCenterY($0) }) {
+                anchor = center
+            } else {
+                let winTop = screen.visibleFrame.maxY
+                anchor = state.anchorY > 0 ? winTop - state.anchorY : rowsFrame.midY
+            }
+            pref = scaled(TodoGeometry.detailSize, s)
+            minSize = CGSize(width: 300 * s, height: 240 * s)
+            align = .center
         case .new:
             anchor = rows.headerCenterY ?? rowsFrame.maxY
-            rect = TodoGeometry.detailRect(anchorY: anchor, x: x, size: scaled(TodoGeometry.detailSize, s), bounds: bounds)
-        case .backlog, .backlogDetail:
+            pref = scaled(TodoGeometry.detailSize, s)
+            minSize = CGSize(width: 300 * s, height: 240 * s)
+            align = .center
+        case .backlog:
             anchor = rows.headerCenterY ?? rowsFrame.maxY
-            let headerBottom = rows.headerBottomY ?? rowsFrame.maxY
-            // Up to the top of the column, never above it.
-            let top = min(vis.maxY, (rows.host?.frame.maxY ?? vis.maxY))
-            let column = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: max(0, top - bounds.minY))
-            let size = CGSize(width: TodoGeometry.backlogWidth * s, height: backlogHeight() * s)
-            rect = TodoGeometry.backlogRect(headerBottomY: headerBottom - 6 * s, x: x, size: size, bounds: column)
+            pref = CGSize(width: TodoGeometry.backlogWidth * s, height: backlogHeight() * s)
+            minSize = CGSize(width: 340 * s, height: 260 * s)
+            align = .fromBottom(18 * s)
+        case .backlogDetail:
+            anchor = rows.headerCenterY ?? rowsFrame.maxY
+            let fullW = TodoGeometry.backlogWidth + FlyoutWindow.connector + TodoGeometry.detailSize.width
+            let fullH = max(backlogHeight(), TodoGeometry.detailSize.height)
+            pref = CGSize(width: fullW * s, height: fullH * s)
+            minSize = CGSize(width: 340 * s, height: 260 * s)
+            align = .fromBottom(18 * s)
         }
+        let assigned = model.popouts.openOrUpdate(PopoutCoordinator.Entry(
+            id: .todo, side: .left, anchorY: anchor,
+            preferredSize: pref, minSize: minSize, anchorAlign: align,
+            applySlot: { [weak self] slot in self?.applySlot(slot) }
+        ))
+        return assigned != nil
+    }
+
+    private func applySlot(_ slot: PopoutSlot) {
+        guard let rowsFrame = rows.frame,
+              let screen = NSScreen.screens.first(where: { $0.frame.intersects(rowsFrame) }) ?? NSScreen.main else { return }
+        let s = CGFloat(model.cfg.scale)
+        let win = window.cover(from: rowsFrame.maxX, on: screen)
         state.scale = s
-        state.anchorY = win.maxY - anchor
-        state.panelRect = CGRect(x: rect.minX - win.minX, y: win.maxY - rect.maxY, width: rect.width, height: rect.height)
+        state.connector = slot.connector
+        state.anchorY = win.maxY - slot.connectorY
+        state.panelRect = CGRect(x: slot.rect.minX - win.minX,
+                                 y: win.maxY - slot.rect.maxY,
+                                 width: slot.rect.width,
+                                 height: slot.rect.height)
     }
 
     /// Tall enough for the rows the filter shows, up to `TodoBacklogLayout.maxRows`, unscaled. Clamped to
@@ -215,6 +270,5 @@ final class TodoFlyoutWindow {
         TodoBacklogLayout.height(model.todos.list.backlog(state.filter, sort: state.sort, ascending: state.ascending))
     }
 
-    private func screenY(_ viewY: CGFloat, _ win: CGRect) -> CGFloat { win.maxY - viewY }
     private func scaled(_ size: CGSize, _ s: CGFloat) -> CGSize { CGSize(width: size.width * s, height: size.height * s) }
 }

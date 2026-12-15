@@ -15,6 +15,7 @@ final class CommsFlyoutState: ObservableObject, FlyoutAnimating {
     @Published var anchorY: CGFloat = 0
     @Published var panelRect = CGRect.zero
     @Published var scale: CGFloat = 1
+    @Published var connector: PopoutConnector = .full(length: LCARSSpec.bridgeGap)
 }
 
 @MainActor
@@ -47,8 +48,6 @@ final class CommsFlyoutWindow {
                                                      layer: .underlay))
         // Esc ends the turn, like the close cap.
         window.onCancel = { [weak comms] in comms?.close() }
-        // TASKS opened: put the panel away; a turn in progress carries on.
-        window.onDisplaced = { [weak comms] in comms?.hide() }
         // @Published fires before the value is stored: use the value handed over.
         watch = comms.$isOpen.removeDuplicates().sink { [weak self] open in
             DispatchQueue.main.async { self?.show(open) }
@@ -71,24 +70,55 @@ final class CommsFlyoutWindow {
         guard open, model.showComms, comms.config.display == .flyout, slot.frame != nil else {
             guard shown else { return }
             shown = false
+            model.popouts.close(.comms)
             window.close()
             return
         }
         shown = true
-        relayout()
+        guard registerAndPlace() else {
+            shown = false
+            comms.close()
+            return
+        }
         window.open(focus: false)
     }
 
     /// Centered on the TALK button, kept on screen, joined to it by the connector.
     func relayout() {
-        guard shown, let row = slot.frame,
+        guard shown else { return }
+        _ = registerAndPlace()
+    }
+
+    private func registerAndPlace() -> Bool {
+        guard let row = slot.frame,
+              let screen = NSScreen.screens.first(where: { $0.frame.intersects(row) }) ?? NSScreen.main else { return false }
+        let s = CGFloat(model.cfg.scale)
+        let hostFrame = slot.host?.frame ?? row
+        if model.popouts.strip.width <= 0 {
+            model.popouts.updateStrip(leftColumn: hostFrame, rightComms: model.popouts.rightCommsFrame,
+                                      visible: screen.visibleFrame, scale: s)
+        }
+        let pref = CGSize(width: CommsMetrics.panelSize.width * s, height: CommsMetrics.panelSize.height * s)
+        let minSize = CGSize(width: 300 * s, height: 220 * s)
+        let assigned = model.popouts.openOrUpdate(PopoutCoordinator.Entry(
+            id: .comms, side: .left, anchorY: row.midY,
+            preferredSize: pref, minSize: minSize, anchorAlign: .center,
+            applySlot: { [weak self] popoutSlot in self?.applySlot(popoutSlot) }
+        ))
+        return assigned != nil
+    }
+
+    private func applySlot(_ popoutSlot: PopoutSlot) {
+        guard let row = slot.frame,
               let screen = NSScreen.screens.first(where: { $0.frame.intersects(row) }) ?? NSScreen.main else { return }
         let s = CGFloat(model.cfg.scale)
         let win = window.cover(from: row.maxX, on: screen)
-        let size = CGSize(width: CommsMetrics.panelSize.width * s, height: CommsMetrics.panelSize.height * s)
-        let rect = TodoGeometry.detailRect(anchorY: row.midY, x: win.minX + FlyoutWindow.connector * s, size: size, bounds: win)
         state.scale = s
-        state.anchorY = win.maxY - row.midY
-        state.panelRect = CGRect(x: rect.minX - win.minX, y: win.maxY - rect.maxY, width: rect.width, height: rect.height)
+        state.connector = popoutSlot.connector
+        state.anchorY = win.maxY - popoutSlot.connectorY
+        state.panelRect = CGRect(x: popoutSlot.rect.minX - win.minX,
+                                 y: win.maxY - popoutSlot.rect.maxY,
+                                 width: popoutSlot.rect.width,
+                                 height: popoutSlot.rect.height)
     }
 }

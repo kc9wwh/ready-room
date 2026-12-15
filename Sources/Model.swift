@@ -57,6 +57,8 @@ final class Model: ObservableObject {
     private var spectrumWatch: AnyCancellable?
     /// Tasks from ~/.config/ready-room/tasks.json.
     let todos: TodoStore
+    /// Shared 2D layout coordinator for all desktop pop-outs.
+    let popouts = PopoutCoordinator()
     private var todosWatch: AnyCancellable?
     var onLayoutChange: (() -> Void)?
 
