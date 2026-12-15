@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import WebKit
+import os
 
 /// The Slack readout's data: a Slack Web page whose title carries the unread count and whose sidebar
 /// badges the scrape reads. It sits visible until boot reaches a terminal state (the sign-in wall, or
@@ -22,6 +23,8 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     private var titleWatch: NSKeyValueObservation?
     private var scrapeTimer: Timer?
     private var running = false
+    private let log = Logger(subsystem: "com.github.kc9wwh.ready-room", category: "slack")
+    private var lastLoggedState = ""
     /// True from load until the app boots (or hits the sign-in wall); the window stays up until then.
     private var booting = false
 
@@ -103,6 +106,12 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     private func updateFromPage(title: String, url: String) {
         needsSignIn = CommsSidePanelChrome.slackNeedsSignIn(url: url, title: title)
         if let count = CommsSidePanelChrome.slackUnread(fromTitle: title) { unread = count }
+        let state = "\(title)|\(url)"
+        if state != lastLoggedState {
+            lastLoggedState = state
+            let signIn = needsSignIn, count = unread
+            log.notice("slack page title=\(title, privacy: .public) url=\(url, privacy: .public) needsSignIn=\(signIn) unread=\(String(describing: count))")
+        }
         // Only terminal states hide the boot window. A merely changed title is mid-boot: hiding then
         // re-stalls the page (hidden pages stop progressing), so booted-but-countless stays up until
         // the scrape or a later title lands a count, or the user closes it.
@@ -123,6 +132,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
             topChannel = got.top?.name
             topChannelCount = got.top?.count
             if let total = got.unread { unread = total }
+            log.debug("slack scrape unread=\(String(describing: got.unread)) activity=\(String(describing: got.activity)) todos=\(String(describing: got.todos)) top=\(got.top?.name ?? "-", privacy: .public) \(got.top?.count ?? 0)")
             // The tick re-reads the page's own title and URL, so a boot redirect whose navigation
             // events were missed still lands on the right readout state within one tick.
             if let title = got.title { updateFromPage(title: title, url: got.url ?? "") }
@@ -188,8 +198,10 @@ enum SlackWeb {
       const rows = [];
       labels.forEach((el) => {
         const a = el.getAttribute('aria-label') || '';
-        const m = a.match(/^(.+?)(?:,|\\s+)\\s*(\\d[\\d,]*)\\s+unread/i);
-        if (m) rows.push({ name: m[1].trim(), count: parseInt(m[2].replace(/,/g, ''), 10), mention: /mention/i.test(a) });
+        if (!/unread/i.test(a)) return;
+        const m = a.match(/(\\d[\\d,]*)/);
+        const name = a.replace(/,?\\s*\\d[\\d,]*\\s+unread.*$/i, '').replace(/,?\\s*unread.*$/i, '').trim();
+        rows.push({ name: name || a, count: m ? parseInt(m[1].replace(/,/g, ''), 10) : 1, mention: /mention/i.test(a) });
       });
       rows.sort((x, y) => y.count - x.count);
       const tagged = rows.filter((r) => r.mention);

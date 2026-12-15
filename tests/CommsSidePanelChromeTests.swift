@@ -164,6 +164,8 @@ func testSlackUnreadFromTitle() {
     check(C.slackUnread(fromTitle: "(13) Unreads | Fleet | Slack") == 13, "badge count")
     check(C.slackUnread(fromTitle: "(1) #help-customers | Fleet | Slack") == 1, "a channel title's badge")
     check(C.slackUnread(fromTitle: "Unreads | Fleet | Slack") == 0, "the Unreads view with no badge is caught up")
+    check(C.slackUnread(fromTitle: "Unreads (5) | Fleet | Slack") == 5, "a count anywhere in the title, not only a prefix")
+    check(C.slackUnread(fromTitle: "Home | Fleet | Slack") == nil, "the Home title carries no count")
     check(C.slackUnread(fromTitle: "#general | Fleet | Slack") == nil, "a plain channel title says nothing")
     check(C.slackUnread(fromTitle: "Sign in | Slack") == nil, "the sign-in page has no count")
     check(C.slackUnread(fromTitle: "(abc) Unreads") == nil, "a malformed badge is not zero")

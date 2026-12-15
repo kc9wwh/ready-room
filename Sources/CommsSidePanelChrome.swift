@@ -108,15 +108,18 @@ enum CommsSidePanelChrome {
 
     // MARK: Header Slack readout
 
-    /// The unread count in a Slack page title: "(13) Unreads | Fleet | Slack" is 13, the same view with no
-    /// badge is 0, and a channel title says nothing (nil) so the last count stands.
+    /// The unread count in a Slack page title: a "(13)" anywhere ("(13) Unreads …", "Unreads (5) …") is
+    /// the count, the Unreads view with no badge is 0, and any other title says nothing (nil) so the
+    /// last count stands.
     static func slackUnread(fromTitle title: String) -> Int? {
         let t = title.trimmingCharacters(in: .whitespaces)
-        if t.hasPrefix("("), let close = t.firstIndex(of: ")") {
-            let inside = t[t.index(after: t.startIndex)..<close]
-            guard !inside.isEmpty, inside.allSatisfy(\.isNumber) else { return nil }
-            return Int(inside)
+        let range = NSRange(location: 0, length: (t as NSString).length)
+        if let rx = try? NSRegularExpression(pattern: "\\((\\d+)\\)"),
+           let match = rx.firstMatch(in: t, range: range),
+           let digits = Int((t as NSString).substring(with: match.range(at: 1))) {
+            return digits
         }
+        if t.contains("("), t.contains(")") { return nil }
         return t.lowercased().contains("unreads") ? 0 : nil
     }
 
