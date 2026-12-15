@@ -173,6 +173,10 @@ func testSlackUnreadFromTitle() {
 func testSlackNeedsSignIn() {
     check(C.slackNeedsSignIn(url: "https://app.slack.com/signin", title: "Sign in | Slack"), "the sign-in page")
     check(C.slackNeedsSignIn(url: "https://slack.com/get-started", title: "Get started"), "the get-started page")
+    check(C.slackNeedsSignIn(url: "https://app.slack.com/workspace-signin?redir=%2Fclient", title: "Find your workspace | Slack"),
+          "the workspace picker a signed-out client boots to")
+    check(C.slackNeedsSignIn(url: "https://fleet.slack.com/signin?return_to=/client", title: "Sign in | Slack"),
+          "a sign-in path wins over a return_to naming the client")
     check(!C.slackNeedsSignIn(url: "https://fleet.slack.com/client/T123/C1", title: "#general | Fleet | Slack"), "inside the client")
     check(!C.slackNeedsSignIn(url: "https://app.slack.com/client", title: "(3) Unreads | Slack"), "the client root with a badge")
 }

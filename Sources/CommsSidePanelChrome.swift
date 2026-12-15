@@ -120,12 +120,13 @@ enum CommsSidePanelChrome {
         return t.lowercased().contains("unreads") ? 0 : nil
     }
 
-    /// Whether a Slack page is a sign-in wall rather than the client.
+    /// Whether a Slack page is a sign-in wall rather than the client. The client check is on the URL
+    /// path, so a sign-in URL whose return_to names /client still reads as a wall.
     static func slackNeedsSignIn(url: String, title: String) -> Bool {
         let u = url.lowercased(), t = title.lowercased()
-        if u.contains("/client") { return false }
+        if let parsed = URL(string: url), parsed.path.hasPrefix("/client") { return false }
         return u.contains("signin") || u.contains("/login") || u.contains("get-started")
-            || t.contains("sign in to slack") || t.hasPrefix("sign in")
+            || t.contains("find your workspace") || t.contains("sign in to slack") || t.hasPrefix("sign in")
     }
 
     /// The header readout's two lines from the probe's counts; unknown segments read "—", never invented.

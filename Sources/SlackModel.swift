@@ -30,7 +30,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         running = true
         let web = makeWebView()
         let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 750),
-                           styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
+                           styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         win.title = "Slack"
         win.isReleasedWhenClosed = false
         win.delegate = self
@@ -83,8 +83,10 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     }
 
     private func updateFromPage(_ web: WKWebView) {
-        let url = web.url?.absoluteString ?? ""
-        let title = web.title ?? ""
+        updateFromPage(title: web.title ?? "", url: web.url?.absoluteString ?? "")
+    }
+
+    private func updateFromPage(title: String, url: String) {
         needsSignIn = CommsSidePanelChrome.slackNeedsSignIn(url: url, title: title)
         if let count = CommsSidePanelChrome.slackUnread(fromTitle: title) { unread = count }
     }
@@ -99,12 +101,21 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
             mentions = got.mentions
             topChannel = got.top?.name
             topChannelCount = got.top?.count
+            // The tick re-reads the page's own title and URL, so a boot redirect whose navigation
+            // events were missed still lands on the right readout state within one tick.
+            if let title = got.title { updateFromPage(title: title, url: got.url ?? "") }
         }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         updateFromPage(webView)
         scrape()
+    }
+
+    /// A page that never loads leaves the readout on "…"; the SIGN IN pill then opens the page
+    /// itself, where the failure (and any retry) is visible.
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if unread == nil { needsSignIn = true }
     }
 
     /// Closing the sign-in window only hides it: the page stays loaded behind the readout.
@@ -122,6 +133,8 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
 }
 
 private struct SlackScrape: Codable {
+    var title: String?
+    var url: String?
     var activity: Int?
     var todos: Int?
     var mentions: Int?
@@ -156,6 +169,8 @@ enum SlackWeb {
       rows.sort((x, y) => y.count - x.count);
       const tagged = rows.filter((r) => r.mention);
       return JSON.stringify({
+        title: document.title,
+        url: location.href,
         activity: badge(/activity/i),
         todos: badge(/to-?dos/i),
         mentions: tagged.length ? tagged.length : null,
