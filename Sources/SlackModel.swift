@@ -2,9 +2,10 @@ import AppKit
 import Foundation
 import WebKit
 
-/// The Slack readout's data: a hidden Slack Web page, loaded but never shown, whose title carries the
-/// unread count and whose sidebar badges the scrape reads. Shown only for sign-in, from the readout's
-/// SIGN IN pill; the docked pane that reuses this page is a later step.
+/// The Slack readout's data: a Slack Web page whose title carries the unread count and whose sidebar
+/// badges the scrape reads. It sits visible until the app boots — hidden, Slack never gets past its
+/// shell — then hides; the SIGN IN pill brings it back for sign-in. The docked pane that reuses this
+/// page is a later step.
 @MainActor
 final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
     @Published var enabled = false
@@ -21,6 +22,8 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     private var titleWatch: NSKeyValueObservation?
     private var scrapeTimer: Timer?
     private var running = false
+    /// True from load until the app boots (or hits the sign-in wall); the window stays up until then.
+    private var booting = false
 
     /// Starts (or, with enabled off, stops) the hidden page. Called from Model.start and on config edits.
     func start(enabled: Bool) {
@@ -36,6 +39,16 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         win.delegate = self
         win.contentView = web
         window = win
+        // Visible until the app boots: a hidden Slack page loads its shell and stalls there, booting
+        // nothing. Floating, so other windows cannot occlude it back into hiding.
+        booting = true
+        win.level = OverlayLevel.floating.windowLevel
+        if let visible = NSScreen.main?.visibleFrame {
+            let size = NSSize(width: min(1100, visible.width), height: min(750, visible.height))
+            win.setFrame(NSRect(x: visible.minX + 14, y: visible.minY + 14,
+                                width: size.width, height: size.height), display: false)
+        }
+        win.orderFrontRegardless()
         web.load(URLRequest(url: SlackWeb.clientURL))
         scrapeTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             DispatchQueue.main.async { self?.scrape() }
@@ -46,6 +59,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         scrapeTimer?.invalidate()
         scrapeTimer = nil
         running = false
+        booting = false
         needsSignIn = false
         unread = nil
         mentions = nil
@@ -89,6 +103,10 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     private func updateFromPage(title: String, url: String) {
         needsSignIn = CommsSidePanelChrome.slackNeedsSignIn(url: url, title: title)
         if let count = CommsSidePanelChrome.slackUnread(fromTitle: title) { unread = count }
+        if booting, needsSignIn || unread != nil || CommsSidePanelChrome.slackBooted(url: url, title: title) {
+            booting = false
+            window?.orderOut(nil)
+        }
     }
 
     private func scrape() {
@@ -101,6 +119,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
             mentions = got.mentions
             topChannel = got.top?.name
             topChannelCount = got.top?.count
+            if let total = got.unread { unread = total }
             // The tick re-reads the page's own title and URL, so a boot redirect whose navigation
             // events were missed still lands on the right readout state within one tick.
             if let title = got.title { updateFromPage(title: title, url: got.url ?? "") }
@@ -135,6 +154,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
 private struct SlackScrape: Codable {
     var title: String?
     var url: String?
+    var unread: Int?
     var activity: Int?
     var todos: Int?
     var mentions: Int?
@@ -171,6 +191,7 @@ enum SlackWeb {
       return JSON.stringify({
         title: document.title,
         url: location.href,
+        unread: rows.length ? rows.reduce((a, r) => a + r.count, 0) : null,
         activity: badge(/activity/i),
         todos: badge(/to-?dos/i),
         mentions: tagged.length ? tagged.length : null,

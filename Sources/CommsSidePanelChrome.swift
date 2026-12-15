@@ -129,6 +129,14 @@ enum CommsSidePanelChrome {
             || t.contains("find your workspace") || t.contains("sign in to slack") || t.hasPrefix("sign in")
     }
 
+    /// Whether the client app itself has booted: on a /client path with a real page title, as opposed
+    /// to the static shell (bare "Slack" title) that loads while the page is hidden.
+    static func slackBooted(url: String, title: String) -> Bool {
+        guard let parsed = URL(string: url), parsed.path.hasPrefix("/client") else { return false }
+        let t = title.trimmingCharacters(in: .whitespaces)
+        return !t.isEmpty && t != "Slack"
+    }
+
     /// The header readout's two lines from the probe's counts; unknown segments read "—", never invented.
     static func slackReadoutLines(enabled: Bool, needsSignIn: Bool, unread: Int?, mentions: Int?,
                                   activity: Int?, todos: Int?, topChannel: String?,

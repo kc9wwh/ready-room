@@ -21,6 +21,7 @@ let commsSidePanelChromeTests: [(String, () throws -> Void)] = [
     ("testSidePanelLayoutLeavesTheFrameDivider", testSidePanelLayoutLeavesTheFrameDivider),
     ("testSlackUnreadFromTitle", testSlackUnreadFromTitle),
     ("testSlackNeedsSignIn", testSlackNeedsSignIn),
+    ("testSlackBooted", testSlackBooted),
     ("testSlackReadoutLines", testSlackReadoutLines),
     ("testSlackConfigLoading", testSlackConfigLoading),
 ]
@@ -179,6 +180,16 @@ func testSlackNeedsSignIn() {
           "a sign-in path wins over a return_to naming the client")
     check(!C.slackNeedsSignIn(url: "https://fleet.slack.com/client/T123/C1", title: "#general | Fleet | Slack"), "inside the client")
     check(!C.slackNeedsSignIn(url: "https://app.slack.com/client", title: "(3) Unreads | Slack"), "the client root with a badge")
+}
+
+func testSlackBooted() {
+    check(C.slackBooted(url: "https://app.slack.com/client/T1/C1", title: "#general | Fleet | Slack"),
+          "a booted client on a channel")
+    check(C.slackBooted(url: "https://fleet.slack.com/client/T1", title: "(3) Unreads | Slack"), "a booted client on Unreads")
+    check(!C.slackBooted(url: "https://app.slack.com/client", title: "Slack"), "the unbooted shell")
+    check(!C.slackBooted(url: "https://app.slack.com/client", title: ""), "no title yet")
+    check(!C.slackBooted(url: "https://app.slack.com/workspace-signin", title: "Find your workspace | Slack"),
+          "the sign-in wall is not the client")
 }
 
 func testSlackReadoutLines() {
