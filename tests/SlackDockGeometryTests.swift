@@ -5,6 +5,7 @@ let slackDockGeometryTests: [(String, () throws -> Void)] = [
     ("testDockFrameBottomAligned", testDockFrameBottomAligned),
     ("testDockFrameClampedToRoom", testDockFrameClampedToRoom),
     ("testDockFrameClampedToPanelHeight", testDockFrameClampedToPanelHeight),
+    ("testDockStatusNeverBlank", testDockStatusNeverBlank),
 ]
 
 private let dockVisible = CGRect(x: 0, y: 0, width: 1920, height: 1055)
@@ -29,6 +30,15 @@ func testDockFrameClampedToRoom() {
     check(frame.width > 0 && frame.minX >= dockColumnMaxX + SlackDockMetrics.margin,
           "clamped inside the room right of the column: \(frame)")
     check(frame.maxX == comms.minX - SlackDockMetrics.connector, "still leaves the connector gap")
+}
+
+func testDockStatusNeverBlank() {
+    check(SlackDockGeometry.status(unread: 2, activity: 3, todos: 13) == "2 UNREAD · ACTIVITY 3 · TO-DOS 13",
+          SlackDockGeometry.status(unread: 2, activity: 3, todos: 13))
+    check(SlackDockGeometry.status(unread: 0, activity: nil, todos: nil) == "ALL CAUGHT UP · ACTIVITY — · TO-DOS —",
+          "caught up still names the module state")
+    check(SlackDockGeometry.status(unread: nil, activity: nil, todos: nil) == "CONNECTING · ACTIVITY — · TO-DOS —",
+          "connecting is a real status, not a blank bar")
 }
 
 func testDockFrameClampedToPanelHeight() {

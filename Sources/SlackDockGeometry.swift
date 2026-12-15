@@ -6,8 +6,6 @@ import Foundation
 enum SlackDockMetrics {
     static let desiredWidth: CGFloat = 920
     static let desiredHeight: CGFloat = 640
-    /// The dock window's top bar.
-    static let barHeight: CGFloat = 30
     /// Gap between the Slack pane and the TUI pane stacked above it.
     static let gap: CGFloat = LCARSSpec.panelGap
     static let connector = LCARSSpec.bridgeGap
@@ -27,5 +25,13 @@ enum SlackDockGeometry {
         let width = min(SlackDockMetrics.desiredWidth * scale, room)
         let height = min(SlackDockMetrics.desiredHeight * scale, panel.height)
         return CGRect(x: right - width, y: panel.minY, width: width, height: height)
+    }
+
+    /// The Slack pane's bottom status: always words, never a blank segment.
+    static func status(unread: Int?, activity: Int?, todos: Int?) -> String {
+        let count = unread.map { $0 == 0 ? "ALL CAUGHT UP" : "\($0) UNREAD" } ?? "CONNECTING"
+        let a = activity.map(String.init) ?? "—"
+        let d = todos.map(String.init) ?? "—"
+        return [count, "ACTIVITY \(a)", "TO-DOS \(d)"].joined(separator: " · ")
     }
 }

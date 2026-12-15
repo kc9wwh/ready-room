@@ -17,6 +17,8 @@ struct TodoPanelFrame<Content: View>: View {
     var railTrailing = false
     /// The content fades in once the panel has grown, and out before it shrinks.
     var contentShown = true
+    /// Text content gets the panel's legibility halo; hosted AppKit pages (Slack) opt out.
+    var contentHalo = true
     /// The rail, elbows and bars in another color than `railCore` (COMMS colors them by state).
     var railOverride: String? = nil
     /// The top bar's segments; empty draws `title` as one segment.
@@ -58,13 +60,18 @@ struct TodoPanelFrame<Content: View>: View {
             // Rail, elbows, bars and arm composited first, so they cast one shadow as one shape and
             // no piece shades another where they meet.
             shell(railHex).compositingGroup().modifier(Raised())
-            content
-                .padding(.leading, railTrailing ? 8 : rail + LCARSSpec.contentInset)
-                .padding(.trailing, railTrailing ? rail + LCARSSpec.contentInset : 8)
-                .padding(.top, bar + 10).padding(.bottom, bar + 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .modifier(Halo())
-                .opacity(contentShown ? 1 : 0)
+            Group {
+                if contentHalo {
+                    content.modifier(Halo())
+                } else {
+                    content
+                }
+            }
+            .padding(.leading, railTrailing ? 8 : rail + LCARSSpec.contentInset)
+            .padding(.trailing, railTrailing ? rail + LCARSSpec.contentInset : 8)
+            .padding(.top, bar + 10).padding(.bottom, bar + 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .opacity(contentShown ? 1 : 0)
                 .animation(.easeIn(duration: 0.1).delay(contentShown ? 0.2 : 0), value: contentShown)
         }
         .background { backdrop }

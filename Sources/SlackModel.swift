@@ -29,10 +29,10 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     var onDockClose: (() -> Void)?
 
     private var window: NSWindow?
-    private var dockWindow: NSWindow?
-    private var dockContainer: NSView?
-    private var dockBar: NSView?
+    private var dockPane: SlackDockWindow?
     private var webView: WKWebView?
+    /// The one page, hosted by the dock's NSViewRepresentable while it is open.
+    var pageForDock: WKWebView? { webView }
     private var titleWatch: NSKeyValueObservation?
     private var scrapeTimer: Timer?
     private var running = false
@@ -51,7 +51,11 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         win.title = "Slack"
         win.isReleasedWhenClosed = false
         win.delegate = self
-        win.contentView = web
+        let container = NSView(frame: win.contentLayoutRect)
+        win.contentView = container
+        container.addSubview(web)
+        web.frame = container.bounds
+        web.autoresizingMask = [.width, .height]
         window = win
         // The page loads here hidden and stalls at its shell until the controller fronts the dock as
         // the boot surface (its $booting watch, moments later) — the titled probe window never shows.
@@ -88,30 +92,24 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         window?.orderOut(nil)
     }
 
-    /// Opens the dock: the page moves from its hidden probe window into the docked pane and takes the
-    /// keyboard. The caller places it (SlackDockGeometry) and shares the pop-out slot with the TUI.
-    func openDock(frame: CGRect, theme: Theme) {
-        guard let webView else { return }
-        if dockWindow == nil { makeDockWindow(theme: theme) }
-        guard let dockWindow, let dockContainer else { return }
-        dockBar?.removeFromSuperview()
-        let bar = NSHostingView(rootView: SlackDockBar(theme: theme) { [weak self] in self?.closeDock() })
-        dockContainer.addSubview(bar)
-        dockBar = bar
-        dockContainer.addSubview(webView)
-        dockWindow.setFrame(frame, display: false)
-        layoutDock()
-        NSApp.activate(ignoringOtherApps: true)
-        dockWindow.makeKeyAndOrderFront(nil)
+    /// Creates the shared R2 pop-out once the COMMS controller and its screen exist. Renders never call this.
+    func prepareDock(model: Model) {
+        if dockPane == nil { dockPane = SlackDockWindow(model: model, slack: self) }
+    }
+
+    /// Opens the dock: the frame's NSViewRepresentable re-hosts the probe page and takes the keyboard.
+    /// The pane is nonexclusive, so the TUI stays open above it.
+    func openDock(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
+        guard webView != nil, let dockPane else { return }
         dockOpen = true
-        updateDockLevel()
+        dockPane.open(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen)
     }
 
     /// Opens the dock purely as the boot surface: it closes itself at the terminal state unless the
     /// user claims it first (markDockUserOpened, from the SLACK pill during boot).
-    func openDockForBoot(frame: CGRect, theme: Theme) {
+    func openDockForBoot(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
         bootDockAuto = true
-        openDock(frame: frame, theme: theme)
+        openDock(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen)
     }
 
     /// The user took the boot dock: keep it open past the terminal state like any pill-opened dock.
@@ -120,54 +118,26 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     }
 
     /// Re-places the dock while it is out (screen, scale or panel moves).
-    func placeDock(frame: CGRect) {
-        guard dockOpen, let dockWindow else { return }
-        dockWindow.setFrame(frame, display: false)
-        layoutDock()
+    func placeDock(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
+        guard dockOpen else { return }
+        dockPane?.relayout(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen)
     }
 
-    /// Closes the dock: the page moves back to its hidden probe window and keeps loading there.
+    /// Closes the dock with the shared shrink animation, then returns the page to the hidden probe.
     func closeDock() {
         bootDockAuto = false
         guard dockOpen else { return }
-        if let webView, let window {
-            window.contentView?.addSubview(webView)
-            if let bounds = window.contentView?.bounds { webView.frame = bounds }
-        }
-        dockWindow?.orderOut(nil)
         dockOpen = false
+        dockPane?.close { [weak self] in self?.returnPageToProbe() }
         onDockClose?()
     }
 
-    private func makeDockWindow(theme: Theme) {
-        let panel = makeFlyoutPanel(width: SlackDockMetrics.desiredWidth, content: EmptyView(),
-                                    delegate: self) { [weak self] in self?.updateDockLevel() }
-        panel.hasShadow = true
-        let container = NSView()
-        container.wantsLayer = true
-        container.layer?.backgroundColor = NSColor(Color(hex: theme.hexValue("lineDim"))).cgColor
-        panel.contentView = container
-        dockWindow = panel
-        dockContainer = container
-    }
-
-    private func layoutDock() {
-        guard let dockContainer, let dockBar, let webView, webView.superview === dockContainer else { return }
-        let b = dockContainer.bounds
-        let barH = SlackDockMetrics.barHeight
-        dockBar.frame = NSRect(x: 0, y: b.height - barH, width: b.width, height: barH)
-        webView.frame = NSRect(x: 8, y: 8, width: max(0, b.width - 16), height: max(0, b.height - barH - 16))
-    }
-
-    /// Float while the dock has the keyboard, desktop otherwise (VideoWindow's rule).
-    private func updateDockLevel() {
-        guard let dockWindow else { return }
-        let focused = NSApp.isActive && dockWindow.isKeyWindow
-        let current: OverlayLevel = dockWindow.level == OverlayLevel.floating.windowLevel ? .floating : .desktop
-        let d = OverlayLevel.decide(focused: focused, floats: false, shown: dockOpen,
-                                    visible: dockWindow.isVisible, current: current)
-        dockWindow.level = d.level.windowLevel
-        if d.raise { dockWindow.orderFrontRegardless() }
+    private func returnPageToProbe() {
+        guard !dockOpen, let webView, let container = window?.contentView, webView.superview !== container else { return }
+        webView.removeFromSuperview()
+        container.addSubview(webView)
+        webView.frame = container.bounds
+        webView.autoresizingMask = [.width, .height]
     }
 
     private func makeWebView() -> WKWebView {
@@ -250,30 +220,13 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         if unread == nil { needsSignIn = true }
     }
 
-    /// Closing the dock only hides it (the page returns to the probe window). Closing the boot/sign-in
-    /// window likewise only hides it: the page stays loaded behind the readout, and closing during
+    /// Closing the probe window only hides it: the page stays loaded behind the readout. Closing during
     /// boot ends boot mode — the user took the window, later counts just land in the readout.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if sender === dockWindow {
-            closeDock()
-            return false
-        }
         booting = false
         bootDockAuto = false
         sender.orderOut(nil)
         return false
-    }
-
-    func windowDidResize(_ notification: Notification) {
-        if (notification.object as? NSWindow) === dockWindow { layoutDock() }
-    }
-
-    func windowDidBecomeKey(_ notification: Notification) {
-        if (notification.object as? NSWindow) === dockWindow { updateDockLevel() }
-    }
-
-    func windowDidResignKey(_ notification: Notification) {
-        if (notification.object as? NSWindow) === dockWindow { updateDockLevel() }
     }
 
     /// Sign-in (Google, Okta) opens pop-ups; keep the flow in this page so it completes.

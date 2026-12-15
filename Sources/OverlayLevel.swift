@@ -5,6 +5,11 @@ import Foundation
 // test it; each window maps the choice to its NSWindow.Level and applies it.
 // See .claude/skills/lcars-overlay-windows/SKILL.md.
 
+/// Whether opening a flyout closes the flyout currently using the shared slot. Stacked panes opt out.
+enum FlyoutSlot {
+    static func displacesCurrent(exclusive: Bool) -> Bool { exclusive }
+}
+
 /// Where an overlay window sits: on the desktop (`desktopOverlayLevel`) or over other apps (`.floating`).
 enum OverlayLevel: Equatable {
     case desktop, floating

@@ -300,6 +300,8 @@ final class CommsController {
             self?.closeMissionLogs()
             self?.closeSlackDock()
         }
+        // The shared R2 pop-out exists once the controller and its host screen do.
+        app.slack.prepareDock(model: app)
         // The dock closing (its CLOSE pill, a tab switch) re-syncs its pill and frees the TUI's floor.
         app.slack.onDockClose = { [weak self] in
             self?.syncQuickSlack()
@@ -526,6 +528,11 @@ final class CommsController {
         screen.frame.minX + CGFloat(app.cfg.left) + CGFloat(app.cfg.width) * scale
     }
 
+    /// The QUICK row's screen-space midpoint, shared by both stacked panes' connector bars.
+    private func slackAnchorY(panel: CGRect, scale: CGFloat) -> CGFloat {
+        sidePanelState.tuiAnchorY.map { panel.maxY - $0 * scale } ?? panel.midY
+    }
+
     /// Boot surface: the dock, auto-opened, closing itself at the terminal state unless claimed.
     private func openSlackBootDock() {
         guard let screen = columnScreen, app.slack.enabled, !app.slack.dockOpen else { return }
@@ -533,7 +540,8 @@ final class CommsController {
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
                                                 columnMaxX: columnMaxX(screen, scale: scale))
-        app.slack.openDockForBoot(frame: frame, theme: app.theme)
+        app.slack.openDockForBoot(frame: frame, anchorY: slackAnchorY(panel: panel, scale: scale),
+                                  commsPanel: panel, on: screen)
         syncQuickSlack()
     }
 
@@ -559,7 +567,8 @@ final class CommsController {
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
                                                 columnMaxX: columnMaxX(screen, scale: scale))
-        app.slack.openDock(frame: frame, theme: app.theme)
+        app.slack.openDock(frame: frame, anchorY: slackAnchorY(panel: panel, scale: scale),
+                           commsPanel: panel, on: screen)
         syncQuickSlack()
         relayoutTerminal()
     }
@@ -592,7 +601,8 @@ final class CommsController {
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
                                                 columnMaxX: columnMaxX(screen, scale: scale))
-        app.slack.placeDock(frame: frame)
+        app.slack.placeDock(frame: frame, anchorY: slackAnchorY(panel: panel, scale: scale),
+                            commsPanel: panel, on: screen)
     }
 
     private func relayoutTerminal() {

@@ -114,6 +114,9 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
     }
     /// Another flyout opened: the owner should close (or hide) its own.
     var onDisplaced: (() -> Void)?
+    /// Ordinary flyouts replace the current one. Stacked panes (Slack under the TUI) opt out, so opening
+    /// one neither closes the other nor becomes the pane later exclusive flyouts displace.
+    var exclusive = true
     /// Float over other apps even without the keyboard (COMMS during a turn, which never takes focus).
     var floatsUnfocused = false {
         didSet { if floatsUnfocused != oldValue { updateLevel() } }
@@ -135,8 +138,10 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
     /// Shows the window and plays the bar, then the grow; `grown` runs once the panel is out (at once if it
     /// already was). With `focus`, the flyout takes the keyboard.
     func open(focus: Bool, grown: (() -> Void)? = nil) {
-        if let other = Self.current, other !== self { other.onDisplaced?() }
-        Self.current = self
+        if FlyoutSlot.displacesCurrent(exclusive: exclusive) {
+            if let other = Self.current, other !== self { other.onDisplaced?() }
+            Self.current = self
+        }
         closing?.cancel()
         closing = nil
         if isOpen {

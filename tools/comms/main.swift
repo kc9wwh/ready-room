@@ -543,6 +543,11 @@ MainActor.assumeIsolated {
                     width: TerminalFlyoutOfflineScene.size.width,
                     height: TerminalFlyoutOfflineScene.size.height, crop: TerminalFlyoutOfflineScene.size.height, scale: 2,
                     to: "\(out)/comms-terminal-flyout.png")
+    renderComposite(base: SlackDockOfflineScene(model: model, layer: .underlay),
+                    top: SlackDockOfflineScene(model: model),
+                    width: SlackDockOfflineScene.size.width,
+                    height: SlackDockOfflineScene.size.height, crop: SlackDockOfflineScene.size.height, scale: 2,
+                    to: "\(out)/comms-slack-dock.png")
     try? FileManager.default.removeItem(at: scratch)
 }
 
