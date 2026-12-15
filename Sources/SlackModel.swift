@@ -201,10 +201,11 @@ enum SlackWeb {
         const a = el.getAttribute('aria-label') || '';
         if (!/unread/i.test(a)) return;
         const m = a.match(/(\\d[\\d,]*)/);
-        const name = a.replace(/,?\\s*\\d[\\d,]*\\s+unread.*$/i, '').replace(/,?\\s*unread.*$/i, '')
+        const cleaned = a.replace(/,?\\s*\\d[\\d,]*\\s+unread.*$/i, '').replace(/,?\\s*unread.*$/i, '')
           .replace(/[\\s(,]+\\d[\\d,]*\\)?\\s*$/, '').trim();
+        const name = cleaned || a;
         if (nav.test(name)) return;
-        rows.push({ name: name || a, count: m ? parseInt(m[1].replace(/,/g, ''), 10) : 1, mention: /mention/i.test(a) });
+        rows.push({ name, count: m ? parseInt(m[1].replace(/,/g, ''), 10) : 1, mention: /mention/i.test(a) });
       });
       rows.sort((x, y) => y.count - x.count);
       const tagged = rows.filter((r) => r.mention);
