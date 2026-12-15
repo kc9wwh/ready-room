@@ -6,6 +6,7 @@ let commsSidePanelTests: [(String, () throws -> Void)] = [
     ("testSidePanelMatchesLeftPanelFrame", testSidePanelMatchesLeftPanelFrame),
     ("testRevealDelays", testRevealDelays),
     ("testSidePanelShowStep", testSidePanelShowStep),
+    ("testRepeatedShowKeepsOpeningAlive", testRepeatedShowKeepsOpeningAlive),
     ("testSidePanelSectionMetrics", testSidePanelSectionMetrics),
     ("testSixSectionLayoutNaturalMissions", testSixSectionLayoutNaturalMissions),
     ("testSixSectionLayoutConstrainedMissions", testSixSectionLayoutConstrainedMissions),
@@ -234,6 +235,13 @@ func testSidePanelShowStep() {
     check(P.step(visible: true, last: here, next: otherScreen) == .reframe, "new screen: re-frames")
     let sameFrameNewScale = CommsSidePanelPlacement(frame: here.frame, scale: 2)
     check(P.step(visible: true, last: here, next: sameFrameNewScale) == .reframe, "scale alone counts")
+}
+
+func testRepeatedShowKeepsOpeningAlive() {
+    check(CommsSidePanelOpening.shouldCancel(wasRevealed: false),
+          "a fresh show supersedes stale grow work")
+    check(!CommsSidePanelOpening.shouldCancel(wasRevealed: true),
+          "a repeated layout/show must not cancel the pending grow")
 }
 
 func testSidePanelFrame() {
