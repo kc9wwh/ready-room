@@ -22,11 +22,20 @@ let terminalGeometryTests: [(String, () throws -> Void)] = [
     ("testBridgeLandsOnQuickPanel", testBridgeLandsOnQuickPanel),
     ("testPanelAnchorsAtBridge", testPanelAnchorsAtBridge),
     ("testConnectorPlacementClearsBottomSeamAndElbows", testConnectorPlacementClearsBottomSeamAndElbows),
+    ("testPanelRespectsBottomLimit", testPanelRespectsBottomLimit),
 ]
 
 private let screen = CGRect(x: 0, y: 0, width: 1920, height: 1080)
 private let visible = CGRect(x: 0, y: 0, width: 1920, height: 1055)
 private let comms = CGRect(x: 1546, y: 14, width: 360, height: 1027)
+
+func testPanelRespectsBottomLimit() {
+    let panel = TerminalGeometry.terminalPanel(commsPanel: comms, visible: visible, scale: 1, anchorY: 500,
+                                               bottomLimit: 800)
+    check(panel.minY >= 800, "panel bottom stays at or above the limit: \(panel.minY)")
+    check(panel.maxY <= visible.maxY, "top inside")
+    check(panel.height < TerminalMetrics.defaultSize.height, "shrunk to fit above the limit: \(panel.height)")
+}
 
 func testCoverLeftFrame() {
     let frame = TerminalGeometry.coverLeftFrame(commsPanel: comms, visible: visible)

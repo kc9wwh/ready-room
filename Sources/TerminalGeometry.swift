@@ -63,20 +63,23 @@ enum TerminalGeometry {
 
     /// Returns the panel frame (including LCARS rails) in screen coordinates, placed so `anchorY` (the QUICK
     /// pill's middle) meets the bridge on the quick panel. `inset` is the backdrop's padding around the frame.
+    /// `bottomLimit`, when set, is a screen-coordinate floor the panel's bottom may not cross (the Slack
+    /// strip's top, when the strip is showing under the pane): the pane shrinks and rides up to clear it.
     static func terminalPanel(commsPanel: CGRect, visible: CGRect, scale: CGFloat, anchorY: CGFloat,
-                              columnMaxX: CGFloat? = nil, inset: CGFloat = 0) -> CGRect {
+                              columnMaxX: CGFloat? = nil, inset: CGFloat = 0, bottomLimit: CGFloat = 0) -> CGRect {
         let right = commsPanel.minX - TerminalMetrics.gap * scale
         let minLeft = max(visible.minX, columnMaxX ?? visible.minX) + TerminalMetrics.rightMargin * scale
         let room = max(0, right - minLeft - TerminalMetrics.connector * scale)
         let desired = CGSize(width: TerminalMetrics.defaultSize.width * scale,
                              height: TerminalMetrics.defaultSize.height * scale)
-        let size = CGSize(width: min(desired.width, room),
-                          height: min(desired.height, visible.height))
-        let x = right - TerminalMetrics.connector * scale - size.width
         let window = coverLeftFrame(commsPanel: commsPanel, visible: visible)
+        let floor = max(window.minY, bottomLimit)
+        let size = CGSize(width: min(desired.width, room),
+                          height: min(desired.height, max(0, window.maxY - floor)))
+        let x = right - TerminalMetrics.connector * scale - size.width
         let frameHeight = size.height / max(scale, 0.01) - 2 * inset
         let bridgeFromTop = (inset + TerminalRailLayout.bridgeY(frameHeight: frameHeight)) * scale
-        let y = max(window.minY, min(window.maxY - size.height, anchorY + bridgeFromTop - size.height))
+        let y = max(floor, min(window.maxY - size.height, anchorY + bridgeFromTop - size.height))
         return CGRect(x: x, y: y, width: size.width, height: size.height)
     }
 

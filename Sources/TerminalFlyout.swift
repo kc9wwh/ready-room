@@ -66,8 +66,8 @@ final class TerminalFlyoutWindow {
         window.onResignKey = { [weak self] in self?.onFocusChange?(false) }
     }
 
-    func open(commsPanel: CGRect, tuiAnchorY: CGFloat, on screen: NSScreen) {
-        relayout(commsPanel: commsPanel, tuiAnchorY: tuiAnchorY, on: screen)
+    func open(commsPanel: CGRect, tuiAnchorY: CGFloat, on screen: NSScreen, bottomLimit: CGFloat = 0) {
+        relayout(commsPanel: commsPanel, tuiAnchorY: tuiAnchorY, on: screen, bottomLimit: bottomLimit)
         if shown {
             focus()
             return
@@ -168,13 +168,14 @@ final class TerminalFlyoutWindow {
         }
     }
 
-    func relayout(commsPanel: CGRect, tuiAnchorY: CGFloat, on screen: NSScreen) {
+    func relayout(commsPanel: CGRect, tuiAnchorY: CGFloat, on screen: NSScreen, bottomLimit: CGFloat = 0) {
         let s = CGFloat(model.cfg.scale)
         let win = window.coverLeft(of: commsPanel, on: screen)
         let columnMaxX = screen.frame.minX + CGFloat(model.cfg.left) + CGFloat(model.cfg.width) * s
         let inset = PanelBackdrop.inset(model.cfg)
         let panel = TerminalGeometry.terminalPanel(commsPanel: commsPanel, visible: screen.visibleFrame, scale: s,
-                                                   anchorY: tuiAnchorY, columnMaxX: columnMaxX, inset: inset)
+                                                   anchorY: tuiAnchorY, columnMaxX: columnMaxX, inset: inset,
+                                                   bottomLimit: bottomLimit)
         let placement = TerminalGeometry.connectorPlacement(panelScreenRect: panel, windowFrame: win,
                                                             anchorY: tuiAnchorY, scale: s, inset: inset)
         state.scale = s
