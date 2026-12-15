@@ -42,11 +42,14 @@ enum SlackDockGeometry {
         return CGRect(x: x, y: panel.minY, width: width, height: panel.height)
     }
 
-    /// The always-on strip: bottom-aligned with the panel, under the TUI pane's slot.
-    static func stripFrame(panel: CGRect, visible: CGRect, scale: CGFloat, columnMaxX: CGFloat?) -> CGRect {
+    /// The always-on strip: bottom-aligned with the panel, or tucked directly under the TUI pane when
+    /// `below` is its frame, so the stack reads as one column with a panel-gap seam, not a floating slab.
+    static func stripFrame(panel: CGRect, visible: CGRect, scale: CGFloat, columnMaxX: CGFloat?,
+                           below: CGRect? = nil) -> CGRect {
         let (x, width) = rightAligned(panel: panel, visible: visible, columnMaxX: columnMaxX,
                                       desiredWidth: SlackDockMetrics.stripDesiredWidth, scale: scale)
         let height = min(SlackDockMetrics.stripHeight * scale, panel.height)
-        return CGRect(x: x, y: panel.minY, width: width, height: height)
+        let y = below.map { max(panel.minY, $0.minY - SlackDockMetrics.gap * scale - height) } ?? panel.minY
+        return CGRect(x: x, y: y, width: width, height: height)
     }
 }

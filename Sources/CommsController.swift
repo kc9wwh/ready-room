@@ -359,18 +359,24 @@ final class CommsController {
         ).sink { [weak self] onScreen, specsConfig in
             DispatchQueue.main.async { self?.specs.setActive(onScreen, config: specsConfig) }
         }
-        // The dock pill, the strip and the TUI clamp follow the Slack page's own state.
-        slackWatch = Publishers.Merge3(
+        // The dock pill, the strip and the TUI clamp follow the Slack page's own state. Booting fronts
+        // the dock as the boot surface: a hidden Slack page stalls at its shell, and the titled probe
+        // window was a black void in the corner — the dock at its real frame is the honest surface.
+        slackWatch = Publishers.Merge4(
             app.slack.$dockOpen.removeDuplicates(),
             app.slack.$enabled.removeDuplicates(),
-            app.slack.$loaded.removeDuplicates()
+            app.slack.$loaded.removeDuplicates(),
+            app.slack.$booting.removeDuplicates()
         ).sink { [weak self] _ in
             DispatchQueue.main.async {
-                self?.syncQuickSlack()
-                self?.placeSlackStrip()
-                self?.relayoutTerminal()
+                guard let self else { return }
+                self.syncQuickSlack()
+                self.placeSlackStrip()
+                self.relayoutTerminal()
+                if self.app.slack.booting, !self.app.slack.dockOpen { self.openSlackBootDock() }
             }
         }
+        if app.slack.booting, !app.slack.dockOpen { openSlackBootDock() }
         daxOpenWatch = daxPanel.$isOpen.removeDuplicates().sink { [weak self] _ in
             DispatchQueue.main.async { self?.syncDaxPanel() }
         }
@@ -467,6 +473,7 @@ final class CommsController {
                         bottomLimit: stripBottomLimit(screen: screen, scale: scale))
         }
         syncQuickTerminals()
+        placeSlackStrip()
     }
 
     /// The pane is made once and kept until its last tab ends: CLOSE, ⌘W on the last tab, exit, or shutdown.
@@ -509,6 +516,7 @@ final class CommsController {
         terminalSessions.minimized()
         syncQuickTerminals()
         applyFloat()
+        placeSlackStrip()
     }
 
     /// Mirrors the pane's state onto the QUICK pill; the side panel's content and glass both read it.
@@ -524,13 +532,31 @@ final class CommsController {
         screen.frame.minX + CGFloat(app.cfg.left) + CGFloat(app.cfg.width) * scale
     }
 
+    /// Boot surface: the dock, auto-opened, closing itself at the terminal state unless claimed.
+    private func openSlackBootDock() {
+        guard let screen = columnScreen, app.slack.enabled, !app.slack.dockOpen else { return }
+        let scale = CGFloat(app.cfg.scale)
+        let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
+        let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
+                                                columnMaxX: columnMaxX(screen, scale: scale))
+        app.slack.openDockForBoot(frame: frame, theme: app.theme)
+        syncQuickSlack()
+        placeSlackStrip()
+    }
+
     /// The SLACK pill (or the strip, or SIGN IN): toggles the dock in the slot the TUI pane uses.
     /// Opening it shrinks the TUI pane; the strip stays out of its way by closing with the dock.
+    /// A tap during auto-boot claims the dock instead of toggling it shut back into the stall.
     private func openSlack() {
         debrief.close()
         daxPanel.close()
         closeMissionLogs()
         guard app.slack.enabled else { return }
+        if app.slack.bootDockAuto {
+            app.slack.markDockUserOpened()
+            syncQuickSlack()
+            return
+        }
         if app.slack.dockOpen {
             app.slack.closeDock()
             return
@@ -571,7 +597,20 @@ final class CommsController {
         return strip.maxY + SlackDockMetrics.gap * scale
     }
 
-    /// Places (making once) and shows or hides the strip under the TUI pane's slot.
+    /// The TUI pane's current frame, recomputed as its relayout computes it; nil when it is not out.
+    private func terminalFrame(screen: NSScreen, scale: CGFloat) -> CGRect? {
+        guard let terminalFlyout, terminalFlyout.isOpen, let center = sidePanelState.tuiAnchorY else { return nil }
+        let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
+        let screenY = panel.maxY - center * scale
+        return TerminalGeometry.terminalPanel(commsPanel: panel, visible: screen.visibleFrame, scale: scale,
+                                              anchorY: screenY, columnMaxX: columnMaxX(screen, scale: scale),
+                                              inset: PanelBackdrop.inset(app.cfg),
+                                              bottomLimit: stripBottomLimit(screen: screen, scale: scale))
+    }
+
+    /// Places (making once) and shows or hides the strip: tucked under the TUI pane while it is out,
+    /// on the panel's bottom otherwise. Tucking calls back into the terminal's relayout with the new
+    /// floor only through the callers that already relayout both (open/minimize/watch paths).
     private func placeSlackStrip() {
         guard let screen = columnScreen else { return }
         if slackStrip == nil {
@@ -581,7 +620,8 @@ final class CommsController {
         let scale = CGFloat(app.cfg.scale)
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let frame = SlackDockGeometry.stripFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
-                                                 columnMaxX: columnMaxX(screen, scale: scale))
+                                                 columnMaxX: columnMaxX(screen, scale: scale),
+                                                 below: terminalFrame(screen: screen, scale: scale))
         slackStrip.place(frame: frame, shown: stripShown)
     }
 

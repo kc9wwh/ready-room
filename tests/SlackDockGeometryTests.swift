@@ -6,6 +6,7 @@ let slackDockGeometryTests: [(String, () throws -> Void)] = [
     ("testDockFrameClampedToRoom", testDockFrameClampedToRoom),
     ("testStripFrameBottomAligned", testStripFrameBottomAligned),
     ("testStripFrameClampedToPanel", testStripFrameClampedToPanel),
+    ("testStripFrameBelowTerminal", testStripFrameBelowTerminal),
 ]
 
 private let dockVisible = CGRect(x: 0, y: 0, width: 1920, height: 1055)
@@ -39,6 +40,15 @@ func testStripFrameBottomAligned() {
     check(frame.height == SlackDockMetrics.stripHeight, "strip height: \(frame.height)")
     check(frame.maxX == dockComms.minX - SlackDockMetrics.connector, "strip leaves the connector gap")
     check(frame.width == SlackDockMetrics.stripDesiredWidth, "strip width: \(frame.width)")
+}
+
+func testStripFrameBelowTerminal() {
+    let terminal = CGRect(x: 2160, y: 800, width: 840, height: 560)
+    let frame = SlackDockGeometry.stripFrame(panel: dockComms, visible: dockVisible, scale: 1,
+                                             columnMaxX: dockColumnMaxX, below: terminal)
+    check(frame.maxY == terminal.minY - SlackDockMetrics.gap,
+          "strip tucks under the pane with one gap: \(frame.maxY) vs \(terminal.minY)")
+    check(frame.minY > dockComms.minY, "strip rides up with the pane, not the panel bottom")
 }
 
 func testStripFrameClampedToPanel() {
