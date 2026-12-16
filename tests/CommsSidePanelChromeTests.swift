@@ -22,6 +22,7 @@ let commsSidePanelChromeTests: [(String, () throws -> Void)] = [
     ("testSidePanelLayoutLeavesTheFrameDivider", testSidePanelLayoutLeavesTheFrameDivider),
     ("testSlackUnreadFromTitle", testSlackUnreadFromTitle),
     ("testSlackNeedsSignIn", testSlackNeedsSignIn),
+    ("testSlackLinkDestination", testSlackLinkDestination),
     ("testSlackReadoutLines", testSlackReadoutLines),
     ("testSlackConfigLoading", testSlackConfigLoading),
 ]
@@ -202,6 +203,33 @@ func testSlackNeedsSignIn() {
           "a sign-in title wins while the URL still reads /client")
     check(!C.slackNeedsSignIn(url: "https://fleet.slack.com/client/T123/C1", title: "#general | Fleet | Slack"), "inside the client")
     check(!C.slackNeedsSignIn(url: "https://app.slack.com/client", title: "(3) Unreads | Slack"), "the client root with a badge")
+}
+
+func testSlackLinkDestination() {
+    let github = URL(string: "https://github.com/fleetdm/fleet/issues/47116")!
+    check(C.slackLinkDestination(url: github, needsSignIn: false) == .external(github),
+          "a web link from the client opens in the browser, not in the Slack pane")
+    check(C.slackLinkDestination(url: github, needsSignIn: true) == .stay,
+          "a sign-in pop-up stays in the page so the auth flow completes")
+    check(C.slackLinkDestination(url: URL(string: "https://accounts.google.com/signin")!, needsSignIn: true) == .stay,
+          "the identity pop-up behind the sign-in wall stays in the page")
+    check(C.slackLinkDestination(url: URL(string: "https://app.slack.com/client/T123/C1")!, needsSignIn: false) == .stay,
+          "a Slack link stays in the client")
+    check(C.slackLinkDestination(url: URL(string: "https://fleet.slack.com/client")!, needsSignIn: false) == .stay,
+          "a workspace Slack link stays in the client")
+    check(C.slackLinkDestination(url: URL(string: "https://slack.com/help")!, needsSignIn: false) == .stay,
+          "slack.com stays in the page")
+    let lookalike = URL(string: "https://evilslack.com/phish")!
+    check(C.slackLinkDestination(url: lookalike, needsSignIn: false) == .external(lookalike),
+          "a lookalike host is not Slack")
+    let mail = URL(string: "mailto:someone@example.com")!
+    check(C.slackLinkDestination(url: mail, needsSignIn: false) == .external(mail),
+          "a mail link goes to the system handler")
+    check(C.slackLinkDestination(url: URL(string: "about:blank"), needsSignIn: false) == .ignore,
+          "a blank pop-up never blanks the client")
+    check(C.slackLinkDestination(url: URL(string: "javascript:alert(1)"), needsSignIn: false) == .ignore,
+          "a script link is dropped")
+    check(C.slackLinkDestination(url: nil, needsSignIn: false) == .ignore, "no URL is dropped")
 }
 
 func testSlackReadoutLines() {
