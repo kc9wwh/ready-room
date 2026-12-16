@@ -48,16 +48,24 @@ final class DaxPanelModel: ObservableObject {
     /// The LOG exchange in flight, given by the controller: new content is filed under it.
     var messageID: (() -> Int?)?
 
+    /// Whether new content may open the panel by itself, given by the controller: while a QUICK pane (Slack or
+    /// the TUI) is out, content is filed for its LOG pill and the panel stays closed. Nil (renders, tests) means
+    /// it may.
+    var canAutoOpen: (() -> Bool)?
+
     /// Approval ids already shown: a re-sync with the same ones doesn't reopen a panel Josh closed.
     private var seenApprovalIDs: Set<String> = []
 
     var hasContent: Bool { payload != nil || !pendingApprovals.isEmpty }
     var hasPendingApprovals: Bool { !pendingApprovals.isEmpty }
 
+    private var autoOpenAllowed: Bool { canAutoOpen?() ?? true }
+
     // MARK: Content
 
     func present(_ payload: DaxPanelPayload) {
         show(payload)
+        guard isOpen || autoOpenAllowed else { return }
         isOpen = true
         onOpened?()
     }
@@ -78,7 +86,7 @@ final class DaxPanelModel: ObservableObject {
     /// A mission just launched: show a dispatch receipt, or add it to the one still fresh on screen.
     func recordMissionDispatch(id: String, title: String, description: String, leader: String?,
                                checklist: [String], now: Date = Date()) {
-        if isOpen, let current = payload, current.kind == .dispatch,
+        if isOpen || payloadIsCurrentMessage, let current = payload, current.kind == .dispatch,
            now.timeIntervalSince(current.createdAt) < Self.dispatchMergeSeconds {
             var missionIDs = current.missionIDs
             if !missionIDs.contains(id) { missionIDs.append(id) }
@@ -109,6 +117,12 @@ final class DaxPanelModel: ObservableObject {
                 checklist: checks,
                 createdAt: now))
         }
+    }
+
+    /// The content shown came from this exchange: a deferred dispatch merges into itself, not across turns.
+    private var payloadIsCurrentMessage: Bool {
+        guard let current = payload, let message = messageID?() else { return false }
+        return byMessage[message]?.id == current.id
     }
 
     func toggleCheck(id: String) {
@@ -149,6 +163,9 @@ final class DaxPanelModel: ObservableObject {
         guard isNew else { return }
         // A new approval takes the panel over. Old content stays on its LOG exchange's pill.
         payload = nil
+        // The queue and the sidebar's header still say it's waiting; a QUICK pane keeps the panel closed,
+        // since the mission card has its own APPROVE and Dax's strip has EXPAND.
+        guard isOpen || autoOpenAllowed else { return }
         isOpen = true
         onOpened?()
     }

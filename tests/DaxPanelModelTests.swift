@@ -10,6 +10,9 @@ let daxPanelModelTests: [(String, () throws -> Void)] = [
     ("testCloseKeepsPayloadForReopen", testCloseKeepsPayloadForReopen),
     ("testCodeCopyFeedback", testCodeCopyFeedback),
     ("testMissionQuestionInSharedQueue", testMissionQuestionInSharedQueue),
+    ("testPresentDefersWhileQuickPaneOpen", testPresentDefersWhileQuickPaneOpen),
+    ("testDispatchCoalescesWhileDeferred", testDispatchCoalescesWhileDeferred),
+    ("testSyncApprovalsDefersWhileQuickPaneOpen", testSyncApprovalsDefersWhileQuickPaneOpen),
 ]
 
 func samplePanelPayload(_ id: String = "p1", kind: DaxPanelKind = .brief, title: String = "Status") -> DaxPanelPayload {
@@ -162,6 +165,73 @@ func testMissionQuestionInSharedQueue() {
         check(model.pendingApprovals.map(\.request.requestID) == ["r1", "r2"], "queue \(model.pendingApprovals)")
         check(model.pendingApprovals.last?.source == .mission(id: "M1", leader: nil), "mission source")
         check(model.pendingApprovals.last?.id == "M1:r2", "mission id")
+    }
+}
+
+func testPresentDefersWhileQuickPaneOpen() {
+    onMain {
+        let model = DaxPanelModel()
+        var opened = 0
+        model.onOpened = { opened += 1 }
+        var paneOpen = true
+        model.canAutoOpen = { !paneOpen }
+        var inFlight = 7
+        model.messageID = { inFlight }
+
+        model.present(samplePanelPayload())
+        check(!model.isOpen && opened == 0, "a QUICK pane keeps the panel closed")
+        check(model.payload?.id == "p1" && model.byMessage[7]?.id == "p1", "content still recorded for its pill")
+
+        model.open(messageID: 7)
+        check(model.isOpen && opened == 1, "the pill still opens it")
+        model.close()
+
+        paneOpen = false
+        inFlight = 8
+        model.present(samplePanelPayload("p2"))
+        check(model.isOpen && opened == 2, "with the pane gone it opens")
+    }
+}
+
+func testDispatchCoalescesWhileDeferred() {
+    onMain {
+        let model = DaxPanelModel()
+        model.canAutoOpen = { false }
+        var inFlight = 7
+        model.messageID = { inFlight }
+        let t0 = Date(timeIntervalSince1970: 1_000)
+
+        model.recordMissionDispatch(id: "M1", title: "One", description: "", leader: nil, checklist: [], now: t0)
+        model.recordMissionDispatch(id: "M2", title: "Two", description: "", leader: nil,
+                                    checklist: [], now: t0.addingTimeInterval(10))
+        check(!model.isOpen, "stays closed")
+        check(model.payload?.missionIDs == ["M1", "M2"], "one turn merges: \(model.payload?.missionIDs ?? [])")
+        check(model.byMessage[7]?.missionIDs == ["M1", "M2"], "the pill gets the merged card")
+
+        inFlight = 8
+        model.recordMissionDispatch(id: "M3", title: "Three", description: "", leader: nil,
+                                    checklist: [], now: t0.addingTimeInterval(20))
+        check(model.payload?.missionIDs == ["M3"], "a new turn replaces: \(model.payload?.missionIDs ?? [])")
+        check(model.byMessage[8]?.missionIDs == ["M3"] && model.byMessage[7]?.missionIDs == ["M1", "M2"],
+              "each pill keeps its card")
+    }
+}
+
+func testSyncApprovalsDefersWhileQuickPaneOpen() {
+    onMain {
+        let model = DaxPanelModel()
+        var opened = 0
+        model.onOpened = { opened += 1 }
+        model.canAutoOpen = { false }
+        let mission = sampleMission("M1", .waiting)
+
+        model.syncApprovals(dax: ask("r1"), missions: [mission], questions: ["M1": [ask("r2")]])
+        check(!model.isOpen && opened == 0, "a QUICK pane keeps the approval panel closed")
+        check(model.pendingApprovals.map(\.request.requestID) == ["r1", "r2"], "the queue still fills")
+        check(model.hasPendingApprovals, "the header can still say approvals wait")
+
+        model.reopen()
+        check(model.isOpen && opened == 1, "EXPAND still opens it")
     }
 }
 
