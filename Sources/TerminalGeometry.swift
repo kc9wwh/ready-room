@@ -55,6 +55,7 @@ struct TerminalConnectorPlacement: Equatable {
     let panel: CGRect
     let barY: CGFloat
     let armLength: CGFloat
+    let targetY: CGFloat
 }
 
 enum TerminalGeometry {
@@ -109,22 +110,26 @@ enum TerminalGeometry {
 
     /// Reveal geometry for a panel attached to COMMS on its right. The closed mask is empty; the bar mask starts
     /// at the panel's right edge and grows toward COMMS; the open mask includes the panel, connector and shadows.
+    /// When `targetY` is below `anchorY` (TUI displaced above Slack), the mask reaches down to cover the curved bridge.
     static func leftGrow(panelRect rect: CGRect, windowSize: CGSize, anchorY: CGFloat,
                          scale: CGFloat, margin: CGFloat, phase: TerminalRevealPhase,
-                         topExtension: CGFloat = 0) -> TerminalGrowGeometry {
+                         targetY: CGFloat? = nil) -> TerminalGrowGeometry {
         let barHeight = TerminalMetrics.barHeight * scale
         let connector = max(0, windowSize.width - rect.maxX)
+        let barMinY = min(anchorY, targetY ?? anchorY)
+        let barMaxY = max(anchorY, targetY ?? anchorY)
         let mask: CGRect
         switch phase {
         case .closed:
             mask = CGRect(x: rect.maxX, y: anchorY, width: 0, height: 0)
         case .bar:
-            mask = CGRect(x: rect.maxX, y: anchorY - barHeight / 2 - margin,
-                          width: connector + margin, height: barHeight + 2 * margin)
+            mask = CGRect(x: rect.maxX, y: barMinY - barHeight / 2 - margin,
+                          width: connector + margin, height: (barMaxY - barMinY) + barHeight + 2 * margin)
         case .open:
-            mask = CGRect(x: rect.minX - margin, y: rect.minY - margin - topExtension,
-                          width: rect.width + connector + 2 * margin,
-                          height: rect.height + 2 * margin + topExtension)
+            let topY = min(rect.minY, barMinY - barHeight / 2) - margin
+            let bottomY = max(rect.maxY, barMaxY + barHeight / 2) + margin
+            mask = CGRect(x: rect.minX - margin, y: topY,
+                          width: rect.width + connector + 2 * margin, height: bottomY - topY)
         }
         return TerminalGrowGeometry(mask: mask, contentOrigin: rect.origin)
     }
@@ -147,6 +152,40 @@ enum TerminalGeometry {
         let minBarY = panel.minY + (inset + TerminalRailLayout.quickTopMost) * scale + halfBar
         let maxBarY = panel.maxY - (inset + LCARSElbow.height) * scale - halfBar
         let barY = minBarY <= maxBarY ? min(max(rawBarY, minBarY), maxBarY) : panel.midY
-        return TerminalConnectorPlacement(panel: panel, barY: barY, armLength: TerminalMetrics.connector)
+        return TerminalConnectorPlacement(panel: panel, barY: barY, armLength: TerminalMetrics.connector, targetY: rawBarY)
+    }
+
+    /// The Terminal's bridge bar path in frame-local unscaled coordinates: horizontal when `targetY == barY`,
+    /// or curving smoothly down inside the 26pt corridor to meet the QUICK anchor (and Slack's line when `stacked`).
+    static func connectorPath(railX: CGFloat, inset: CGFloat, armLength: CGFloat,
+                              barY: CGFloat, targetY: CGFloat, stacked: Bool) -> CGPath {
+        let t = TerminalMetrics.barHeight
+        let half = t / 2
+        let xStart = railX - 4
+        let xEnd = railX + inset + armLength
+        let drop = targetY - barY
+        if drop < 1 {
+            return CGPath(rect: CGRect(x: xStart, y: barY - half, width: xEnd - xStart, height: t), transform: nil)
+        }
+        let corridorPad = max(0, (armLength - t) / 2)
+        let xL = railX + inset + corridorPad
+        let xR = xL + t
+        let rIn = min(corridorPad, max(0, (drop - t) / 2))
+        let rOut = min(rIn + t, drop)
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: xStart, y: barY - half))
+        p.addArc(tangent1End: CGPoint(x: xR, y: barY - half), tangent2End: CGPoint(x: xR, y: targetY - half), radius: rOut)
+        p.addArc(tangent1End: CGPoint(x: xR, y: targetY - half), tangent2End: CGPoint(x: xEnd, y: targetY - half), radius: rIn)
+        p.addLine(to: CGPoint(x: xEnd, y: targetY - half))
+        p.addLine(to: CGPoint(x: xEnd, y: targetY + half))
+        if stacked {
+            p.addLine(to: CGPoint(x: xL, y: targetY + half))
+        } else {
+            p.addArc(tangent1End: CGPoint(x: xL, y: targetY + half), tangent2End: CGPoint(x: xL, y: barY + half), radius: rOut)
+        }
+        p.addArc(tangent1End: CGPoint(x: xL, y: barY + half), tangent2End: CGPoint(x: xStart, y: barY + half), radius: rIn)
+        p.addLine(to: CGPoint(x: xStart, y: barY + half))
+        p.closeSubpath()
+        return p
     }
 }

@@ -101,6 +101,15 @@ enum CommsSidePanelChrome {
 
     static func tuiLabel(tabs: Int) -> String { tabs > 1 ? "TUI \(tabs)" : "TUI" }
 
+    /// Width of the horizontal QUICK bridge stub leaving the side panel's left edge toward the panes.
+    /// When Slack is open (alone or stacked), the bridge spans the 8pt glass before TUI, behind TUI,
+    /// across the 4pt gap, and 8pt into SLACK (`tuiWidth + 20`).
+    static func quickBridgeWidth(tui: QuickTerminalStatus, slack: QuickTerminalStatus, tuiWidth: CGFloat) -> CGFloat? {
+        if slack == .open { return tuiWidth + 20 }
+        if tui == .open { return 20 }
+        return nil
+    }
+
     static func sysLines(offline: Bool, hint: String?) -> [String] {
         if offline { return ["MLX-AUDIO OFFLINE", "voicemode service start mlx-audio"] }
         return ["MLX-AUDIO ONLINE", hint.map { "HOLD \($0) TO TALK" } ?? "CLICK TALK TO TALK"]

@@ -13,6 +13,7 @@ let commsSidePanelChromeTests: [(String, () throws -> Void)] = [
     ("testWaitLineShowsTheToolAndFile", testWaitLineShowsTheToolAndFile),
     ("testLinkLabelsAreFirstWordsWithoutArrows", testLinkLabelsAreFirstWordsWithoutArrows),
     ("testQuickPillsFollowTheirSession", testQuickPillsFollowTheirSession),
+    ("testQuickBridgeWidthCoversGlassBeforeTUI", testQuickBridgeWidthCoversGlassBeforeTUI),
     ("testSysLines", testSysLines),
     ("testLogWhoLabelsMatchTheDebrief", testLogWhoLabelsMatchTheDebrief),
     ("testElbowSectionsAreTallEnoughForTheirElbows", testElbowSectionsAreTallEnoughForTheirElbows),
@@ -118,6 +119,18 @@ func testQuickPillsFollowTheirSession() {
     check(C.quickRole(.minimized) == "pillNext", C.quickRole(.minimized))
     check(C.quickRole(.idle) == "pillAllDay", C.quickRole(.idle))
     check(C.tuiLabel(tabs: 0) == "TUI" && C.tuiLabel(tabs: 1) == "TUI" && C.tuiLabel(tabs: 3) == "TUI 3", "tab count")
+}
+
+func testQuickBridgeWidthCoversGlassBeforeTUI() {
+    check(C.quickBridgeWidth(tui: .idle, slack: .idle, tuiWidth: 48) == nil, "no bridge when both idle")
+    check(C.quickBridgeWidth(tui: .minimized, slack: .minimized, tuiWidth: 48) == nil, "no bridge when both minimized")
+    check(C.quickBridgeWidth(tui: .open, slack: .idle, tuiWidth: 48) == 20, "TUI alone bridges into TUI only")
+    check(C.quickBridgeWidth(tui: .idle, slack: .open, tuiWidth: 48) == 68,
+          "Slack alone bridges glass before TUI, behind TUI, and into SLACK")
+    check(C.quickBridgeWidth(tui: .minimized, slack: .open, tuiWidth: 62) == 82,
+          "wide TUI tab-count pill still bridged cleanly to SLACK")
+    check(C.quickBridgeWidth(tui: .open, slack: .open, tuiWidth: 48) == 68,
+          "stacked bridges continuously through both pills")
 }
 
 func testSysLines() {

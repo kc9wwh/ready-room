@@ -7,7 +7,8 @@ let slackDockGeometryTests: [(String, () throws -> Void)] = [
     ("testDockFrameClampedToPanelHeight", testDockFrameClampedToPanelHeight),
     ("testDockStatusNeverBlank", testDockStatusNeverBlank),
     ("testDockSizeAndGap", testDockSizeAndGap),
-    ("testStackSpineLengths", testStackSpineLengths),
+    ("testContentRectWrapsFrameInterior", testContentRectWrapsFrameInterior),
+    ("testInteriorMaskPathCurvesRightCornersOnly", testInteriorMaskPathCurvesRightCornersOnly),
     ("testSlackZoomConfig", testSlackZoomConfig),
 ]
 
@@ -43,20 +44,42 @@ func testDockSizeAndGap() {
           "the TUI matches Slack's width")
 }
 
-func testStackSpineLengths() {
-    check(SlackDockGeometry.spineLength(distanceToPaneAbove: 10, scale: 1) == 10,
-          "with the TUI open, the spine joins its bottom edge across the seam")
-    check(SlackDockGeometry.spineLength(distanceToPaneAbove: nil, scale: 1)
-          == TerminalMetrics.defaultSize.height + SlackDockMetrics.gap,
-          "Slack alone extends the spine through the empty TUI-sized glass above")
+func testContentRectWrapsFrameInterior() {
+    let rect1 = CGRect(x: 100, y: 200, width: 1104, height: 768)
+    let c1 = SlackDockGeometry.contentRect(in: rect1, scale: 1)
+    check(c1.minX == rect1.minX + LCARSSpec.capRadius, "left edge aligns with CLOSE cap radius: \(c1.minX)")
+    check(c1.minY == rect1.minY + LCARSSpec.bar, "top edge sits flush against top bar: \(c1.minY)")
+    check(c1.maxX == rect1.maxX - LCARSSpec.railFlyout, "right edge sits flush against flyout rail: \(c1.maxX)")
+    check(c1.maxY == rect1.maxY - LCARSSpec.bar, "bottom edge sits flush against bottom bar: \(c1.maxY)")
+
+    let s: CGFloat = 1.5
+    let rect2 = CGRect(x: 100, y: 200, width: 1104 * s, height: 768 * s)
+    let c2 = SlackDockGeometry.contentRect(in: rect2, scale: s)
+    check(abs(c2.minX - (rect2.minX + LCARSSpec.capRadius * s)) < 0.001, "scaled minX")
+    check(abs(c2.minY - (rect2.minY + LCARSSpec.bar * s)) < 0.001, "scaled minY")
+    check(abs(c2.maxX - (rect2.maxX - LCARSSpec.railFlyout * s)) < 0.001, "scaled maxX")
+    check(abs(c2.maxY - (rect2.maxY - LCARSSpec.bar * s)) < 0.001, "scaled maxY")
+}
+
+func testInteriorMaskPathCurvesRightCornersOnly() {
+    let size = CGSize(width: 1053, height: 724)
+    let path = SlackDockGeometry.interiorMaskPath(size: size, innerCorner: LCARSSpec.innerCorner)
+    check(path.contains(CGPoint(x: 1, y: 1)), "top-left corner is square")
+    check(path.contains(CGPoint(x: 1, y: size.height - 1)), "bottom-left corner is square")
+    check(!path.contains(CGPoint(x: size.width - 1, y: 1)), "top-right corner is curved by inner elbow")
+    check(!path.contains(CGPoint(x: size.width - 1, y: size.height - 1)), "bottom-right corner is curved by inner elbow")
+    check(path.contains(CGPoint(x: size.width - 1, y: size.height / 2)), "mid-right edge reaches the rail")
+    check(path.contains(CGPoint(x: size.width / 2, y: size.height / 2)), "center is inside mask")
 }
 
 func testSlackZoomConfig() {
-    check(AppConfig.load(data: Data("{}".utf8)).slack.zoom == 1.2, "Slack starts zoomed to fill its frame")
+    check(AppConfig.load(data: Data("{}".utf8)).slack.zoom == 1.0, "Slack defaults to 1.0 zoom now that frame wraps it")
     let cfg = AppConfig.load(data: Data(#"{"slack": {"zoom": 1.35}}"#.utf8))
     check(cfg.slack.zoom == 1.35, "slack.zoom parses for UI tuning")
-    let clamped = AppConfig.load(data: Data(#"{"slack": {"zoom": 9}}"#.utf8))
-    check(clamped.slack.zoom == 2, "absurd zoom values are clamped")
+    let clampedHigh = AppConfig.load(data: Data(#"{"slack": {"zoom": 9}}"#.utf8))
+    check(clampedHigh.slack.zoom == 2, "absurd zoom values are clamped high")
+    let clampedLow = AppConfig.load(data: Data(#"{"slack": {"zoom": 0.1}}"#.utf8))
+    check(clampedLow.slack.zoom == 0.8, "too-small zoom values are clamped low")
 }
 
 func testDockStatusNeverBlank() {

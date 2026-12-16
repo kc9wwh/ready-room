@@ -10,6 +10,8 @@ enum SlackDockMetrics {
     static let gap: CGFloat = 2 * LCARSSpec.panelGap
     static let connector = LCARSSpec.bridgeGap
     static let margin: CGFloat = 14
+    static let backdropHex = "#12151C"
+    static let backdropShade: Double = 0.88
 }
 
 /// Where the Slack pane sits, beside the COMMS side panel. Pure, so placement and clamping are
@@ -27,11 +29,38 @@ enum SlackDockGeometry {
         return CGRect(x: right - width, y: panel.minY, width: width, height: height)
     }
 
-    /// How far the QUICK spine extends above Slack. With the TUI open, only the seam separates their
-    /// rails; Slack alone draws through the empty TUI-sized area above it.
-    static func spineLength(distanceToPaneAbove: CGFloat?, scale: CGFloat) -> CGFloat {
-        if let distanceToPaneAbove { return max(0, distanceToPaneAbove) }
-        return (TerminalMetrics.defaultSize.height + SlackDockMetrics.gap) * scale
+    /// The Slack WebView's bounds inside the R2 frame: left edge matches Terminal's CLOSE cap radius,
+    /// top/bottom sit flush against the 22pt bars, right edge sits flush against the 40pt rail.
+    static func contentRect(in panelRect: CGRect, scale: CGFloat) -> CGRect {
+        let x = panelRect.minX + LCARSSpec.capRadius * scale
+        let y = panelRect.minY + LCARSSpec.bar * scale
+        let width = max(0, panelRect.width - (LCARSSpec.capRadius + LCARSSpec.railFlyout) * scale)
+        let height = max(0, panelRect.height - 2 * LCARSSpec.bar * scale)
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    /// Clips Slack's rectangular WebView to the frame's interior: square left corners, and quarter-circle
+    /// cutouts matching the right rail's 44pt inner elbow curves at top-right and bottom-right.
+    static func interiorMaskPath(size: CGSize, innerCorner: CGFloat) -> CGPath {
+        let w = max(0, size.width), h = max(0, size.height)
+        let r = min(max(0, innerCorner), w / 2, h / 2)
+        let p = CGMutablePath()
+        p.move(to: .zero)
+        p.addLine(to: CGPoint(x: w - r, y: 0))
+        if r > 0 {
+            p.addArc(tangent1End: CGPoint(x: w, y: 0), tangent2End: CGPoint(x: w, y: r), radius: r)
+        } else {
+            p.addLine(to: CGPoint(x: w, y: 0))
+        }
+        p.addLine(to: CGPoint(x: w, y: h - r))
+        if r > 0 {
+            p.addArc(tangent1End: CGPoint(x: w, y: h), tangent2End: CGPoint(x: w - r, y: h), radius: r)
+        } else {
+            p.addLine(to: CGPoint(x: w, y: h))
+        }
+        p.addLine(to: CGPoint(x: 0, y: h))
+        p.closeSubpath()
+        return p
     }
 
     /// The Slack pane's bottom status: always words, never a blank segment.

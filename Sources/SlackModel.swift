@@ -27,6 +27,9 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     @Published private(set) var bootDockAuto = false
     /// The dock closed (by its CLOSE pill, a tab switch, or shutdown): the owner re-syncs the pill and the TUI.
     var onDockClose: (() -> Void)?
+    /// The dock window gained or lost key focus: the owner re-checks side panel float.
+    var onDockFocusChange: ((Bool) -> Void)?
+    var dockFocused: Bool { dockPane?.isFocused ?? false }
 
     private var window: NSWindow?
     private var dockPane: SlackDockWindow?
@@ -36,12 +39,12 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     private var titleWatch: NSKeyValueObservation?
     private var scrapeTimer: Timer?
     private var running = false
-    private var zoom: CGFloat = 1.2
+    private var zoom: CGFloat = 1.0
     private let log = Logger(subsystem: "com.github.kc9wwh.ready-room", category: "slack")
     private var lastLoggedState = ""
 
     /// Starts (or, with enabled off, stops) the hidden page. Called from Model.start and on config edits.
-    func start(enabled: Bool, zoom: Double = 1.2) {
+    func start(enabled: Bool, zoom: Double = 1.0) {
         self.enabled = enabled
         self.zoom = CGFloat(zoom)
         webView?.pageZoom = self.zoom
@@ -97,22 +100,26 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
 
     /// Creates the shared R2 pop-out once the COMMS controller and its screen exist. Renders never call this.
     func prepareDock(model: Model) {
-        if dockPane == nil { dockPane = SlackDockWindow(model: model, slack: self) }
+        if dockPane == nil {
+            let pane = SlackDockWindow(model: model, slack: self)
+            pane.onFocusChange = { [weak self] focused in self?.onDockFocusChange?(focused) }
+            dockPane = pane
+        }
     }
 
     /// Opens the dock: the frame's NSViewRepresentable re-hosts the probe page and takes the keyboard.
     /// The pane is nonexclusive, so the TUI stays open above it.
-    func openDock(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen, above: CGRect? = nil) {
+    func openDock(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
         guard webView != nil, let dockPane else { return }
         dockOpen = true
-        dockPane.open(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen, above: above)
+        dockPane.open(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen)
     }
 
     /// Opens the dock purely as the boot surface: it closes itself at the terminal state unless the
     /// user claims it first (markDockUserOpened, from the SLACK pill during boot).
-    func openDockForBoot(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen, above: CGRect? = nil) {
+    func openDockForBoot(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
         bootDockAuto = true
-        openDock(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen, above: above)
+        openDock(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen)
     }
 
     /// The user took the boot dock: keep it open past the terminal state like any pill-opened dock.
@@ -121,9 +128,9 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     }
 
     /// Re-places the dock while it is out (screen, scale or panel moves).
-    func placeDock(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen, above: CGRect? = nil) {
+    func placeDock(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
         guard dockOpen else { return }
-        dockPane?.relayout(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen, above: above)
+        dockPane?.relayout(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen)
     }
 
     /// Closes the dock with the shared shrink animation, then returns the page to the hidden probe.
@@ -147,6 +154,8 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
+        let wrap = WKUserScript(source: SlackWeb.wrapScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        config.userContentController.addUserScript(wrap)
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1100, height: 750), configuration: config)
         web.pageZoom = zoom
         web.underPageBackgroundColor = NSColor(Color(hex: "#12151C"))
@@ -264,6 +273,17 @@ private struct SlackScrape: Codable {
 
 enum SlackWeb {
     static let clientURL = URL(string: "https://app.slack.com/client")!
+
+    /// Shifts Slack's top-right toolbar controls (? help, AI button) left of the frame's 44pt inner elbow curve.
+    static let wrapScript = """
+    (() => {
+      if (document.getElementById('ready-room-wrap')) return;
+      const style = document.createElement('style');
+      style.id = 'ready-room-wrap';
+      style.textContent = '.p-ia4_top_nav__right_container, .p-top_nav__right { padding-right: 28px !important; }';
+      (document.head || document.documentElement).appendChild(style);
+    })();
+    """
 
     /// Sidebar badges by their aria-labels, and the busiest unread row. Best effort: a label Slack
     /// renames just reads as unknown, never as a wrong count.

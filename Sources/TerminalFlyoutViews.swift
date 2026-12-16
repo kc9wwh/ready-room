@@ -14,7 +14,9 @@ struct TerminalFlyoutRoot: View {
             let r = state.panelRect
             let inset = PanelBackdrop.inset(model.cfg)
             let viewport = TerminalGeometry.viewportRect(in: r, rail: TerminalRailLayout.rail, inset: inset, scale: s)
-            let arm = TodoArm(y: (state.anchorY - r.minY) / s, length: TerminalMetrics.connector / s)
+            let arm = TodoArm(y: (state.anchorY - r.minY) / s, length: TerminalMetrics.connector,
+                              targetY: state.targetY.map { ($0 - r.minY) / s },
+                              stacked: state.stackedWithSlack)
             ZStack(alignment: .topLeading) {
                 Color.clear
                 ZStack(alignment: .topLeading) {
@@ -40,7 +42,7 @@ struct TerminalFlyoutRoot: View {
                 }
                 .frame(width: r.width, height: r.height, alignment: .topLeading)
                 .modifier(TerminalGrow(phase: state.phase, rect: r, windowSize: g.size,
-                                       anchorY: state.anchorY, scale: s))
+                                       anchorY: state.anchorY, scale: s, targetY: state.targetY))
             }
             .animation(.easeInOut(duration: 0.25), value: state.panelRect)
         }
@@ -56,8 +58,8 @@ struct TerminalGrow: ViewModifier {
     let windowSize: CGSize
     let anchorY: CGFloat
     let scale: CGFloat
-    /// A spine continuing above the panel, included in the open mask (Slack's stacked QUICK rail).
-    var topExtension: CGFloat = 0
+    /// Where the QUICK pill's midpoint sits in the window, when displaced below `anchorY`.
+    var targetY: CGFloat? = nil
 
     private var revealPhase: TerminalRevealPhase {
         switch phase {
@@ -70,7 +72,7 @@ struct TerminalGrow: ViewModifier {
     func body(content: Content) -> some View {
         let geometry = TerminalGeometry.leftGrow(panelRect: rect, windowSize: windowSize, anchorY: anchorY,
                                                  scale: scale, margin: Reveal.margin * scale, phase: revealPhase,
-                                                 topExtension: topExtension)
+                                                 targetY: targetY)
         content
             .mask(alignment: .topLeading) {
                 Rectangle()

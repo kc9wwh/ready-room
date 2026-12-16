@@ -51,6 +51,15 @@ struct TerminalPanelFrame<Content: View>: View {
                     shell(t: t, size: g.size, inset: inset)
                 }
                 .compositingGroup().modifier(Raised())
+                if let arm, arm.stacked, let targetY = arm.targetY, targetY - arm.y >= 1 {
+                    // Cover the vertical Raised() shadow cast across Slack's horizontal bar at the T-junction.
+                    GeometryReader { g in
+                        Rectangle().fill(Color(hex: t.hexValue(TerminalMetrics.quickRole)))
+                            .frame(width: inset + arm.length, height: FlyoutWindow.barHeight)
+                            .offset(x: g.size.width, y: targetY - inset - FlyoutWindow.barHeight / 2)
+                    }
+                    .allowsHitTesting(false)
+                }
             }
             .padding(inset)
             .background { backdrop }
@@ -67,11 +76,13 @@ struct TerminalPanelFrame<Content: View>: View {
         let active = tabs.activeTab?.session
         return ZStack(alignment: .topLeading) {
             if let arm {
-                // The bridge from the QUICK pill into the quick panel, 4 pt into the rail so there's no seam.
-                Rectangle().fill(Color(hex: quickHex))
-                    .frame(width: arm.length + 4 + inset, height: FlyoutWindow.barHeight)
-                    .offset(x: w - 4, y: arm.y - inset - FlyoutWindow.barHeight / 2)
-                    .allowsHitTesting(false)
+                // The bridge from the QUICK pill into the quick panel, curving down when displaced above Slack.
+                let path = TerminalGeometry.connectorPath(
+                    railX: w, inset: inset, armLength: arm.length,
+                    barY: arm.y - inset, targetY: (arm.targetY ?? arm.y) - inset,
+                    stacked: arm.stacked
+                )
+                Path(path).fill(Color(hex: quickHex)).allowsHitTesting(false)
             }
             LElbowView(theme: t, hex: topHex, rail: rail, top: .elbow, bottom: .square, mirrored: true)
                 .frame(width: armEnd, height: LCARSElbow.height)

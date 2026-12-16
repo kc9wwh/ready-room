@@ -9,6 +9,10 @@ final class TerminalFlyoutState: ObservableObject, FlyoutAnimating {
     @Published var anchorY: CGFloat = 0
     @Published var panelRect = CGRect.zero
     @Published var scale: CGFloat = 1
+    /// Where the QUICK pill's midpoint sits in this window when displaced above Slack.
+    @Published var targetY: CGFloat? = nil
+    /// Whether Slack is open below the TUI (flattens the curved connector's bottom into Slack's line).
+    @Published var stackedWithSlack = false
     /// Keeps the TUI above other apps when it loses focus, until it's unpinned.
     @Published var pinned = false
 }
@@ -66,8 +70,10 @@ final class TerminalFlyoutWindow {
         window.onResignKey = { [weak self] in self?.onFocusChange?(false) }
     }
 
-    func open(commsPanel: CGRect, tuiAnchorY: CGFloat, on screen: NSScreen, bottomLimit: CGFloat = 0) {
-        relayout(commsPanel: commsPanel, tuiAnchorY: tuiAnchorY, on: screen, bottomLimit: bottomLimit)
+    func open(commsPanel: CGRect, tuiAnchorY: CGFloat, on screen: NSScreen,
+              bottomLimit: CGFloat = 0, stackedWithSlack: Bool = false) {
+        relayout(commsPanel: commsPanel, tuiAnchorY: tuiAnchorY, on: screen,
+                 bottomLimit: bottomLimit, stackedWithSlack: stackedWithSlack)
         if shown {
             focus()
             return
@@ -168,9 +174,10 @@ final class TerminalFlyoutWindow {
         }
     }
 
-    func relayout(commsPanel: CGRect, tuiAnchorY: CGFloat, on screen: NSScreen, bottomLimit: CGFloat = 0) {
+    func relayout(commsPanel: CGRect, tuiAnchorY: CGFloat, on screen: NSScreen,
+                  bottomLimit: CGFloat = 0, stackedWithSlack: Bool = false) {
         let s = CGFloat(model.cfg.scale)
-        let win = window.coverLeft(of: commsPanel, on: screen)
+        let win = window.coverLeft(of: commsPanel, on: screen, bottom: commsPanel.minY)
         let columnMaxX = screen.frame.minX + CGFloat(model.cfg.left) + CGFloat(model.cfg.width) * s
         let inset = PanelBackdrop.inset(model.cfg)
         let panel = TerminalGeometry.terminalPanel(commsPanel: commsPanel, visible: screen.visibleFrame, scale: s,
@@ -180,6 +187,8 @@ final class TerminalFlyoutWindow {
                                                             anchorY: tuiAnchorY, scale: s, inset: inset)
         state.scale = s
         state.anchorY = placement.barY
+        state.targetY = placement.targetY
+        state.stackedWithSlack = stackedWithSlack
         state.panelRect = placement.panel
         let viewport = TerminalGeometry.viewportRect(in: state.panelRect, rail: TerminalRailLayout.rail,
                                                      inset: inset, scale: s)

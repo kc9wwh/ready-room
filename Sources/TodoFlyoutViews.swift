@@ -54,6 +54,10 @@ extension AnyTransition {
 struct TodoArm: Equatable {
     var y: CGFloat
     var length: CGFloat
+    /// When below `y`, the bridge curves down to meet `targetY` (Terminal displaced above Slack).
+    var targetY: CGFloat? = nil
+    /// Keeps the curved junction's bottom edge flush with Slack's horizontal bar when both are open.
+    var stacked: Bool = false
 }
 
 struct TodoFlyoutRoot: View {

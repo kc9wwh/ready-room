@@ -47,20 +47,15 @@ struct QuickAccessButtons: View {
                    alwaysLit: true, width: 54) { onSlack() }
     }
 
-    /// The stub of each open pane's bridge, from the panel's left edge in under its pill. Both panes
-    /// can be open stacked (TUI above Slack), so both stubs can show; the pills share one row, so the
-    /// terminal's anchor midpoint serves the Slack pane's bridge too.
+    /// The stub of the open pane(s)' bridge, from the panel's left edge in under the QUICK pills.
+    /// When Slack is open (alone or stacked), the bridge runs continuously across the glass before
+    /// TUI, behind TUI, across the gap, and into SLACK.
     @ViewBuilder
     private var bridge: some View {
-        if status == .open {
+        if let width = CommsSidePanelChrome.quickBridgeWidth(tui: status, slack: slackStatus, tuiWidth: tuiWidth) {
             Rectangle().fill(theme("pillNow"))
-                .frame(width: 20, height: LCARSSpec.bridgeHeight)
+                .frame(width: width, height: LCARSSpec.bridgeHeight)
                 .offset(x: -8)
-        }
-        if slackStatus == .open {
-            Rectangle().fill(theme("pillNow"))
-                .frame(width: 20, height: LCARSSpec.bridgeHeight)
-                .offset(x: tuiWidth + 4 - 8)
         }
     }
 
