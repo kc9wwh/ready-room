@@ -167,7 +167,7 @@ private struct DaxPanelPopout: View {
     }
 
     private func hasInfo(_ p: DaxPanelPayload) -> Bool {
-        !p.fields.isEmpty || !p.checklist.isEmpty || !p.items.isEmpty || !p.links.isEmpty
+        !p.fields.isEmpty || p.code != nil || !p.checklist.isEmpty || !p.items.isEmpty || !p.links.isEmpty
     }
 
     private func decide(_ approval: PendingApprovalItem, allow: Bool) {
@@ -626,7 +626,7 @@ struct DaxPanelMissionsSection: View {
 
 // MARK: - Structured relay
 
-/// `INFO`: telemetry fields, an interactive checklist, tagged items and action links, scrolling as one.
+/// `INFO`: telemetry fields, a verbatim code block, an interactive checklist, tagged items and action links, scrolling as one.
 struct DaxPanelBodySection: View {
     let theme: Theme
     let rail: CGFloat
@@ -639,18 +639,21 @@ struct DaxPanelBodySection: View {
 
     var body: some View {
         let t = theme
-        let blocks = [!payload.fields.isEmpty, !payload.checklist.isEmpty, !payload.items.isEmpty, !payload.links.isEmpty]
+        let blocks = [!payload.fields.isEmpty, payload.code != nil, !payload.checklist.isEmpty,
+                      !payload.items.isEmpty, !payload.links.isEmpty]
         let first = blocks.firstIndex(of: true) ?? 0
         RSection(theme: t, railWidth: rail, railHex: t.hexValue("railAtmos"), code: "INFO",
-                 railCode: CommsSidePanelChrome.railCode(15, count: payload.fields.count + payload.items.count),
+                 railCode: CommsSidePanelChrome.railCode(15, count: payload.fields.count + payload.items.count
+                                                          + (payload.code == nil ? 0 : 1)),
                  bottom: true, segments: footer) {
             ScrollView(.vertical) {
                 // Blocks are rows apart, split by LRules, not boxed.
                 VStack(alignment: .leading, spacing: 10) {
                     if blocks[0] { fieldsGrid(t) }
-                    if blocks[1] { rule(t, first < 1); checklist(t) }
-                    if blocks[2] { rule(t, first < 2); taggedList(t) }
-                    if blocks[3] { rule(t, first < 3); linkStrip(t) }
+                    if blocks[1] { rule(t, first < 1); if let code = payload.code { codeBlock(t, code) } }
+                    if blocks[2] { rule(t, first < 2); checklist(t) }
+                    if blocks[3] { rule(t, first < 3); taggedList(t) }
+                    if blocks[4] { rule(t, first < 4); linkStrip(t) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -690,6 +693,59 @@ struct DaxPanelBodySection: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The verbatim block: whole text in the approval box's inset, panel font, scrolling past eight
+    /// lines. COPY puts the exact text on the clipboard as plain text (markdown source and all);
+    /// the text is selectable too.
+    private func codeBlock(_ t: Theme, _ block: DaxPanelCodeBlock) -> some View {
+        let copied = daxPanel.copiedCodeText == block.text
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                DaxChip(theme: t, text: block.displayLabel, role: "cap")
+                Spacer(minLength: 0)
+                LPill(theme: t, label: copied ? "COPIED" : "COPY", role: "pillNext", height: 20) {
+                    copyCode(block.text)
+                }
+                .fixedSize()
+                .help("Copy the text exactly as written, as plain text")
+            }
+            ScrollView(.vertical) {
+                Text(block.text)
+                    .font(lfont(15)).foregroundColor(t("text"))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(height: codeHeight(block.text))
+            .scrollIndicators(.never)
+            .padding(.horizontal, 6).padding(.vertical, 4)
+            .background(alignment: .bottom) {
+                ZStack(alignment: .bottom) {
+                    Rectangle().fill(Color.black.opacity(0.5))
+                    Rectangle().fill(t("info")).frame(height: 3)
+                }
+            }
+        }
+    }
+
+    private func copyCode(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        daxPanel.noteCodeCopied(text)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            daxPanel.clearCodeCopied(matching: text)
+        }
+    }
+
+    /// Two lines at least, eight at most, like the approval command box.
+    private func codeHeight(_ text: String) -> CGFloat {
+        let charsPerLine = 64.0
+        var lines = 0
+        for line in text.components(separatedBy: "\n") {
+            lines += max(1, Int(ceil(Double(max(line.count, 1)) / charsPerLine)))
+        }
+        return CGFloat(min(8, max(2, lines))) * 19 + 4
     }
 
     private func checklist(_ t: Theme) -> some View {

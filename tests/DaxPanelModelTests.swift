@@ -8,6 +8,7 @@ let daxPanelModelTests: [(String, () throws -> Void)] = [
     ("testApprovalPanelClosesWhenLastApprovalClears", testApprovalPanelClosesWhenLastApprovalClears),
     ("testPanelContentPerMessage", testPanelContentPerMessage),
     ("testCloseKeepsPayloadForReopen", testCloseKeepsPayloadForReopen),
+    ("testCodeCopyFeedback", testCodeCopyFeedback),
     ("testMissionQuestionInSharedQueue", testMissionQuestionInSharedQueue),
 ]
 
@@ -129,6 +130,25 @@ func testPanelContentPerMessage() {
         check(opened == 4, "notified per open: \(opened)")
         model.clear()
         check(model.byMessage.isEmpty && model.payload == nil, "clear forgets messages")
+    }
+}
+
+func testCodeCopyFeedback() {
+    onMain {
+        let model = DaxPanelModel()
+        model.present(DaxPanelPayload.sanitized(kind: .brief, title: "Draft",
+                                                code: DaxPanelCodeBlock(label: "DRAFT", text: "copy me")))
+        check(model.copiedCodeText == nil, "nothing copied yet")
+        model.noteCodeCopied("copy me")
+        check(model.copiedCodeText == "copy me", "copy noted")
+        model.clearCodeCopied(matching: "other")
+        check(model.copiedCodeText == "copy me", "clearing a different text keeps the note")
+        model.clearCodeCopied(matching: "copy me")
+        check(model.copiedCodeText == nil, "matching clear drops the note")
+
+        model.noteCodeCopied("copy me")
+        model.present(samplePanelPayload("p2", kind: .brief, title: "Next"))
+        check(model.copiedCodeText == nil, "new content drops the copy note")
     }
 }
 

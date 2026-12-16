@@ -848,6 +848,25 @@ func renderOpsScenes(model: Model, spectrum: SpectrumMonitor, opened: Date, out:
         fields: fields, checklist: briefChecks, items: briefItems, links: briefLinks), pinned: true)
     renderOps("ops-brief", model: model, spectrum: spectrum, opened: opened, missions: missions,
               state: .speaking, dax: brief, out: out)
+
+    let draftText = """
+        Hey @Rafael Bivar, happy Fast-track Wednesday! Quick check-in on the migration. As of this morning you're on Fleet 5 with 1,131 active hosts: 900 macOS, 171 iOS, 59 iPadOS, and 1 Linux.
+
+        How's it going on your end? Anything stuck, acting weird, or sitting on your question list? Drop it here and Jake and I will work through it today.
+
+        _*~Josh*_ :spock-hand::skin-tone-2:
+        """
+    let draft = DaxPanelModel()
+    draft.stage(payload: DaxPanelPayload.sanitized(
+        id: "draft-rafael", kind: .brief, title: "Draft: check-in to Rafael in #fleet-at-opendoor",
+        subtitle: "\"Rat\" = Rafael Bivar (Opendoor). Not sent.",
+        items: [
+            DaxPanelListItem(id: "d1", tag: "CHECK", text: "Is the ABM pending count 1,556? It was unclear in your voice note.", tone: .warn),
+            DaxPanelListItem(id: "d2", tag: "OPEN", text: "Dec 10: Rafael asked us to set up the Okta conditional access migration", tone: .warn),
+        ],
+        code: DaxPanelCodeBlock(label: "DRAFT", text: draftText)))
+    renderOps("ops-draft", model: model, spectrum: spectrum, opened: opened, missions: missions,
+              state: .speaking, dax: draft, out: out)
 }
 
 /// Full-desktop stacked (TUI + Slack + DAX side panel) and Slack-only scenes for verifying the curved

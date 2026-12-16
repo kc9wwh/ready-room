@@ -54,10 +54,20 @@ struct DaxPanelLink: Codable, Equatable {
     let target: String
 }
 
+/// One verbatim text block: a draft message, a command, SQL, an issue body. Shown whole in an inset
+/// box and copied as plain text, markdown source and all.
+struct DaxPanelCodeBlock: Codable, Equatable {
+    let label: String?
+    let text: String
+
+    var displayLabel: String { (label ?? "TEXT").uppercased() }
+}
+
 /// Everything the ops sub-panel can show. Built by `sanitized`, which applies the caps below.
 struct DaxPanelPayload: Codable, Equatable {
     static let titleLimit = 60, subtitleLimit = 100
     static let maxFields = 8, maxChecklist = 12, maxItems = 12, maxLinks = 6, maxMissions = 8
+    static let codeLimit = 8000, codeLabelLimit = 32
 
     let id: String
     var kind: DaxPanelKind
@@ -68,12 +78,14 @@ struct DaxPanelPayload: Codable, Equatable {
     var checklist: [DaxPanelCheckItem]
     var items: [DaxPanelListItem]
     var links: [DaxPanelLink]
+    var code: DaxPanelCodeBlock?
     let createdAt: Date
 
     static func sanitized(id: String = UUID().uuidString, kind: DaxPanelKind, title: String, subtitle: String? = nil,
                           missionIDs: [String] = [], fields: [DaxPanelField] = [],
                           checklist: [DaxPanelCheckItem] = [], items: [DaxPanelListItem] = [],
-                          links: [DaxPanelLink] = [], createdAt: Date = Date()) -> DaxPanelPayload {
+                          links: [DaxPanelLink] = [], code: DaxPanelCodeBlock? = nil,
+                          createdAt: Date = Date()) -> DaxPanelPayload {
         DaxPanelPayload(
             id: id,
             kind: kind,
@@ -101,8 +113,19 @@ struct DaxPanelPayload: Codable, Equatable {
                 guard !target.isEmpty else { return nil }
                 return DaxPanelLink(label: trimmed(link.label), target: target)
             }.prefix(maxLinks).map { $0 },
+            code: sanitizedCode(code),
             createdAt: createdAt
         )
+    }
+
+    /// Ends trimmed and length capped; line breaks and markdown inside are kept exactly, since the
+    /// copy pill hands this text to the clipboard as-is.
+    private static func sanitizedCode(_ block: DaxPanelCodeBlock?) -> DaxPanelCodeBlock? {
+        guard let block else { return nil }
+        let text = trimmed(block.text)
+        guard !text.isEmpty else { return nil }
+        return DaxPanelCodeBlock(label: trimmedOptional(block.label, limit: codeLabelLimit),
+                                 text: String(text.prefix(codeLimit)))
     }
 
     private static func trimmed(_ text: String) -> String {

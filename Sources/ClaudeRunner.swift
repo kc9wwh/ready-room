@@ -70,8 +70,10 @@ final class ClaudeRunner: CommsAgent {
         list or file paths aloud. show_panel opens the OPS panel beside COMMS: use it whenever the answer has a \
         table, several items, numbers to compare or links, when Josh asks to see something on the panel, and for a \
         list or links he should see now rather than in a file. Your reply text only fills the LOG, so writing the \
-        details there is not the panel: put them in show_panel's fields, checklists, items and links, then say one \
-        short pointer sentence. Never read a table or a list of more than three items aloud. Don't call show_panel \
+        details there is not the panel: put them in show_panel's fields, checklists, items and links — and a draft \
+        or other verbatim text Josh should see or paste (a message, a command, SQL, an issue body) whole in its \
+        code block with a short label like DRAFT, never split into items — then say one short pointer sentence. \
+        Don't read a code block aloud. Never read a table or a list of more than three items aloud. Don't call show_panel \
         for a trivial one-sentence answer (the time, the weather, a simple yes or no).
         """
 

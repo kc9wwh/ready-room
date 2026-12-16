@@ -19,6 +19,7 @@ let missionToolsTests: [(String, () throws -> Void)] = [
     ("testToolDescriptionsCoverRedos", testToolDescriptionsCoverRedos),
     ("testStartMissionTriggersDispatchConfirmationWithChecklist", testStartMissionTriggersDispatchConfirmationWithChecklist),
     ("testShowPanelPresentsStructuredPayload", testShowPanelPresentsStructuredPayload),
+    ("testShowPanelWithCodeBlock", testShowPanelWithCodeBlock),
     ("testShowPanelCapsAndDefaults", testShowPanelCapsAndDefaults),
     ("testShowPanelRejectsMissingTitle", testShowPanelRejectsMissingTitle),
     ("testEveryDaxToolIsPreapproved", testEveryDaxToolIsPreapproved),
@@ -281,6 +282,33 @@ func testShowPanelPresentsStructuredPayload() {
         check(p?.checklist.map(\.checked) == [true, false] && p?.checklist.first?.id == "check-0", "checklist")
         check(p?.items.first?.tag == "BLOCKER" && p?.items.first?.tone == .warn && p?.items.last?.tag == nil, "items")
         check(p?.links == [DaxPanelLink(label: "Account", target: "https://salesforce.com/001")], "links")
+    }
+}
+
+func testShowPanelWithCodeBlock() {
+    onMain {
+        let panel = DaxPanelModel()
+        let draft = "  Hey @Rafael Bivar, happy Fast-track Wednesday!\n\n_*~Josh*_ :spock-hand::skin-tone-2:  \n"
+        let r = MissionTools.callDax("show_panel", [
+            "kind": "brief", "title": "Draft: check-in to Rafael",
+            "code": ["label": "DRAFT", "text": draft],
+            "items": [["tag": "CHECK", "text": "Is the ABM pending count 1,556?"]],
+        ], control: MissionRig().control, panel: panel)
+        check(!r.isError, "code call \(r)")
+        check(panel.payload?.code?.label == "DRAFT", "code label \(String(describing: panel.payload?.code))")
+        check(panel.payload?.code?.text == "Hey @Rafael Bivar, happy Fast-track Wednesday!\n\n_*~Josh*_ :spock-hand::skin-tone-2:",
+              "code text verbatim, ends trimmed: \(String(describing: panel.payload?.code?.text))")
+        check(panel.payload?.items.first?.tag == "CHECK", "items still present beside the code block")
+
+        let blank = MissionTools.callDax("show_panel", [
+            "kind": "brief", "title": "No draft", "code": ["label": "DRAFT", "text": "   "],
+        ], control: MissionRig().control, panel: panel)
+        check(!blank.isError && panel.payload?.code == nil, "blank code text drops, panel still shows: \(blank)")
+
+        let wrongType = MissionTools.callDax("show_panel", [
+            "kind": "brief", "title": "Wrong type", "code": "plain text",
+        ], control: MissionRig().control, panel: panel)
+        check(!wrongType.isError && panel.payload?.code == nil, "a non-object code is ignored, not an error: \(wrongType)")
     }
 }
 
