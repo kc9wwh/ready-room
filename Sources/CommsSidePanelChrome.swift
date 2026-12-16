@@ -117,13 +117,19 @@ enum CommsSidePanelChrome {
 
     // MARK: Header Slack readout
 
-    /// The unread count in a Slack page title: a "(13)" anywhere ("(13) Unreads …", "Unreads (5) …") is
-    /// the count; the real Unreads view title is "Unread Messages - Fleet - Slack", caught up (0) unless
-    /// an asterisk leads it ("* Unread Messages …"), which means unreads exist with the count left to
-    /// the scrape (nil here); any other title says nothing so the last count stands.
+    /// The unread count in a Slack page title: Slack's own total ("11 new items", the number behind
+    /// the Unreads badge) wins; then a "(13)" anywhere ("(13) Unreads …", "Unreads (5) …"). The
+    /// Unreads view title without either is "Unread Messages - Fleet - Slack", caught up (0) unless
+    /// a "*" or "!" leads it ("* Unread Messages …"), which means unreads exist with the count left
+    /// to the scrape (nil here); any other title says nothing so the last count stands.
     static func slackUnread(fromTitle title: String) -> Int? {
         let t = title.trimmingCharacters(in: .whitespaces)
         let range = NSRange(location: 0, length: (t as NSString).length)
+        if let rx = try? NSRegularExpression(pattern: "(\\d[\\d,]*)\\s+new items?", options: [.caseInsensitive]),
+           let match = rx.firstMatch(in: t, range: range),
+           let digits = Int((t as NSString).substring(with: match.range(at: 1)).replacingOccurrences(of: ",", with: "")) {
+            return digits
+        }
         if let rx = try? NSRegularExpression(pattern: "\\((\\d+)\\)"),
            let match = rx.firstMatch(in: t, range: range),
            let digits = Int((t as NSString).substring(with: match.range(at: 1))) {
@@ -131,7 +137,7 @@ enum CommsSidePanelChrome {
         }
         if t.contains("("), t.contains(")") { return nil }
         let lower = t.lowercased()
-        if lower.contains("unread messages") { return t.hasPrefix("*") ? nil : 0 }
+        if lower.contains("unread messages") { return t.hasPrefix("*") || t.hasPrefix("!") ? nil : 0 }
         return lower.contains("unreads") ? 0 : nil
     }
 
