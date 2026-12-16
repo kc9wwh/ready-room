@@ -118,9 +118,9 @@ enum CommsSidePanelChrome {
     // MARK: Header Slack readout
 
     /// The unread count in a Slack page title: a "(13)" anywhere ("(13) Unreads …", "Unreads (5) …") is
-    /// the count; the real Unreads view title is "Unread Messages - Fleet - Slack", caught up (0) unless
-    /// an asterisk leads it ("* Unread Messages …"), which means unreads exist with the count left to
-    /// the scrape (nil here); any other title says nothing so the last count stands.
+    /// the count. Slack also appends "N new items" to every title, but that is its Activity inbox
+    /// tally, not unreads (the Unreads view can be empty while it reads 6), so it is ignored; without a
+    /// count the title says nothing and the last count stands, with the scrape clearing it to 0.
     static func slackUnread(fromTitle title: String) -> Int? {
         let t = title.trimmingCharacters(in: .whitespaces)
         let range = NSRange(location: 0, length: (t as NSString).length)
@@ -129,10 +129,7 @@ enum CommsSidePanelChrome {
            let digits = Int((t as NSString).substring(with: match.range(at: 1))) {
             return digits
         }
-        if t.contains("("), t.contains(")") { return nil }
-        let lower = t.lowercased()
-        if lower.contains("unread messages") { return t.hasPrefix("*") ? nil : 0 }
-        return lower.contains("unreads") ? 0 : nil
+        return nil
     }
 
     /// Whether a Slack page is a sign-in wall rather than the client. Sign-in titles win first (the
