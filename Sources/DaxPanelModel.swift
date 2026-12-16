@@ -35,6 +35,9 @@ final class DaxPanelModel: ObservableObject {
     @Published var pinned = false
     @Published private(set) var pendingApprovals: [PendingApprovalItem] = []
 
+    /// The code block text last put on the clipboard, so its pill can say COPIED for a moment.
+    @Published private(set) var copiedCodeText: String?
+
     /// Called whenever the panel is opened (by content or a new approval), so the controller can close the
     /// debrief display and terminal flyout that share the left slot.
     var onOpened: (() -> Void)?
@@ -62,7 +65,14 @@ final class DaxPanelModel: ObservableObject {
     /// Sets the displayed content and files it under the exchange that caused it.
     private func show(_ payload: DaxPanelPayload) {
         self.payload = payload
+        copiedCodeText = nil
         if let message = messageID?() { byMessage[message] = payload }
+    }
+
+    func noteCodeCopied(_ text: String) { copiedCodeText = text }
+
+    func clearCodeCopied(matching text: String) {
+        if copiedCodeText == text { copiedCodeText = nil }
     }
 
     /// A mission just launched: show a dispatch receipt, or add it to the one still fresh on screen.
@@ -82,7 +92,7 @@ final class DaxPanelModel: ObservableObject {
             let merged = DaxPanelPayload.sanitized(
                 id: current.id, kind: .dispatch, title: current.title, subtitle: current.subtitle,
                 missionIDs: missionIDs, fields: current.fields, checklist: items, items: current.items,
-                links: current.links, createdAt: current.createdAt)
+                links: current.links, code: current.code, createdAt: current.createdAt)
             show(merged)
         } else {
             let checks = checklist.enumerated().compactMap { index, raw -> DaxPanelCheckItem? in
@@ -113,6 +123,7 @@ final class DaxPanelModel: ObservableObject {
     func open(messageID: Int) {
         guard let content = byMessage[messageID] else { return }
         payload = content
+        copiedCodeText = nil
         isOpen = true
         onOpened?()
     }
@@ -159,6 +170,7 @@ final class DaxPanelModel: ObservableObject {
     /// Forgets everything, as when COMMS is turned off.
     func clear() {
         payload = nil
+        copiedCodeText = nil
         byMessage = [:]
         pendingApprovals = []
         seenApprovalIDs = []

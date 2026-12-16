@@ -28,7 +28,7 @@ enum MissionTools {
                 description: "Stop an away mission that's queued or running.",
                 schema: schema(["id": "The mission's id, like M3"], required: ["id"])),
         MCPTool(name: "show_panel",
-                description: "Show a structured OPS panel beside COMMS (not the conversation log) instead of reading a list aloud: telemetry fields, a checklist, tagged items, or links. Use it whenever the answer has a table, several items, numbers to compare or links, and whenever Josh asks to see something on the panel. Then speak one short pointer sentence. Not for a trivial one-sentence answer.",
+                description: "Show a structured OPS panel beside COMMS (not the conversation log) instead of reading a list aloud: telemetry fields, a checklist, tagged items, links, or one verbatim code block (a draft message, a command, SQL, an issue body: exact text in code.text, what it is in code.label). Use it whenever the answer has a table, several items, numbers to compare or links, and whenever Josh asks to see something on the panel. Then speak one short pointer sentence. Not for a trivial one-sentence answer.",
                 schema: showPanelSchema),
     ]
 
@@ -60,6 +60,11 @@ enum MissionTools {
                       "items": ["type": "object",
                                 "properties": ["label": ["type": "string"], "target": ["type": "string"]],
                                 "required": ["label", "target"]]],
+            "code": ["type": "object",
+                     "description": "One verbatim text block, shown whole in a box with a COPY pill: a draft message to post or paste, a command, SQL, an issue body. Don't split it into items or read it aloud. It copies as plain text, markdown source and all",
+                     "properties": ["label": ["type": "string", "description": "Short name for it, like DRAFT, COMMAND or SQL"],
+                                  "text": ["type": "string", "description": "The exact text, \(DaxPanelPayload.codeLimit) characters at most; line breaks kept"]],
+                     "required": ["text"]],
         ],
         "required": ["kind", "title"],
     ]
@@ -163,6 +168,9 @@ enum MissionTools {
             links: dictionaries(args["links"]).compactMap { d in
                 guard let label = d["label"] as? String, let target = d["target"] as? String else { return nil }
                 return DaxPanelLink(label: label, target: target)
+            },
+            code: (args["code"] as? [String: Any]).flatMap { d in
+                (d["text"] as? String).map { DaxPanelCodeBlock(label: d["label"] as? String, text: $0) }
             })
         panel?.present(payload)
         return (json(["status": "shown", "title": payload.title]), false)

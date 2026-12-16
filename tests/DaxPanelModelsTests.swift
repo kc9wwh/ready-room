@@ -2,6 +2,7 @@ import Foundation
 
 let daxPanelModelsTests: [(String, () throws -> Void)] = [
     ("testPayloadSanitizesCapsAndTrims", testPayloadSanitizesCapsAndTrims),
+    ("testPayloadCodeBlock", testPayloadCodeBlock),
     ("testPayloadRoundTrip", testPayloadRoundTrip),
 ]
 
@@ -53,6 +54,35 @@ func testPayloadSanitizesCapsAndTrims() {
     check(DaxPanelKind.approval.barTitle == "APPROVAL REQUIRED", "approval bar")
     check(DaxPanelKind.brief.barTitle == "STATUS BRIEF", "brief bar")
     check(DaxPanelKind.status.barTitle == "OPS RELAY", "status bar")
+}
+
+func testPayloadCodeBlock() throws {
+    let payload = DaxPanelPayload.sanitized(
+        kind: .brief, title: "Draft",
+        code: DaxPanelCodeBlock(label: " draft ", text: "\n\nHey @Rafael\n\n_*~Josh*_ :spock-hand::skin-tone-2:\n\n"))
+    check(payload.code?.label == "draft", "code label trimmed: \(String(describing: payload.code))")
+    check(payload.code?.text == "Hey @Rafael\n\n_*~Josh*_ :spock-hand::skin-tone-2:",
+          "code text ends trimmed, breaks and markdown kept: \(String(describing: payload.code?.text))")
+    check(payload.code?.displayLabel == "DRAFT", "code label uppercased for display")
+
+    let unlabeled = DaxPanelPayload.sanitized(kind: .status, title: "SQL",
+                                              code: DaxPanelCodeBlock(label: nil, text: "select 1"))
+    check(unlabeled.code?.label == nil && unlabeled.code?.displayLabel == "TEXT", "unlabeled code reads TEXT")
+
+    let blank = DaxPanelPayload.sanitized(kind: .status, title: "Blank",
+                                          code: DaxPanelCodeBlock(label: "DRAFT", text: "  \n "))
+    check(blank.code == nil, "blank code text drops the block")
+
+    let long = DaxPanelPayload.sanitized(
+        kind: .status, title: "Long",
+        code: DaxPanelCodeBlock(label: String(repeating: "L", count: 90),
+                                text: String(repeating: "x", count: DaxPanelPayload.codeLimit + 100)))
+    check(long.code?.text.count == DaxPanelPayload.codeLimit, "code text capped: \(long.code?.text.count ?? -1)")
+    check(long.code?.label?.count == DaxPanelPayload.codeLabelLimit, "code label capped")
+
+    let data = try JSONEncoder().encode(payload)
+    let decoded = try JSONDecoder().decode(DaxPanelPayload.self, from: data)
+    check(decoded == payload, "code block round trip equal")
 }
 
 func testPayloadRoundTrip() throws {
