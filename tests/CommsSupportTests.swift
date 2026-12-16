@@ -26,6 +26,7 @@ let commsSupportTests: [(String, () throws -> Void)] = [
     ("testAllowHasNoWrites", testAllowHasNoWrites),
     ("testRunnerPassesAllowToDax", testRunnerPassesAllowToDax),
     ("testOpsPanelFloatAndLingerRules", testOpsPanelFloatAndLingerRules),
+    ("testOpsPanelAutoOpenRule", testOpsPanelAutoOpenRule),
     ("testClaudePathOrder", testClaudePathOrder),
 ]
 
@@ -338,6 +339,14 @@ func testOpsPanelFloatAndLingerRules() {
     check(!F.opsPanelStartsLinger(wasOpen: true, isOpen: true, hadApprovals: false, hasApprovals: true, payloadChanged: false), "approval pending")
     check(!F.opsPanelStartsLinger(wasOpen: true, isOpen: true, hadApprovals: false, hasApprovals: false, payloadChanged: false), "nothing changed")
     check(!F.opsPanelStartsLinger(wasOpen: true, isOpen: false, hadApprovals: true, hasApprovals: false, payloadChanged: true), "closed")
+}
+
+func testOpsPanelAutoOpenRule() {
+    typealias F = CommsSidePanelFloat
+    check(F.opsPanelMayAutoOpen(slackOpen: false, tuiOpen: false), "nothing out: it opens")
+    check(!F.opsPanelMayAutoOpen(slackOpen: true, tuiOpen: false), "Slack out: it stays closed")
+    check(!F.opsPanelMayAutoOpen(slackOpen: false, tuiOpen: true), "TUI out: it stays closed")
+    check(!F.opsPanelMayAutoOpen(slackOpen: true, tuiOpen: true), "both out: it stays closed")
 }
 
 func testClaudePathOrder() {

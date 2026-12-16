@@ -312,6 +312,12 @@ final class CommsController {
         }
         // New panel content is filed under the exchange in flight, for its LOG pill.
         daxPanel.messageID = { [weak comms] in comms?.currentExchange }
+        // A QUICK pane that's out keeps its place: the ops panel stays closed and the LOG pill opens it.
+        daxPanel.canAutoOpen = { [weak self] in
+            guard let self else { return true }
+            return CommsSidePanelFloat.opsPanelMayAutoOpen(slackOpen: self.app.slack.dockOpen,
+                                                           tuiOpen: self.terminalFlyout?.isOpen ?? false)
+        }
         // ALWAYS ALLOW on a mission card or its debrief: save the rule once the question is approved.
         missions.onAlwaysAllow = { [weak self] request in self?.saveAllow(request) }
         // The row's only move hook: the flyout follows the row, and the side panel the column's screen and scale.
