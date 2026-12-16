@@ -208,8 +208,6 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
             topChannel = got.top?.name
             topChannelCount = got.top?.count
             if let total = got.unread { unread = total }
-            // The Unreads header's own tally beats the sidebar-row sum when it is on the page.
-            if let fresh = got.newMessages { unread = fresh }
             log.debug("slack scrape unread=\(String(describing: got.unread)) activity=\(String(describing: got.activity)) todos=\(String(describing: got.todos)) top=\(got.top?.name ?? "-", privacy: .public) \(got.top?.count ?? 0)")
             let badges = (got.badges ?? []).joined(separator: " § ")
             let ulabels = (got.ulabels ?? []).joined(separator: " § ")
@@ -262,7 +260,6 @@ private struct SlackScrape: Codable {
     // (channel rows are summed into `unread` in the page; the pane itself shows the channels)
     var badges: [String]?
     var ulabels: [String]?
-    var newMessages: Int?
     var heads: [String]?
 
     struct Top: Codable {
@@ -290,11 +287,15 @@ enum SlackWeb {
     static let scrapeScript = """
     (() => {
       const labels = [...document.querySelectorAll('[aria-label]')];
-      const badge = (re) => {
+      const num = (s) => {
+        const m = (s || '').match(/(\\d[\\d,]*)/);
+        return m ? parseInt(m[1].replace(/,/g, ''), 10) : null;
+      };
+      // A nav item's own badge: null when the item is not on the page, 0 when it is and has no badge.
+      const navCount = (re) => {
         const el = labels.find((x) => re.test(x.getAttribute('aria-label') || ''));
         if (!el) return null;
-        const m = ((el.getAttribute('aria-label') || '') + ' ' + (el.textContent || '')).match(/(\\d[\\d,]*)/);
-        return m ? parseInt(m[1].replace(/,/g, ''), 10) : null;
+        return num((el.getAttribute('aria-label') || '') + ' ' + (el.textContent || '')) ?? 0;
       };
       const rows = [];
       const nav = /^(unreads?|home|activity|to-?dos|saved|recap|drafts|starred|agent sessions|all conversations|all)\\b/i;
@@ -313,16 +314,15 @@ enum SlackWeb {
       return JSON.stringify({
         title: document.title,
         url: location.href,
-        unread: rows.length ? rows.reduce((a, r) => a + r.count, 0) : null,
-        activity: badge(/activity/i),
-        todos: badge(/to-?dos/i),
+        unread: navCount(/^unreads?\\b/i) ?? (rows.length ? rows.reduce((a, r) => a + r.count, 0) : null),
+        activity: navCount(/^activity\\b/i),
+        todos: navCount(/^to-?dos\\b/i),
         mentions: tagged.length ? tagged.length : null,
         top: rows[0] || null,
         badges: [...document.querySelectorAll('[class*=badge]')].slice(0, 24)
-          .map((e) => ((e.getAttribute('aria-label') || '') + '::' + (e.textContent || '').trim()).slice(0, 70)),
+          .map((e) => ((e.closest('[aria-label]')?.getAttribute('aria-label') || e.getAttribute('aria-label') || '') + '::' + (e.textContent || '').trim()).slice(0, 70)),
         ulabels: labels.filter((e) => /unread|mention/i.test(e.getAttribute('aria-label') || '')).slice(0, 24)
-          .map((e) => (e.getAttribute('aria-label') || '').slice(0, 90)),
-        newMessages: (() => { const m = (document.body?.innerText || '').match(/(\\d[\\d,]*)\\s+new messages?/i); return m ? parseInt(m[1].replace(/,/g, ''), 10) : null; })(),
+          .map((e) => ((e.getAttribute('aria-label') || '') + '=' + (e.textContent || '').trim()).slice(0, 90)),
         heads: [...document.querySelectorAll('h1, h2, h3')].slice(0, 10)
           .map((e) => (e.textContent || '').trim().slice(0, 60))
       });
