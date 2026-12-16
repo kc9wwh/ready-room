@@ -144,6 +144,26 @@ enum CommsSidePanelChrome {
         return u.contains("signin") || u.contains("/login") || u.contains("get-started")
     }
 
+    /// Where a link clicked in the Slack page goes: `.stay` loads it in the page, `.external`
+    /// hands it to the system (the default browser, or the app for a `mailto:`-style scheme),
+    /// `.ignore` drops it. While the sign-in wall is up, pop-ups are auth flows (Google, Okta)
+    /// and stay in the page so they complete; once in the client, only slack.com hosts stay.
+    enum SlackLinkDestination: Equatable {
+        case stay
+        case external(URL)
+        case ignore
+    }
+
+    static func slackLinkDestination(url: URL?, needsSignIn: Bool) -> SlackLinkDestination {
+        guard let url, let scheme = url.scheme?.lowercased(), !scheme.isEmpty else { return .ignore }
+        if ["about", "blob", "data", "file", "javascript"].contains(scheme) { return .ignore }
+        let host = url.host?.lowercased() ?? ""
+        if (scheme == "http" || scheme == "https") && host.isEmpty { return .ignore }
+        if needsSignIn { return .stay }
+        if host == "slack.com" || host.hasSuffix(".slack.com") { return .stay }
+        return .external(url)
+    }
+
     /// The header readout's two lines from the probe's counts; unknown segments read "—", never invented.
     static func slackReadoutLines(enabled: Bool, needsSignIn: Bool, unread: Int?, mentions: Int?,
                                   activity: Int?, todos: Int?, topChannel: String?,

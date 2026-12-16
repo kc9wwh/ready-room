@@ -269,10 +269,44 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         return false
     }
 
-    /// Sign-in (Google, Okta) opens pop-ups; keep the flow in this page so it completes.
+    /// A clicked link in the main frame that points elsewhere leaves the page: it opens in the
+    /// default browser (or its scheme's app) instead of replacing Slack. Redirects, reloads and
+    /// subframe loads are left alone, and Slack's own hosts (and the sign-in wall's auth flow)
+    /// stay — see `slackLinkDestination`.
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard navigationAction.navigationType == .linkActivated,
+              navigationAction.targetFrame?.isMainFrame == true else {
+            decisionHandler(.allow)
+            return
+        }
+        switch CommsSidePanelChrome.slackLinkDestination(url: navigationAction.request.url,
+                                                          needsSignIn: needsSignIn) {
+        case .stay:
+            decisionHandler(.allow)
+        case .external(let url):
+            NSWorkspace.shared.open(url)
+            decisionHandler(.cancel)
+        case .ignore:
+            decisionHandler(.cancel)
+        }
+    }
+
+    /// A pop-up request is a link meant for a new window (Slack's web links carry
+    /// `target=_blank`). Send it where `slackLinkDestination` says: externally to the browser,
+    /// or — for Slack's own hosts and the sign-in wall's Google/Okta flow — in this page, so
+    /// the flow completes. Never a blank pop-up: that would blank the client.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        webView.load(navigationAction.request)
+        switch CommsSidePanelChrome.slackLinkDestination(url: navigationAction.request.url,
+                                                          needsSignIn: needsSignIn) {
+        case .stay:
+            webView.load(navigationAction.request)
+        case .external(let url):
+            NSWorkspace.shared.open(url)
+        case .ignore:
+            break
+        }
         return nil
     }
 }
