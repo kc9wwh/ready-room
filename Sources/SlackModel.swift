@@ -4,8 +4,8 @@ import SwiftUI
 import WebKit
 import os
 
-/// The Slack readout's data: a Slack Web page whose title carries the unread count and whose sidebar
-/// badges the scrape reads. It boots visible in the dock window until a terminal state (the sign-in
+/// The Slack readout's data: a Slack Web page whose counts API gives the unread count, and whose
+/// sidebar badges the scrape reads (and falls back on). It boots visible in the dock window until a terminal state (the sign-in
 /// wall, or a known count) — hidden, Slack stalls mid-boot — then the dock closes back to the hidden
 /// probe window that hosts the page between dock sessions. The SLACK pill reopens the same page.
 @MainActor
@@ -42,6 +42,9 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     private var zoom: CGFloat = 1.0
     private let log = Logger(subsystem: "com.github.kc9wwh.ready-room", category: "slack")
     private var lastLoggedState = ""
+    /// Slack's counts API answered on the last tick: its numbers win over the sidebar scrape.
+    private var countsLive = false
+    private var countsInFlight = false
 
     /// Starts (or, with enabled off, stops) the hidden page. Called from Model.start and on config edits.
     func start(enabled: Bool, zoom: Double = 1.0) {
@@ -87,6 +90,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         needsSignIn = false
         unread = nil
         mentions = nil
+        countsLive = false
         activity = nil
         todos = nil
         topChannel = nil
@@ -204,10 +208,12 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
                   let got = try? JSONDecoder().decode(SlackScrape.self, from: data) else { return }
             activity = got.activity
             todos = got.todos
-            mentions = got.mentions
             topChannel = got.top?.name
             topChannelCount = got.top?.count
-            if let total = got.unread { unread = total }
+            if !countsLive {
+                mentions = got.mentions
+                if let total = got.unread { unread = total }
+            }
             log.debug("slack scrape unread=\(String(describing: got.unread)) activity=\(String(describing: got.activity)) todos=\(String(describing: got.todos)) top=\(got.top?.name ?? "-", privacy: .public) \(got.top?.count ?? 0)")
             let badges = (got.badges ?? []).joined(separator: " § ")
             let ulabels = (got.ulabels ?? []).joined(separator: " § ")
@@ -218,6 +224,28 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
             // The tick re-reads the page's own title and URL, so a boot redirect whose navigation
             // events were missed still lands on the right readout state within one tick.
             if let title = got.title { updateFromPage(title: title, url: got.url ?? "") }
+        }
+        fetchCounts()
+    }
+
+    /// Asks Slack's counts API, from inside the page with its own session; the token never leaves it.
+    private func fetchCounts() {
+        guard let webView, !countsInFlight else { return }
+        countsInFlight = true
+        webView.callAsyncJavaScript(SlackWeb.countsScript, arguments: [:], in: nil, in: .page) { [weak self] result in
+            guard let self else { return }
+            countsInFlight = false
+            let text = (try? result.get()) as? String
+            guard let data = text?.data(using: .utf8), let counts = SlackCounts.parse(data) else {
+                if countsLive { log.notice("slack counts unavailable, back to the sidebar scrape") }
+                countsLive = false
+                return
+            }
+            countsLive = true
+            unread = counts.unread
+            mentions = counts.mentions
+            log.debug("slack counts unread=\(counts.unread) mentions=\(counts.mentions)")
+            if booting { updateFromPage(webView) }
         }
     }
 
@@ -257,7 +285,6 @@ private struct SlackScrape: Codable {
     var todos: Int?
     var mentions: Int?
     var top: Top?
-    // (channel rows are summed into `unread` in the page; the pane itself shows the channels)
     var badges: [String]?
     var ulabels: [String]?
     var heads: [String]?
@@ -280,6 +307,26 @@ enum SlackWeb {
       style.textContent = '.p-ia4_top_nav__right_container, .p-top_nav__right { padding-right: 28px !important; }';
       (document.head || document.documentElement).appendChild(style);
     })();
+    """
+
+    /// Slack's client.counts reply, trimmed to what SlackCounts reads, or null without a session.
+    /// Same-origin, so the page's cookie and token authenticate it; the token stays in the page.
+    static let countsScript = """
+    try {
+      const teams = (JSON.parse(localStorage.getItem('localConfig_v2') || '{}').teams) || {};
+      const id = (location.pathname.match(/client[/](T[A-Z0-9]+)/) || [])[1] || Object.keys(teams)[0];
+      const token = (teams[id] || {}).token;
+      if (!token) return null;
+      const body = new FormData();
+      body.append('token', token);
+      const reply = await (await fetch('/api/client.counts', { method: 'POST', body, credentials: 'include' })).json();
+      const row = (c) => ({ has_unreads: !!c.has_unreads, mention_count: c.mention_count || 0 });
+      const rows = (xs) => (xs || []).map(row);
+      return JSON.stringify({ ok: !!reply.ok, channels: rows(reply.channels), ims: rows(reply.ims),
+        mpims: rows(reply.mpims), threads: reply.threads ? row(reply.threads) : null });
+    } catch (e) {
+      return null;
+    }
     """
 
     /// Sidebar badges by their aria-labels, and the busiest unread row. Best effort: a label Slack
@@ -311,10 +358,15 @@ enum SlackWeb {
       });
       rows.sort((x, y) => y.count - x.count);
       const tagged = rows.filter((r) => r.mention);
+      // The Unreads nav item has no number: its --unread class says unreads exist, and the
+      // rendered --unread rows are a floor (the sidebar renders only the rows in view).
+      const unreadsNav = document.querySelector('[data-qa="channel_sidebar_punreads"]');
+      const sideRows = document.querySelectorAll('.p-channel_sidebar__channel--unread').length;
+      const unread = unreadsNav ? (/--unread\\b/.test(unreadsNav.className) ? (sideRows || null) : 0) : null;
       return JSON.stringify({
         title: document.title,
         url: location.href,
-        unread: navCount(/^unreads?\\b/i) ?? (rows.length ? rows.reduce((a, r) => a + r.count, 0) : null),
+        unread,
         activity: navCount(/^activity\\b/i),
         todos: navCount(/^to-?dos\\b/i),
         mentions: tagged.length ? tagged.length : null,
