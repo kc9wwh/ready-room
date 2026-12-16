@@ -9,7 +9,8 @@ struct TerminalInsets {
 }
 
 enum TerminalMetrics {
-    static let defaultSize = CGSize(width: 840, height: 560)
+    /// The TUI and the Slack pane stacked below it share one width.
+    static let defaultSize = CGSize(width: SlackDockMetrics.desiredWidth, height: 560)
     static let connector = LCARSSpec.bridgeGap
     static let barHeight = LCARSSpec.bridgeHeight
     static let gap: CGFloat = 0
@@ -54,29 +55,37 @@ struct TerminalConnectorPlacement: Equatable {
     let panel: CGRect
     let barY: CGFloat
     let armLength: CGFloat
+    let targetY: CGFloat
 }
 
 enum TerminalGeometry {
-    static func coverLeftFrame(commsPanel: CGRect, visible: CGRect) -> CGRect {
-        return CGRect(x: visible.minX, y: visible.minY, width: max(0, commsPanel.minX - visible.minX), height: visible.height)
+    /// The left-covering flyout window. `bottom` extends it below the menu bar's visible frame when a
+    /// pane is bottom-aligned with the side panel; otherwise its LCARS bottom bar is clipped away.
+    static func coverLeftFrame(commsPanel: CGRect, visible: CGRect, bottom: CGFloat? = nil) -> CGRect {
+        let minY = min(visible.minY, bottom ?? visible.minY)
+        return CGRect(x: visible.minX, y: minY, width: max(0, commsPanel.minX - visible.minX),
+                      height: visible.maxY - minY)
     }
 
     /// Returns the panel frame (including LCARS rails) in screen coordinates, placed so `anchorY` (the QUICK
     /// pill's middle) meets the bridge on the quick panel. `inset` is the backdrop's padding around the frame.
+    /// `bottomLimit`, when set, is a screen-coordinate floor the panel's bottom may not cross (the Slack
+    /// pane's top, when that pane is out below it): the pane shrinks and rides up to clear it.
     static func terminalPanel(commsPanel: CGRect, visible: CGRect, scale: CGFloat, anchorY: CGFloat,
-                              columnMaxX: CGFloat? = nil, inset: CGFloat = 0) -> CGRect {
+                              columnMaxX: CGFloat? = nil, inset: CGFloat = 0, bottomLimit: CGFloat = 0) -> CGRect {
         let right = commsPanel.minX - TerminalMetrics.gap * scale
         let minLeft = max(visible.minX, columnMaxX ?? visible.minX) + TerminalMetrics.rightMargin * scale
         let room = max(0, right - minLeft - TerminalMetrics.connector * scale)
         let desired = CGSize(width: TerminalMetrics.defaultSize.width * scale,
                              height: TerminalMetrics.defaultSize.height * scale)
-        let size = CGSize(width: min(desired.width, room),
-                          height: min(desired.height, visible.height))
-        let x = right - TerminalMetrics.connector * scale - size.width
         let window = coverLeftFrame(commsPanel: commsPanel, visible: visible)
+        let floor = max(window.minY, bottomLimit)
+        let size = CGSize(width: min(desired.width, room),
+                          height: min(desired.height, max(0, window.maxY - floor)))
+        let x = right - TerminalMetrics.connector * scale - size.width
         let frameHeight = size.height / max(scale, 0.01) - 2 * inset
         let bridgeFromTop = (inset + TerminalRailLayout.bridgeY(frameHeight: frameHeight)) * scale
-        let y = max(window.minY, min(window.maxY - size.height, anchorY + bridgeFromTop - size.height))
+        let y = max(floor, min(window.maxY - size.height, anchorY + bridgeFromTop - size.height))
         return CGRect(x: x, y: y, width: size.width, height: size.height)
     }
 
@@ -101,20 +110,26 @@ enum TerminalGeometry {
 
     /// Reveal geometry for a panel attached to COMMS on its right. The closed mask is empty; the bar mask starts
     /// at the panel's right edge and grows toward COMMS; the open mask includes the panel, connector and shadows.
+    /// When `targetY` is below `anchorY` (TUI displaced above Slack), the mask reaches down to cover the curved bridge.
     static func leftGrow(panelRect rect: CGRect, windowSize: CGSize, anchorY: CGFloat,
-                         scale: CGFloat, margin: CGFloat, phase: TerminalRevealPhase) -> TerminalGrowGeometry {
+                         scale: CGFloat, margin: CGFloat, phase: TerminalRevealPhase,
+                         targetY: CGFloat? = nil) -> TerminalGrowGeometry {
         let barHeight = TerminalMetrics.barHeight * scale
         let connector = max(0, windowSize.width - rect.maxX)
+        let barMinY = min(anchorY, targetY ?? anchorY)
+        let barMaxY = max(anchorY, targetY ?? anchorY)
         let mask: CGRect
         switch phase {
         case .closed:
             mask = CGRect(x: rect.maxX, y: anchorY, width: 0, height: 0)
         case .bar:
-            mask = CGRect(x: rect.maxX, y: anchorY - barHeight / 2 - margin,
-                          width: connector + margin, height: barHeight + 2 * margin)
+            mask = CGRect(x: rect.maxX, y: barMinY - barHeight / 2 - margin,
+                          width: connector + margin, height: (barMaxY - barMinY) + barHeight + 2 * margin)
         case .open:
-            mask = CGRect(x: rect.minX - margin, y: rect.minY - margin,
-                          width: rect.width + connector + 2 * margin, height: rect.height + 2 * margin)
+            let topY = min(rect.minY, barMinY - barHeight / 2) - margin
+            let bottomY = max(rect.maxY, barMaxY + barHeight / 2) + margin
+            mask = CGRect(x: rect.minX - margin, y: topY,
+                          width: rect.width + connector + 2 * margin, height: bottomY - topY)
         }
         return TerminalGrowGeometry(mask: mask, contentOrigin: rect.origin)
     }
@@ -137,6 +152,40 @@ enum TerminalGeometry {
         let minBarY = panel.minY + (inset + TerminalRailLayout.quickTopMost) * scale + halfBar
         let maxBarY = panel.maxY - (inset + LCARSElbow.height) * scale - halfBar
         let barY = minBarY <= maxBarY ? min(max(rawBarY, minBarY), maxBarY) : panel.midY
-        return TerminalConnectorPlacement(panel: panel, barY: barY, armLength: TerminalMetrics.connector)
+        return TerminalConnectorPlacement(panel: panel, barY: barY, armLength: TerminalMetrics.connector, targetY: rawBarY)
+    }
+
+    /// The Terminal's bridge bar path in frame-local unscaled coordinates: horizontal when `targetY == barY`,
+    /// or curving smoothly down inside the 26pt corridor to meet the QUICK anchor (and Slack's line when `stacked`).
+    static func connectorPath(railX: CGFloat, inset: CGFloat, armLength: CGFloat,
+                              barY: CGFloat, targetY: CGFloat, stacked: Bool) -> CGPath {
+        let t = TerminalMetrics.barHeight
+        let half = t / 2
+        let xStart = railX - 4
+        let xEnd = railX + inset + armLength
+        let drop = targetY - barY
+        if drop < 1 {
+            return CGPath(rect: CGRect(x: xStart, y: barY - half, width: xEnd - xStart, height: t), transform: nil)
+        }
+        let corridorPad = max(0, (armLength - t) / 2)
+        let xL = railX + inset + corridorPad
+        let xR = xL + t
+        let rIn = min(corridorPad, max(0, (drop - t) / 2))
+        let rOut = min(rIn + t, drop)
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: xStart, y: barY - half))
+        p.addArc(tangent1End: CGPoint(x: xR, y: barY - half), tangent2End: CGPoint(x: xR, y: targetY - half), radius: rOut)
+        p.addArc(tangent1End: CGPoint(x: xR, y: targetY - half), tangent2End: CGPoint(x: xEnd, y: targetY - half), radius: rIn)
+        p.addLine(to: CGPoint(x: xEnd, y: targetY - half))
+        p.addLine(to: CGPoint(x: xEnd, y: targetY + half))
+        if stacked {
+            p.addLine(to: CGPoint(x: xL, y: targetY + half))
+        } else {
+            p.addArc(tangent1End: CGPoint(x: xL, y: targetY + half), tangent2End: CGPoint(x: xL, y: barY + half), radius: rOut)
+        }
+        p.addArc(tangent1End: CGPoint(x: xL, y: barY + half), tangent2End: CGPoint(x: xStart, y: barY + half), radius: rIn)
+        p.addLine(to: CGPoint(x: xStart, y: barY + half))
+        p.closeSubpath()
+        return p
     }
 }

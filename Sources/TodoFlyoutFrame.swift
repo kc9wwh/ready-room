@@ -17,6 +17,8 @@ struct TodoPanelFrame<Content: View>: View {
     var railTrailing = false
     /// The content fades in once the panel has grown, and out before it shrinks.
     var contentShown = true
+    /// Text content gets the panel's legibility halo; hosted AppKit pages (Slack) opt out.
+    var contentHalo = true
     /// The rail, elbows and bars in another color than `railCore` (COMMS colors them by state).
     var railOverride: String? = nil
     /// The top bar's segments; empty draws `title` as one segment.
@@ -28,6 +30,11 @@ struct TodoPanelFrame<Content: View>: View {
     var railPanels: [TodoRailPanel] = []
     /// The bridge's color, to match the rail panel it lands on; nil takes the frame's.
     var armHex: String? = nil
+    /// Aligns the glass/backdrop leading edge with the CLOSE cap's radius, matching TerminalPanelFrame.
+    var alignCapBackdrop = false
+    /// Extra dark shade behind the frame's gaps and interior (Slack's #12151C).
+    var backdropShadeHex: String? = nil
+    var backdropShadeOpacity: Double = 0
     /// A DOCK ▸ cap before PIN, when set (COMMS: moves her to the side panel).
     var dock: (() -> Void)? = nil
     /// A PIN toggle before the close cap, when set (COMMS).
@@ -54,21 +61,44 @@ struct TodoPanelFrame<Content: View>: View {
 
     private var framed: some View {
         let railHex = railOverride ?? theme.hexValue("railCore")
+        let alignCap = alignCapBackdrop && railTrailing
+        let leadPad = alignCap ? LCARSMetrics.capRadius : 0
+        let clickShape = UnevenRoundedRectangle(
+            topLeadingRadius: alignCap ? 0 : elbow,
+            bottomLeadingRadius: alignCap ? 0 : elbow,
+            bottomTrailingRadius: elbow,
+            topTrailingRadius: elbow
+        )
         return ZStack(alignment: .topLeading) {
+            if !cfg.glass.on, alignCap, let shadeHex = backdropShadeHex {
+                Color(hex: shadeHex)
+                    .padding(.top, bar)
+                    .padding(.bottom, bar)
+                    .padding(.leading, LCARSMetrics.capRadius)
+                    .padding(.trailing, rail)
+                    .opacity(contentShown ? 1 : 0)
+                    .animation(.easeIn(duration: 0.1).delay(contentShown ? 0.2 : 0), value: contentShown)
+                    .allowsHitTesting(false)
+            }
             // Rail, elbows, bars and arm composited first, so they cast one shadow as one shape and
             // no piece shades another where they meet.
             shell(railHex).compositingGroup().modifier(Raised())
-            content
-                .padding(.leading, railTrailing ? 8 : rail + LCARSSpec.contentInset)
-                .padding(.trailing, railTrailing ? rail + LCARSSpec.contentInset : 8)
-                .padding(.top, bar + 10).padding(.bottom, bar + 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .modifier(Halo())
-                .opacity(contentShown ? 1 : 0)
+            Group {
+                if contentHalo {
+                    content.modifier(Halo())
+                } else {
+                    content
+                }
+            }
+            .padding(.leading, railTrailing ? 8 : rail + LCARSSpec.contentInset)
+            .padding(.trailing, railTrailing ? rail + LCARSSpec.contentInset : 8)
+            .padding(.top, bar + 10).padding(.bottom, bar + 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .opacity(contentShown ? 1 : 0)
                 .animation(.easeIn(duration: 0.1).delay(contentShown ? 0.2 : 0), value: contentShown)
         }
         .background { backdrop }
-        .background(RoundedRectangle(cornerRadius: elbow).fill(clickCatcher))
+        .background { clickShape.fill(clickCatcher).padding(.leading, leadPad) }
         .foregroundColor(theme("text"))
     }
 
@@ -179,5 +209,24 @@ struct TodoPanelFrame<Content: View>: View {
     }
 
     /// The same backdrop the panel uses: glass, or the blur and tint from `layout`.
-    private var backdrop: some View { PanelBackdrop(cfg: cfg, elbow: elbow, railOnRight: railTrailing) }
+    @ViewBuilder
+    private var backdrop: some View {
+        if alignCapBackdrop && railTrailing {
+            let glass = cfg.glass.on
+            let radii = TodoGeometry.outline(railOnRight: true, elbow: elbow, cap: glass ? 0 : LCARSMetrics.capRadius)
+            let outline = UnevenRoundedRectangle(topLeadingRadius: radii.topLeading,
+                                               bottomLeadingRadius: radii.bottomLeading,
+                                               bottomTrailingRadius: radii.bottomTrailing,
+                                               topTrailingRadius: radii.topTrailing)
+            ZStack {
+                PanelBackdrop(cfg: cfg, elbow: elbow, cap: glass ? 0 : LCARSMetrics.capRadius, railOnRight: true)
+                if glass && layer != .content, let shadeHex = backdropShadeHex, backdropShadeOpacity > 0 {
+                    outline.fill(Color(hex: shadeHex).opacity(backdropShadeOpacity))
+                }
+            }
+            .padding(.leading, glass ? LCARSMetrics.capRadius : 0)
+        } else {
+            PanelBackdrop(cfg: cfg, elbow: elbow, railOnRight: railTrailing)
+        }
+    }
 }

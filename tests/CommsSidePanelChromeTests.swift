@@ -3,7 +3,7 @@ import Foundation
 
 let commsSidePanelChromeTests: [(String, () throws -> Void)] = [
     ("testRailCodesArePaddedCounts", testRailCodesArePaddedCounts),
-    ("testQuickHoldsOnlyTheTUI", testQuickHoldsOnlyTheTUI),
+    ("testQuickHoldsTUIAndSlack", testQuickHoldsTUIAndSlack),
     ("testHeaderCodeIsTheChannelClock", testHeaderCodeIsTheChannelClock),
     ("testAwayTeamsLine", testAwayTeamsLine),
     ("testSidePanelBarsMeetTheirElbows", testSidePanelBarsMeetTheirElbows),
@@ -13,6 +13,7 @@ let commsSidePanelChromeTests: [(String, () throws -> Void)] = [
     ("testWaitLineShowsTheToolAndFile", testWaitLineShowsTheToolAndFile),
     ("testLinkLabelsAreFirstWordsWithoutArrows", testLinkLabelsAreFirstWordsWithoutArrows),
     ("testQuickPillsFollowTheirSession", testQuickPillsFollowTheirSession),
+    ("testQuickBridgeWidthCoversGlassBeforeTUI", testQuickBridgeWidthCoversGlassBeforeTUI),
     ("testSysLines", testSysLines),
     ("testLogWhoLabelsMatchTheDebrief", testLogWhoLabelsMatchTheDebrief),
     ("testElbowSectionsAreTallEnoughForTheirElbows", testElbowSectionsAreTallEnoughForTheirElbows),
@@ -120,6 +121,18 @@ func testQuickPillsFollowTheirSession() {
     check(C.tuiLabel(tabs: 0) == "TUI" && C.tuiLabel(tabs: 1) == "TUI" && C.tuiLabel(tabs: 3) == "TUI 3", "tab count")
 }
 
+func testQuickBridgeWidthCoversGlassBeforeTUI() {
+    check(C.quickBridgeWidth(tui: .idle, slack: .idle, tuiWidth: 48) == nil, "no bridge when both idle")
+    check(C.quickBridgeWidth(tui: .minimized, slack: .minimized, tuiWidth: 48) == nil, "no bridge when both minimized")
+    check(C.quickBridgeWidth(tui: .open, slack: .idle, tuiWidth: 48) == 20, "TUI alone bridges into TUI only")
+    check(C.quickBridgeWidth(tui: .idle, slack: .open, tuiWidth: 48) == 68,
+          "Slack alone bridges glass before TUI, behind TUI, and into SLACK")
+    check(C.quickBridgeWidth(tui: .minimized, slack: .open, tuiWidth: 62) == 82,
+          "wide TUI tab-count pill still bridged cleanly to SLACK")
+    check(C.quickBridgeWidth(tui: .open, slack: .open, tuiWidth: 48) == 68,
+          "stacked bridges continuously through both pills")
+}
+
 func testSysLines() {
     check(C.sysLines(offline: false, hint: "⌃⌥D") == ["MLX-AUDIO ONLINE", "HOLD ⌃⌥D TO TALK"], "\(C.sysLines(offline: false, hint: "⌃⌥D"))")
     check(C.sysLines(offline: false, hint: nil) == ["MLX-AUDIO ONLINE", "CLICK TALK TO TALK"], "no hotkey")
@@ -166,6 +179,8 @@ func testSlackUnreadFromTitle() {
     check(C.slackUnread(fromTitle: "Unreads | Fleet | Slack") == 0, "the Unreads view with no badge is caught up")
     check(C.slackUnread(fromTitle: "Unreads (5) | Fleet | Slack") == 5, "a count anywhere in the title, not only a prefix")
     check(C.slackUnread(fromTitle: "Home | Fleet | Slack") == nil, "the Home title carries no count")
+    check(C.slackUnread(fromTitle: "Unread Messages - Fleet - Slack") == 0, "the Unreads view title with no asterisk is caught up")
+    check(C.slackUnread(fromTitle: "* Unread Messages - Fleet - Slack") == nil, "the asterisk means unreads exist, count unknown")
     check(C.slackUnread(fromTitle: "#general | Fleet | Slack") == nil, "a plain channel title says nothing")
     check(C.slackUnread(fromTitle: "Sign in | Slack") == nil, "the sign-in page has no count")
     check(C.slackUnread(fromTitle: "(abc) Unreads") == nil, "a malformed badge is not zero")
@@ -212,10 +227,12 @@ func testSlackConfigLoading() {
     check(!off.slack.enabled, "slack.enabled false parses")
 }
 
-/// The shell tabs replaced QUICK's CLAUDE, GEMINI and OPEN CODE pills: QUICK keeps only TUI.
-func testQuickHoldsOnlyTheTUI() throws {
+/// QUICK holds the TUI and SLACK pills only: the shell tabs replaced QUICK's CLAUDE, GEMINI and OPEN
+/// CODE launchers, and Slack joins as a dock tab, not a launcher.
+func testQuickHoldsTUIAndSlack() throws {
     let quick = try String(contentsOfFile: "Sources/CommsSidePanelQuick.swift", encoding: .utf8)
     for name in ["CLAUDE", "GEMINI", "OPEN CODE", "CommsQuickLauncher"] {
         check(!quick.contains(name), "QUICK has no \(name)")
     }
+    check(quick.contains("\"SLACK\""), "QUICK holds a SLACK pill")
 }

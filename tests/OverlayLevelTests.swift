@@ -4,9 +4,15 @@ let overlayLevelTests: [(String, () throws -> Void)] = [
     ("testOverlayLevelRaisesOnlyWhenFloatingStarts", testOverlayLevelRaisesOnlyWhenFloatingStarts),
     ("testOverlayLevelDropsOnceHidden", testOverlayLevelDropsOnceHidden),
     ("testPinnedTerminalFloatsWhileUnfocused", testPinnedTerminalFloatsWhileUnfocused),
+    ("testSharedSlotLeavesOtherPanesOpen", testSharedSlotLeavesOtherPanesOpen),
 ]
 
 private typealias D = OverlayLevel.Decision
+
+func testSharedSlotLeavesOtherPanesOpen() {
+    check(FlyoutSlot.displacesCurrent(exclusive: true), "ordinary flyouts still replace one another")
+    check(!FlyoutSlot.displacesCurrent(exclusive: false), "Slack and the TUI stack instead of displacing each other")
+}
 
 func testOverlayLevelFloatsWhileFocusedOrAsked() {
     let open = { (focused: Bool, floats: Bool) in

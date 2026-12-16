@@ -133,6 +133,7 @@ func demoModel() -> Model {
     m.slack.todos = 13
     m.slack.topChannel = "#help-customers"
     m.slack.topChannelCount = 3
+    m.slack.loaded = true
     return m
 }
 
@@ -351,7 +352,7 @@ struct SidePanelScene: View {
     var daxPanel: DaxPanelModel? = nil
 
     static let width: CGFloat = 1728, height: CGFloat = 1117, menuBar: CGFloat = 37
-    @MainActor private static let demoSpecs = SystemSpecsModel(preview: .demo)
+    @MainActor static let demoSpecs = SystemSpecsModel(preview: .demo)
 
     var body: some View {
         let visible = CGRect(x: 0, y: 0, width: Self.width, height: Self.height - Self.menuBar)
@@ -542,6 +543,12 @@ MainActor.assumeIsolated {
                     width: TerminalFlyoutOfflineScene.size.width,
                     height: TerminalFlyoutOfflineScene.size.height, crop: TerminalFlyoutOfflineScene.size.height, scale: 2,
                     to: "\(out)/comms-terminal-flyout.png")
+    renderComposite(base: SlackDockOfflineScene(model: model, layer: .underlay),
+                    top: SlackDockOfflineScene(model: model),
+                    width: SlackDockOfflineScene.size.width,
+                    height: SlackDockOfflineScene.size.height, crop: SlackDockOfflineScene.size.height, scale: 2,
+                    to: "\(out)/comms-slack-dock.png")
+    renderQuickStackScenes(model: model, spectrum: spectrum, opened: opened, out: out)
     try? FileManager.default.removeItem(at: scratch)
 }
 
@@ -841,6 +848,134 @@ func renderOpsScenes(model: Model, spectrum: SpectrumMonitor, opened: Date, out:
         fields: fields, checklist: briefChecks, items: briefItems, links: briefLinks), pinned: true)
     renderOps("ops-brief", model: model, spectrum: spectrum, opened: opened, missions: missions,
               state: .speaking, dax: brief, out: out)
+}
+
+/// Full-desktop stacked (TUI + Slack + DAX side panel) and Slack-only scenes for verifying the curved
+/// stacked redline, continuous QUICK bridge over glass, and flush Slack wrapping.
+struct QuickStackScene: View {
+    static let width: CGFloat = 1728, height: CGFloat = 1440, menuBar: CGFloat = 37
+
+    let model: Model
+    let comms: CommsModel
+    let sideState: CommsSidePanelState
+    let viz: VizDriver
+    let winFrame: CGRect
+    let panelFrame: CGRect
+    let slackState: SlackDockState
+    let termState: TerminalFlyoutState?
+    let tabs: TerminalTabsModel
+    var layer = GlassLayer.content
+
+    var body: some View {
+        let debrief = DebriefModel(missions: quietMissions, speech: SilentSpeech(),
+                                   voiceFor: { _ in SilentSpeech() }, recorder: SilentRecorder(),
+                                   player: SilentPlayer(), otherVoiceBusy: { false })
+        ZStack(alignment: .topLeading) {
+            if layer == .underlay {
+                LinearGradient(colors: [Color(hex: "#101828"), Color(hex: "#1E3A4C")],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            } else {
+                Color.clear
+            }
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                SlackDockRoot(model: model, slack: model.slack, state: slackState, layer: layer,
+                              offlineContent: AnyView(SlackOfflineMockView()))
+                if let termState {
+                    TerminalFlyoutRoot(model: model, state: termState, tabs: tabs, layer: layer)
+                }
+            }
+            .frame(width: winFrame.width, height: winFrame.height, alignment: .topLeading)
+            .clipped()
+            .offset(x: winFrame.minX, y: Self.height - winFrame.maxY)
+            CommsSidePanelRoot(model: model, comms: comms, state: sideState, viz: viz,
+                               missions: quietMissions, debrief: debrief,
+                               specs: SidePanelScene.demoSpecs, layer: layer)
+                .frame(width: panelFrame.width, height: panelFrame.height, alignment: .topLeading)
+                .clipped()
+                .offset(x: panelFrame.minX, y: Self.height - panelFrame.maxY)
+        }
+        .frame(width: Self.width, height: Self.height, alignment: .topLeading)
+    }
+}
+
+@MainActor
+func renderQuickStackScenes(model: Model, spectrum: SpectrumMonitor, opened: Date, out: String) {
+    let visible = CGRect(x: 0, y: 0, width: QuickStackScene.width,
+                         height: QuickStackScene.height - QuickStackScene.menuBar)
+    let panel = CommsSidePanelMetrics.frame(in: visible, scale: 1)
+    let win = TerminalGeometry.coverLeftFrame(commsPanel: panel, visible: visible, bottom: panel.minY)
+    let comms = demoComms()
+    comms.config.display = .panel
+    comms.stage(.standby, exchanges: [], channelOpened: opened)
+    let viz = VizDriver(comms: comms, spectrum: spectrum)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    viz.showStill(panelFrame(.standby))
+
+    let sideState = CommsSidePanelState()
+    sideState.revealed = true
+    sideState.phase = .open
+    sideState.onScreen = true
+
+    // Measure the real QUICK anchor from CommsSidePanelRoot before laying out the panes.
+    let probeDebrief = DebriefModel(missions: quietMissions, speech: SilentSpeech(),
+                                    voiceFor: { _ in SilentSpeech() }, recorder: SilentRecorder(),
+                                    player: SilentPlayer(), otherVoiceBusy: { false })
+    let probeView = CommsSidePanelRoot(model: model, comms: comms, state: sideState, viz: viz,
+                                       missions: quietMissions, debrief: probeDebrief,
+                                       specs: SidePanelScene.demoSpecs, layer: .content)
+        .frame(width: panel.width, height: panel.height)
+    let host = NSHostingView(rootView: probeView)
+    host.frame = CGRect(origin: .zero, size: panel.size)
+    let probeWin = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+    probeWin.contentView = host
+    for _ in 0..<3 {
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    }
+
+    let anchorY = sideState.tuiAnchorY.map { panel.maxY - $0 } ?? panel.midY
+    let slackFrame = SlackDockGeometry.dockFrame(panel: panel, visible: visible, scale: 1, columnMaxX: nil)
+    let slackState = SlackDockState()
+    slackState.phase = .open
+    slackState.scale = 1
+    slackState.anchorY = win.maxY - anchorY
+    slackState.panelRect = CGRect(x: slackFrame.minX - win.minX, y: win.maxY - slackFrame.maxY,
+                                  width: slackFrame.width, height: slackFrame.height)
+
+    let tabs = TerminalOfflineSessions.tabs(1) { TerminalDemo.loadGitopsDryRun($0) }
+    let bottomLimit = slackFrame.maxY + SlackDockMetrics.gap
+    let termFrame = TerminalGeometry.terminalPanel(commsPanel: panel, visible: visible, scale: 1,
+                                                   anchorY: anchorY, columnMaxX: nil, inset: 0,
+                                                   bottomLimit: bottomLimit)
+    let placement = TerminalGeometry.connectorPlacement(panelScreenRect: termFrame, windowFrame: win,
+                                                        anchorY: anchorY, scale: 1, inset: 0)
+    let termState = TerminalFlyoutState()
+    termState.phase = .open
+    termState.scale = 1
+    termState.anchorY = placement.barY
+    termState.targetY = placement.targetY
+    termState.stackedWithSlack = true
+    termState.panelRect = placement.panel
+
+    for (name, showTerm, tuiStatus) in [
+        ("comms-stacked-quick", true, QuickTerminalStatus.open),
+        ("comms-slack-only-quick", false, QuickTerminalStatus.idle),
+    ] {
+        sideState.quickSlack = .open
+        sideState.quickTerminal = tuiStatus
+        sideState.quickTerminalTabs = showTerm ? 1 : 0
+        renderComposite(
+            base: QuickStackScene(model: model, comms: comms, sideState: sideState, viz: viz,
+                                  winFrame: win, panelFrame: panel, slackState: slackState,
+                                  termState: showTerm ? termState : nil, tabs: tabs, layer: .underlay),
+            top: QuickStackScene(model: model, comms: comms, sideState: sideState, viz: viz,
+                                 winFrame: win, panelFrame: panel, slackState: slackState,
+                                 termState: showTerm ? termState : nil, tabs: tabs, layer: .content),
+            width: QuickStackScene.width, height: QuickStackScene.height,
+            crop: QuickStackScene.height, scale: 2, to: "\(out)/\(name).png"
+        )
+    }
 }
 
 /// One ops render: side panel and ops sub-panel over the stand-in wallpaper.

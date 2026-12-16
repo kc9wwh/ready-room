@@ -114,6 +114,9 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
     }
     /// Another flyout opened: the owner should close (or hide) its own.
     var onDisplaced: (() -> Void)?
+    /// Ordinary flyouts replace the current one. Stacked panes (Slack under the TUI) opt out, so opening
+    /// one neither closes the other nor becomes the pane later exclusive flyouts displace.
+    var exclusive = true
     /// Float over other apps even without the keyboard (COMMS during a turn, which never takes focus).
     var floatsUnfocused = false {
         didSet { if floatsUnfocused != oldValue { updateLevel() } }
@@ -135,8 +138,10 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
     /// Shows the window and plays the bar, then the grow; `grown` runs once the panel is out (at once if it
     /// already was). With `focus`, the flyout takes the keyboard.
     func open(focus: Bool, grown: (() -> Void)? = nil) {
-        if let other = Self.current, other !== self { other.onDisplaced?() }
-        Self.current = self
+        if FlyoutSlot.displacesCurrent(exclusive: exclusive) {
+            if let other = Self.current, other !== self { other.onDisplaced?() }
+            Self.current = self
+        }
         closing?.cancel()
         closing = nil
         if isOpen {
@@ -199,9 +204,10 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
     }
 
     /// Sizes the window from the screen's left edge to the COMMS panel's left edge, top to bottom.
+    /// `bottom` includes a bottom-aligned pane's margin below the visible frame (Slack's bottom bar).
     @discardableResult
-    func coverLeft(of commsPanel: CGRect, on screen: NSScreen) -> CGRect {
-        let win = TerminalGeometry.coverLeftFrame(commsPanel: commsPanel, visible: screen.visibleFrame)
+    func coverLeft(of commsPanel: CGRect, on screen: NSScreen, bottom: CGFloat? = nil) -> CGRect {
+        let win = TerminalGeometry.coverLeftFrame(commsPanel: commsPanel, visible: screen.visibleFrame, bottom: bottom)
         panel.setFrame(win, display: true)
         underlay.setFrame(win, display: true)
         return win

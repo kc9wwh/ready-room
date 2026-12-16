@@ -3,6 +3,7 @@ import Foundation
 
 let terminalGeometryTests: [(String, () throws -> Void)] = [
     ("testCoverLeftFrame", testCoverLeftFrame),
+    ("testCoverLeftIncludesPanelBottom", testCoverLeftIncludesPanelBottom),
     ("testPanelStaysLeftOfComms", testPanelStaysLeftOfComms),
     ("testPanelInsideBounds", testPanelInsideBounds),
     ("testScaling", testScaling),
@@ -13,20 +14,40 @@ let terminalGeometryTests: [(String, () throws -> Void)] = [
     ("testLeftGrowClosedRevealsNothing", testLeftGrowClosedRevealsNothing),
     ("testLeftGrowBarRevealsRightConnector", testLeftGrowBarRevealsRightConnector),
     ("testLeftGrowOpenRevealsPanelAndShadow", testLeftGrowOpenRevealsPanelAndShadow),
+    ("testLeftGrowCoversCurvedConnector", testLeftGrowCoversCurvedConnector),
     ("testLeftGrowMaskAndContentShareOrigin", testLeftGrowMaskAndContentShareOrigin),
     ("testPanelAvoidsLeftColumn", testPanelAvoidsLeftColumn),
     ("testTerminalContentRectMatchesFrameInsets", testTerminalContentRectMatchesFrameInsets),
     ("testConnectorPlacementUsesTopLeftWindowCoordinates", testConnectorPlacementUsesTopLeftWindowCoordinates),
+    ("testConnectorPlacementReportsTargetY", testConnectorPlacementReportsTargetY),
+    ("testConnectorPathStraightAndCurved", testConnectorPathStraightAndCurved),
     ("testViewportRectScalesWithPanel", testViewportRectScalesWithPanel),
     ("testRailPanelsStackUnderTopElbow", testRailPanelsStackUnderTopElbow),
     ("testBridgeLandsOnQuickPanel", testBridgeLandsOnQuickPanel),
     ("testPanelAnchorsAtBridge", testPanelAnchorsAtBridge),
     ("testConnectorPlacementClearsBottomSeamAndElbows", testConnectorPlacementClearsBottomSeamAndElbows),
+    ("testPanelRespectsBottomLimit", testPanelRespectsBottomLimit),
 ]
 
 private let screen = CGRect(x: 0, y: 0, width: 1920, height: 1080)
 private let visible = CGRect(x: 0, y: 0, width: 1920, height: 1055)
 private let comms = CGRect(x: 1546, y: 14, width: 360, height: 1027)
+
+func testCoverLeftIncludesPanelBottom() {
+    let menuVisible = CGRect(x: 0, y: 30, width: 1920, height: 1025)
+    let frame = TerminalGeometry.coverLeftFrame(commsPanel: comms, visible: menuVisible, bottom: comms.minY)
+    check(frame.minY == comms.minY, "window includes the panel's bottom margin: \(frame.minY)")
+    check(frame.maxY == menuVisible.maxY, "top unchanged")
+    check(frame.height == menuVisible.maxY - comms.minY, "height grows by the bottom margin")
+}
+
+func testPanelRespectsBottomLimit() {
+    let panel = TerminalGeometry.terminalPanel(commsPanel: comms, visible: visible, scale: 1, anchorY: 500,
+                                               bottomLimit: 800)
+    check(panel.minY >= 800, "panel bottom stays at or above the limit: \(panel.minY)")
+    check(panel.maxY <= visible.maxY, "top inside")
+    check(panel.height < TerminalMetrics.defaultSize.height, "shrunk to fit above the limit: \(panel.height)")
+}
 
 func testCoverLeftFrame() {
     let frame = TerminalGeometry.coverLeftFrame(commsPanel: comms, visible: visible)
@@ -123,6 +144,31 @@ func testLeftGrowOpenRevealsPanelAndShadow() {
     check(mask.maxX == growWindow.width + growMargin, "open mask reaches the right edge of the left-covering window")
 }
 
+func testLeftGrowCoversCurvedConnector() {
+    let defaultMask = TerminalGeometry.leftGrow(panelRect: growRect, windowSize: growWindow, anchorY: growAnchor,
+                                                scale: 1, margin: growMargin, phase: .open, targetY: nil).mask
+    check(defaultMask == leftGrow(.open).mask, "nil targetY matches standard open mask")
+
+    let sameMask = TerminalGeometry.leftGrow(panelRect: growRect, windowSize: growWindow, anchorY: growAnchor,
+                                             scale: 1, margin: growMargin, phase: .open, targetY: growAnchor).mask
+    check(sameMask == leftGrow(.open).mask, "equal targetY matches standard open mask")
+
+    let lowTarget: CGFloat = 950
+    let barMask = TerminalGeometry.leftGrow(panelRect: growRect, windowSize: growWindow, anchorY: growAnchor,
+                                            scale: 1, margin: growMargin, phase: .bar, targetY: lowTarget).mask
+    let half = TerminalMetrics.barHeight / 2
+    check(barMask.minX == growRect.maxX, "curved bar mask starts at panel right edge")
+    check(barMask.maxX == growWindow.width + growMargin, "curved bar mask reaches COMMS plus margin")
+    check(barMask.minY == growAnchor - half - growMargin, "curved bar mask starts at anchorY: \(barMask.minY)")
+    check(barMask.maxY == lowTarget + half + growMargin, "curved bar mask extends down to targetY: \(barMask.maxY)")
+
+    let openMask = TerminalGeometry.leftGrow(panelRect: growRect, windowSize: growWindow, anchorY: growAnchor,
+                                             scale: 1, margin: growMargin, phase: .open, targetY: lowTarget).mask
+    check(openMask.minY == growRect.minY - growMargin, "open mask keeps panel top margin: \(openMask.minY)")
+    check(openMask.maxY == max(growRect.maxY, lowTarget + half) + growMargin,
+          "open mask extends down to cover curved connector: \(openMask.maxY)")
+}
+
 func testLeftGrowMaskAndContentShareOrigin() {
     let geometry = leftGrow(.open)
     check(geometry.contentOrigin == growRect.origin, "content is placed at the panel's top-left window origin")
@@ -212,6 +258,58 @@ func testConnectorPlacementUsesTopLeftWindowCoordinates() {
     check(placement.panel.origin == CGPoint(x: growRect.minX - window.minX, y: window.maxY - growRect.maxY),
           "panel origin converts from bottom-left screen coordinates to top-left window coordinates")
     check(placement.barY == window.maxY - 390, "an anchor on the quick panel uses the same top-left conversion")
+}
+
+func testConnectorPlacementReportsTargetY() {
+    let window = TerminalGeometry.coverLeftFrame(commsPanel: comms, visible: visible)
+    // When TUI is not displaced, targetY equals barY.
+    let unpushedPanel = TerminalGeometry.terminalPanel(commsPanel: comms, visible: visible, scale: 1, anchorY: 500)
+    let normal = TerminalGeometry.connectorPlacement(panelScreenRect: unpushedPanel, windowFrame: window, anchorY: 500)
+    check(abs(normal.targetY - normal.barY) < 0.001, "when not displaced, targetY == barY: \(normal)")
+
+    // When bottomLimit pushes TUI above anchorY, barY clamps onto QUICK panel while targetY stays at anchorY.
+    let lowAnchor: CGFloat = 120
+    let pushedPanel = TerminalGeometry.terminalPanel(commsPanel: comms, visible: visible, scale: 1, anchorY: lowAnchor,
+                                                     bottomLimit: 450)
+    let displaced = TerminalGeometry.connectorPlacement(panelScreenRect: pushedPanel, windowFrame: window, anchorY: lowAnchor)
+    let expectedTargetY = window.maxY - lowAnchor
+    check(abs(displaced.targetY - expectedTargetY) < 0.001, "targetY tracks anchorY in top-left coords: \(displaced.targetY)")
+    check(displaced.targetY > displaced.barY, "targetY is below clamped barY when TUI is pushed up: \(displaced)")
+}
+
+func testConnectorPathStraightAndCurved() {
+    let railX: CGFloat = 1104
+    let armLength: CGFloat = TerminalMetrics.connector
+    let barY: CGFloat = 480
+    let straight = TerminalGeometry.connectorPath(railX: railX, inset: 0, armLength: armLength,
+                                                  barY: barY, targetY: barY, stacked: false)
+    let straightBox = straight.boundingBoxOfPath
+    check(abs(straightBox.height - TerminalMetrics.barHeight) < 0.01,
+          "straight path height equals bridgeHeight: \(straightBox)")
+    check(abs(straightBox.minX - (railX - 4)) < 0.01 && abs(straightBox.maxX - (railX + armLength)) < 0.01,
+          "straight path spans rail-4 to rail+armLength: \(straightBox)")
+
+    let targetY: CGFloat = 1200
+    for stacked in [true, false] {
+        let curved = TerminalGeometry.connectorPath(railX: railX, inset: 0, armLength: armLength,
+                                                    barY: barY, targetY: targetY, stacked: stacked)
+        let box = curved.boundingBoxOfPath
+        check(abs(box.minX - (railX - 4)) < 0.1, "curved minX at rail - 4 (stacked=\(stacked)): \(box)")
+        check(abs(box.maxX - (railX + armLength)) < 0.1, "curved maxX at rail + armLength (stacked=\(stacked)): \(box)")
+        check(abs(box.minY - (barY - 7)) < 0.1, "curved minY at barY - 7 (stacked=\(stacked)): \(box)")
+        check(abs(box.maxY - (targetY + 7)) < 0.1, "curved maxY at targetY + 7 (stacked=\(stacked)): \(box)")
+
+        let midY = (barY + targetY) / 2
+        check(curved.contains(CGPoint(x: railX + 13, y: midY)), "mid-shaft centered in 26pt corridor")
+        check(!curved.contains(CGPoint(x: railX + 3, y: midY)), "clears Slack rail by 6pt on left")
+        check(!curved.contains(CGPoint(x: railX + 23, y: midY)), "clears DAX glass by 6pt on right")
+        check(curved.contains(CGPoint(x: railX + 25, y: targetY)), "bottom junction reaches DAX edge")
+        if stacked {
+            check(curved.contains(CGPoint(x: railX + 7, y: targetY + 6)), "stacked bottom stays flat to join Slack")
+        } else {
+            check(!curved.contains(CGPoint(x: railX + 7, y: targetY + 6)), "unstacked bottom curves smoothly")
+        }
+    }
 }
 
 func testViewportRectScalesWithPanel() {

@@ -1,12 +1,13 @@
 import AppKit
 import Foundation
+import SwiftUI
 import WebKit
 import os
 
 /// The Slack readout's data: a Slack Web page whose title carries the unread count and whose sidebar
-/// badges the scrape reads. It sits visible until boot reaches a terminal state (the sign-in wall, or
-/// a known count) — hidden, Slack stalls mid-boot — then hides; the SIGN IN pill brings it back for
-/// sign-in. The docked pane that reuses this page is a later step.
+/// badges the scrape reads. It boots visible in the dock window until a terminal state (the sign-in
+/// wall, or a known count) — hidden, Slack stalls mid-boot — then the dock closes back to the hidden
+/// probe window that hosts the page between dock sessions. The SLACK pill reopens the same page.
 @MainActor
 final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
     @Published var enabled = false
@@ -17,20 +18,36 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     @Published var todos: Int?
     @Published var topChannel: String?
     @Published var topChannelCount: Int?
+    /// The page has loaded at least once: the dock exists in the background even when it is not out.
+    @Published var loaded = false
+    @Published var dockOpen = false
+    /// Boot reached a terminal state and the auto-opened boot dock closed itself.
+    @Published private(set) var booting = false
+    /// The dock is up only as the boot surface; a user pill tap during boot claims it (see controller).
+    @Published private(set) var bootDockAuto = false
+    /// The dock closed (by its CLOSE pill, a tab switch, or shutdown): the owner re-syncs the pill and the TUI.
+    var onDockClose: (() -> Void)?
+    /// The dock window gained or lost key focus: the owner re-checks side panel float.
+    var onDockFocusChange: ((Bool) -> Void)?
+    var dockFocused: Bool { dockPane?.isFocused ?? false }
 
     private var window: NSWindow?
+    private var dockPane: SlackDockWindow?
     private var webView: WKWebView?
+    /// The one page, hosted by the dock's NSViewRepresentable while it is open.
+    var pageForDock: WKWebView? { webView }
     private var titleWatch: NSKeyValueObservation?
     private var scrapeTimer: Timer?
     private var running = false
+    private var zoom: CGFloat = 1.0
     private let log = Logger(subsystem: "com.github.kc9wwh.ready-room", category: "slack")
     private var lastLoggedState = ""
-    /// True from load until the app boots (or hits the sign-in wall); the window stays up until then.
-    private var booting = false
 
     /// Starts (or, with enabled off, stops) the hidden page. Called from Model.start and on config edits.
-    func start(enabled: Bool) {
+    func start(enabled: Bool, zoom: Double = 1.0) {
         self.enabled = enabled
+        self.zoom = CGFloat(zoom)
+        webView?.pageZoom = self.zoom
         guard enabled else { stop(); return }
         guard !running else { return }
         running = true
@@ -40,29 +57,33 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         win.title = "Slack"
         win.isReleasedWhenClosed = false
         win.delegate = self
-        win.contentView = web
+        let container = NSView(frame: win.contentLayoutRect)
+        win.contentView = container
+        container.addSubview(web)
+        web.frame = container.bounds
+        web.autoresizingMask = [.width, .height]
         window = win
-        // Visible until the app boots: a hidden Slack page loads its shell and stalls there, booting
-        // nothing. Floating, so other windows cannot occlude it back into hiding.
+        // The page loads here hidden and stalls at its shell until the controller fronts the dock as
+        // the boot surface (its $booting watch, moments later) — the titled probe window never shows.
         booting = true
-        win.level = OverlayLevel.floating.windowLevel
-        if let visible = NSScreen.main?.visibleFrame {
-            let size = NSSize(width: min(1100, visible.width), height: min(750, visible.height))
-            win.setFrame(NSRect(x: visible.minX + 14, y: visible.minY + 14,
-                                width: size.width, height: size.height), display: false)
-        }
-        win.orderFrontRegardless()
         web.load(URLRequest(url: SlackWeb.clientURL))
         scrapeTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             DispatchQueue.main.async { self?.scrape() }
         }
     }
 
+    func shutdown() {
+        closeDock()
+        stop()
+    }
+
     private func stop() {
+        if dockOpen { closeDock() }
         scrapeTimer?.invalidate()
         scrapeTimer = nil
         running = false
         booting = false
+        bootDockAuto = false
         needsSignIn = false
         unread = nil
         mentions = nil
@@ -70,25 +91,74 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         todos = nil
         topChannel = nil
         topChannelCount = nil
+        loaded = false
         if let webView, let blank = URL(string: "about:blank") {
             webView.load(URLRequest(url: blank))
         }
         window?.orderOut(nil)
     }
 
-    /// Brings the hidden page forward so Slack can be signed into; closing it keeps the page loaded.
-    func showSignIn() {
-        guard let window else { return }
-        window.center()
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
+    /// Creates the shared R2 pop-out once the COMMS controller and its screen exist. Renders never call this.
+    func prepareDock(model: Model) {
+        if dockPane == nil {
+            let pane = SlackDockWindow(model: model, slack: self)
+            pane.onFocusChange = { [weak self] focused in self?.onDockFocusChange?(focused) }
+            dockPane = pane
+        }
+    }
+
+    /// Opens the dock: the frame's NSViewRepresentable re-hosts the probe page and takes the keyboard.
+    /// The pane is nonexclusive, so the TUI stays open above it.
+    func openDock(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
+        guard webView != nil, let dockPane else { return }
+        dockOpen = true
+        dockPane.open(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen)
+    }
+
+    /// Opens the dock purely as the boot surface: it closes itself at the terminal state unless the
+    /// user claims it first (markDockUserOpened, from the SLACK pill during boot).
+    func openDockForBoot(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
+        bootDockAuto = true
+        openDock(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen)
+    }
+
+    /// The user took the boot dock: keep it open past the terminal state like any pill-opened dock.
+    func markDockUserOpened() {
+        bootDockAuto = false
+    }
+
+    /// Re-places the dock while it is out (screen, scale or panel moves).
+    func placeDock(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
+        guard dockOpen else { return }
+        dockPane?.relayout(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen)
+    }
+
+    /// Closes the dock with the shared shrink animation, then returns the page to the hidden probe.
+    func closeDock() {
+        bootDockAuto = false
+        guard dockOpen else { return }
+        dockOpen = false
+        dockPane?.close { [weak self] in self?.returnPageToProbe() }
+        onDockClose?()
+    }
+
+    private func returnPageToProbe() {
+        guard !dockOpen, let webView, let container = window?.contentView, webView.superview !== container else { return }
+        webView.removeFromSuperview()
+        container.addSubview(webView)
+        webView.frame = container.bounds
+        webView.autoresizingMask = [.width, .height]
     }
 
     private func makeWebView() -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
+        let wrap = WKUserScript(source: SlackWeb.wrapScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        config.userContentController.addUserScript(wrap)
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1100, height: 750), configuration: config)
+        web.pageZoom = zoom
+        web.underPageBackgroundColor = NSColor(Color(hex: "#12151C"))
         web.customUserAgent = WebUserAgent.current
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -104,6 +174,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     }
 
     private func updateFromPage(title: String, url: String) {
+        if !title.isEmpty || !url.isEmpty { loaded = true }
         needsSignIn = CommsSidePanelChrome.slackNeedsSignIn(url: url, title: title)
         if let count = CommsSidePanelChrome.slackUnread(fromTitle: title) { unread = count }
         let state = "\(title)|\(url)"
@@ -112,12 +183,17 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
             let signIn = needsSignIn, count = unread
             log.notice("slack page title=\(title, privacy: .public) url=\(url, privacy: .public) needsSignIn=\(signIn) unread=\(String(describing: count))")
         }
-        // Only terminal states hide the boot window. A merely changed title is mid-boot: hiding then
-        // re-stalls the page (hidden pages stop progressing), so booted-but-countless stays up until
-        // the scrape or a later title lands a count, or the user closes it.
+        // Only terminal states end boot. A merely changed title is mid-boot: hiding then re-stalls
+        // the page (hidden pages stop progressing), so booted-but-countless stays up until the scrape
+        // or a later title lands a count, or the user closes it. The boot dock closes itself; a
+        // user-opened dock stays.
         if booting, needsSignIn || unread != nil {
             booting = false
-            window?.orderOut(nil)
+            if bootDockAuto {
+                closeDock()
+            } else if !dockOpen {
+                window?.orderOut(nil)
+            }
         }
     }
 
@@ -132,7 +208,15 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
             topChannel = got.top?.name
             topChannelCount = got.top?.count
             if let total = got.unread { unread = total }
+            // The Unreads header's own tally beats the sidebar-row sum when it is on the page.
+            if let fresh = got.newMessages { unread = fresh }
             log.debug("slack scrape unread=\(String(describing: got.unread)) activity=\(String(describing: got.activity)) todos=\(String(describing: got.todos)) top=\(got.top?.name ?? "-", privacy: .public) \(got.top?.count ?? 0)")
+            let badges = (got.badges ?? []).joined(separator: " § ")
+            let ulabels = (got.ulabels ?? []).joined(separator: " § ")
+            log.debug("slack badges=\(badges, privacy: .public)")
+            log.debug("slack ulabels=\(ulabels, privacy: .public)")
+            let heads = (got.heads ?? []).joined(separator: " § ")
+            log.debug("slack heads=\(heads, privacy: .public)")
             // The tick re-reads the page's own title and URL, so a boot redirect whose navigation
             // events were missed still lands on the right readout state within one tick.
             if let title = got.title { updateFromPage(title: title, url: got.url ?? "") }
@@ -150,10 +234,11 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         if unread == nil { needsSignIn = true }
     }
 
-    /// Closing the sign-in window only hides it: the page stays loaded behind the readout. Closing
-    /// during boot ends boot mode — the user took the window, later counts just land in the readout.
+    /// Closing the probe window only hides it: the page stays loaded behind the readout. Closing during
+    /// boot ends boot mode — the user took the window, later counts just land in the readout.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         booting = false
+        bootDockAuto = false
         sender.orderOut(nil)
         return false
     }
@@ -174,6 +259,11 @@ private struct SlackScrape: Codable {
     var todos: Int?
     var mentions: Int?
     var top: Top?
+    // (channel rows are summed into `unread` in the page; the pane itself shows the channels)
+    var badges: [String]?
+    var ulabels: [String]?
+    var newMessages: Int?
+    var heads: [String]?
 
     struct Top: Codable {
         var name: String
@@ -183,6 +273,17 @@ private struct SlackScrape: Codable {
 
 enum SlackWeb {
     static let clientURL = URL(string: "https://app.slack.com/client")!
+
+    /// Shifts Slack's top-right toolbar controls (? help, AI button) left of the frame's 44pt inner elbow curve.
+    static let wrapScript = """
+    (() => {
+      if (document.getElementById('ready-room-wrap')) return;
+      const style = document.createElement('style');
+      style.id = 'ready-room-wrap';
+      style.textContent = '.p-ia4_top_nav__right_container, .p-top_nav__right { padding-right: 28px !important; }';
+      (document.head || document.documentElement).appendChild(style);
+    })();
+    """
 
     /// Sidebar badges by their aria-labels, and the busiest unread row. Best effort: a label Slack
     /// renames just reads as unknown, never as a wrong count.
@@ -196,7 +297,7 @@ enum SlackWeb {
         return m ? parseInt(m[1].replace(/,/g, ''), 10) : null;
       };
       const rows = [];
-      const nav = /^(unreads?|home|activity|to-?dos|saved|recap|drafts|starred|agent sessions)\\b/i;
+      const nav = /^(unreads?|home|activity|to-?dos|saved|recap|drafts|starred|agent sessions|all conversations|all)\\b/i;
       labels.forEach((el) => {
         const a = el.getAttribute('aria-label') || '';
         if (!/unread/i.test(a)) return;
@@ -216,7 +317,14 @@ enum SlackWeb {
         activity: badge(/activity/i),
         todos: badge(/to-?dos/i),
         mentions: tagged.length ? tagged.length : null,
-        top: rows[0] || null
+        top: rows[0] || null,
+        badges: [...document.querySelectorAll('[class*=badge]')].slice(0, 24)
+          .map((e) => ((e.getAttribute('aria-label') || '') + '::' + (e.textContent || '').trim()).slice(0, 70)),
+        ulabels: labels.filter((e) => /unread|mention/i.test(e.getAttribute('aria-label') || '')).slice(0, 24)
+          .map((e) => (e.getAttribute('aria-label') || '').slice(0, 90)),
+        newMessages: (() => { const m = (document.body?.innerText || '').match(/(\\d[\\d,]*)\\s+new messages?/i); return m ? parseInt(m[1].replace(/,/g, ''), 10) : null; })(),
+        heads: [...document.querySelectorAll('h1, h2, h3')].slice(0, 10)
+          .map((e) => (e.textContent || '').trim().slice(0, 60))
       });
     })()
     """

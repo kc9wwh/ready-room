@@ -12,8 +12,8 @@ final class Model: ObservableObject {
     @Published var cfg = AppConfig.load() {
         didSet {
             if cfg.media != oldValue.media { animateMedia(to: cfg.media) }
-            if started, cfg.slack.enabled != oldValue.slack.enabled {
-                slack.start(enabled: cfg.slack.enabled)
+            if started, cfg.slack != oldValue.slack {
+                slack.start(enabled: cfg.slack.enabled, zoom: cfg.slack.zoom)
             }
             if cfg.claudeSource != oldValue.claudeSource {
                 claudeGeneration += 1
@@ -95,7 +95,7 @@ final class Model: ObservableObject {
 
     func start() {
         started = true
-        slack.start(enabled: cfg.slack.enabled)
+        slack.start(enabled: cfg.slack.enabled, zoom: cfg.slack.zoom)
         // The panel shows the store's warning line, so redraw when the store changes.
         todosWatch = todos.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         calendarStatus = calendar.status
