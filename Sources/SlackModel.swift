@@ -4,10 +4,11 @@ import SwiftUI
 import WebKit
 import os
 
-/// The Slack readout's data: a Slack Web page whose counts API gives the unread count, and whose
-/// sidebar badges the scrape reads (and falls back on). It boots visible in the dock window until a terminal state (the sign-in
-/// wall, or a known count) — hidden, Slack stalls mid-boot — then the dock closes back to the hidden
-/// probe window that hosts the page between dock sessions. The SLACK pill reopens the same page.
+/// The Slack readout's data: a Slack Web page whose counts API is the only source of the unread and
+/// mention counts, and whose sidebar the scrape reads for Activity, To-dos and the top channel. It
+/// boots visible in the dock window until a terminal state (the sign-in wall, or a known count) —
+/// hidden, Slack stalls mid-boot — then the dock closes back to the hidden probe window that hosts
+/// the page between dock sessions. The SLACK pill reopens the same page.
 @MainActor
 final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
     @Published var enabled = false
@@ -42,8 +43,6 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     private var zoom: CGFloat = 1.0
     private let log = Logger(subsystem: "com.github.kc9wwh.ready-room", category: "slack")
     private var lastLoggedState = ""
-    /// Slack's counts API answered on the last tick: its numbers win over the sidebar scrape.
-    private var countsLive = false
     private var countsInFlight = false
 
     /// Starts (or, with enabled off, stops) the hidden page. Called from Model.start and on config edits.
@@ -90,7 +89,6 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         needsSignIn = false
         unread = nil
         mentions = nil
-        countsLive = false
         activity = nil
         todos = nil
         topChannel = nil
@@ -138,11 +136,16 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     }
 
     /// Closes the dock with the shared shrink animation, then returns the page to the hidden probe.
+    /// The probe then re-reads the page: closing the dock usually follows reading something.
     func closeDock() {
         bootDockAuto = false
         guard dockOpen else { return }
         dockOpen = false
-        dockPane?.close { [weak self] in self?.returnPageToProbe() }
+        dockPane?.close { [weak self] in
+            guard let self else { return }
+            self.returnPageToProbe()
+            if self.running { self.scrape() }
+        }
         onDockClose?()
     }
 
@@ -180,7 +183,8 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     private func updateFromPage(title: String, url: String) {
         if !title.isEmpty || !url.isEmpty { loaded = true }
         needsSignIn = CommsSidePanelChrome.slackNeedsSignIn(url: url, title: title)
-        if let count = CommsSidePanelChrome.slackUnread(fromTitle: title) { unread = count }
+        // The title's "(N)" is Slack's aggregate (it adds thread unreads to the conversations
+        // the Unreads view lists), so it never sets `unread`: the counts API is the one source.
         let state = "\(title)|\(url)"
         if state != lastLoggedState {
             lastLoggedState = state
@@ -206,15 +210,12 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         webView.evaluateJavaScript(SlackWeb.scrapeScript) { [weak self] result, _ in
             guard let self, let text = result as? String, let data = text.data(using: .utf8),
                   let got = try? JSONDecoder().decode(SlackScrape.self, from: data) else { return }
+            // Diagnostics only: `unread` and `mentions` come from the counts API alone.
             activity = got.activity
             todos = got.todos
             topChannel = got.top?.name
             topChannelCount = got.top?.count
-            if !countsLive {
-                mentions = got.mentions
-                if let total = got.unread { unread = total }
-            }
-            log.debug("slack scrape unread=\(String(describing: got.unread)) activity=\(String(describing: got.activity)) todos=\(String(describing: got.todos)) top=\(got.top?.name ?? "-", privacy: .public) \(got.top?.count ?? 0)")
+            log.debug("slack scrape activity=\(String(describing: got.activity)) todos=\(String(describing: got.todos)) top=\(got.top?.name ?? "-", privacy: .public) \(got.top?.count ?? 0)")
             let badges = (got.badges ?? []).joined(separator: " § ")
             let ulabels = (got.ulabels ?? []).joined(separator: " § ")
             log.debug("slack badges=\(badges, privacy: .public)")
@@ -237,11 +238,13 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
             countsInFlight = false
             let text = (try? result.get()) as? String
             guard let data = text?.data(using: .utf8), let counts = SlackCounts.parse(data) else {
-                if countsLive { log.notice("slack counts unavailable, back to the sidebar scrape") }
-                countsLive = false
+                // No fallback: a stale count would outlive the state it described. The readout
+                // shows "…" until the next tick answers.
+                log.notice("slack counts unavailable")
+                unread = nil
+                mentions = nil
                 return
             }
-            countsLive = true
             unread = counts.unread
             mentions = counts.mentions
             log.debug("slack counts unread=\(counts.unread) mentions=\(counts.mentions)")
@@ -314,10 +317,8 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
 private struct SlackScrape: Codable {
     var title: String?
     var url: String?
-    var unread: Int?
     var activity: Int?
     var todos: Int?
-    var mentions: Int?
     var top: Top?
     var badges: [String]?
     var ulabels: [String]?
@@ -388,22 +389,14 @@ enum SlackWeb {
           .replace(/[\\s(,]+\\d[\\d,]*\\)?\\s*$/, '').trim();
         const name = cleaned || a;
         if (nav.test(name)) return;
-        rows.push({ name, count: m ? parseInt(m[1].replace(/,/g, ''), 10) : 1, mention: /mention/i.test(a) });
+        rows.push({ name, count: m ? parseInt(m[1].replace(/,/g, ''), 10) : 1 });
       });
       rows.sort((x, y) => y.count - x.count);
-      const tagged = rows.filter((r) => r.mention);
-      // The Unreads nav item has no number: its --unread class says unreads exist, and the
-      // rendered --unread rows are a floor (the sidebar renders only the rows in view).
-      const unreadsNav = document.querySelector('[data-qa="channel_sidebar_punreads"]');
-      const sideRows = document.querySelectorAll('.p-channel_sidebar__channel--unread').length;
-      const unread = unreadsNav ? (/--unread\\b/.test(unreadsNav.className) ? (sideRows || null) : 0) : null;
       return JSON.stringify({
         title: document.title,
         url: location.href,
-        unread,
         activity: navCount(/^activity\\b/i),
         todos: navCount(/^to-?dos\\b/i),
-        mentions: tagged.length ? tagged.length : null,
         top: rows[0] || null,
         badges: [...document.querySelectorAll('[class*=badge]')].slice(0, 24)
           .map((e) => ((e.closest('[aria-label]')?.getAttribute('aria-label') || e.getAttribute('aria-label') || '') + '::' + (e.textContent || '').trim()).slice(0, 70)),

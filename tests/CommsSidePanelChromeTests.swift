@@ -20,7 +20,6 @@ let commsSidePanelChromeTests: [(String, () throws -> Void)] = [
     ("testOpsBottomBarNeverBlank", testOpsBottomBarNeverBlank),
     ("testMissionLogsFooter", testMissionLogsFooter),
     ("testSidePanelLayoutLeavesTheFrameDivider", testSidePanelLayoutLeavesTheFrameDivider),
-    ("testSlackUnreadFromTitle", testSlackUnreadFromTitle),
     ("testSlackNeedsSignIn", testSlackNeedsSignIn),
     ("testSlackLinkDestination", testSlackLinkDestination),
     ("testSlackReadoutLines", testSlackReadoutLines),
@@ -172,24 +171,6 @@ func testSidePanelLayoutLeavesTheFrameDivider() {
     let used = heights.reduce(0, +) + spacing * 4 + divider
     check(used == 900, "sections and gaps fill the panel: \(heights) use \(used)")
     check(heights[2] == 200, "missions keep their natural height: \(heights)")
-}
-
-func testSlackUnreadFromTitle() {
-    check(C.slackUnread(fromTitle: "(13) Unreads | Fleet | Slack") == 13, "badge count")
-    check(C.slackUnread(fromTitle: "(1) #help-customers | Fleet | Slack") == 1, "a channel title's badge")
-    check(C.slackUnread(fromTitle: "Unreads | Fleet | Slack") == nil, "the Unreads view with no badge leaves it to the scrape")
-    check(C.slackUnread(fromTitle: "Unreads (5) | Fleet | Slack") == 5, "a count anywhere in the title, not only a prefix")
-    check(C.slackUnread(fromTitle: "Home | Fleet | Slack") == nil, "the Home title carries no count")
-    check(C.slackUnread(fromTitle: "Unread Messages - Fleet - Slack") == nil, "no count in the title")
-    check(C.slackUnread(fromTitle: "* Unread Messages - Fleet - Slack") == nil, "the asterisk adds no count")
-    check(C.slackUnread(fromTitle: "Unread Messages - Fleet - 6 new items - Slack") == nil,
-          "new items is the Activity tally, not unreads")
-    check(C.slackUnread(fromTitle: "Activity - Fleet - 6 new items - Slack") == nil, "the Activity view is not unreads")
-    check(C.slackUnread(fromTitle: "Recap - Fleet - 8 new items - Slack") == nil, "the Recap view is not unreads")
-    check(C.slackUnread(fromTitle: "#general | Fleet | Slack") == nil, "a plain channel title says nothing")
-    check(C.slackUnread(fromTitle: "Sign in | Slack") == nil, "the sign-in page has no count")
-    check(C.slackUnread(fromTitle: "(abc) Unreads") == nil, "a malformed badge is not zero")
-    check(C.slackUnread(fromTitle: "") == nil, "no title yet")
 }
 
 func testSlackNeedsSignIn() {

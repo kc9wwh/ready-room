@@ -117,21 +117,6 @@ enum CommsSidePanelChrome {
 
     // MARK: Header Slack readout
 
-    /// The unread count in a Slack page title: a "(13)" anywhere ("(13) Unreads …", "Unreads (5) …") is
-    /// the count. Slack also appends "N new items" to every title, but that is its Activity inbox
-    /// tally, not unreads (the Unreads view can be empty while it reads 6), so it is ignored; without a
-    /// count the title says nothing and the last count stands, with the scrape clearing it to 0.
-    static func slackUnread(fromTitle title: String) -> Int? {
-        let t = title.trimmingCharacters(in: .whitespaces)
-        let range = NSRange(location: 0, length: (t as NSString).length)
-        if let rx = try? NSRegularExpression(pattern: "\\((\\d+)\\)"),
-           let match = rx.firstMatch(in: t, range: range),
-           let digits = Int((t as NSString).substring(with: match.range(at: 1))) {
-            return digits
-        }
-        return nil
-    }
-
     /// Whether a Slack page is a sign-in wall rather than the client. Sign-in titles win first (the
     /// title can change before the URL catches up), then the URL path decides the client, so a sign-in
     /// URL whose return_to names /client still reads as a wall.
