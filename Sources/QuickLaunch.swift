@@ -6,23 +6,22 @@ import CoreGraphics
 
 @MainActor
 enum QuickLaunch {
-    /// The default browser: fronted when it's running, launched when it isn't.
+    /// The default browser: Launch Services' open, like the T3 CODE pill's launch — launches when the
+    /// browser is down, and fronts it and restores minimized windows when it's up. Activating alone
+    /// (`NSRunningApplication.activate`) leaves minimized windows in the Dock.
     static func openDefaultBrowser() {
         guard let url = defaultBrowserURL() else { return }
-        if let running = runningApplication(matching: url) {
-            running.activate(options: [])
-            return
-        }
-        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        NSWorkspace.shared.open(url)
     }
 
-    /// Finder to front when it holds a window; otherwise a window at the home folder, which also
-    /// launches Finder when it isn't running. Repeated taps never stack windows: once one is open,
-    /// the front path takes over.
+    /// Finder to front when it holds a window — reopening restores a minimized one rather than
+    /// opening a duplicate — and otherwise a window at the home folder, which also launches Finder
+    /// when it isn't running. Repeated taps never stack windows: once one is open, the front path
+    /// takes over.
     static func openFiles() {
         if let finder = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == "com.apple.finder" }),
-           holdsWindow(finder) {
-            finder.activate(options: [])
+           holdsWindow(finder), let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.finder") {
+            NSWorkspace.shared.open(url)
             return
         }
         NSWorkspace.shared.open(FileManager.default.homeDirectoryForCurrentUser)
@@ -33,15 +32,11 @@ enum QuickLaunch {
         NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://www.google.com")!)
     }
 
-    private static func runningApplication(matching url: URL) -> NSRunningApplication? {
-        let wanted = url.standardizedFileURL
-        return NSWorkspace.shared.runningApplications.first { $0.bundleURL?.standardizedFileURL == wanted }
-    }
-
-    /// Whether an app holds an ordinary on-screen window (layer 0): real windows, not the desktop,
-    /// the menu bar or a popover.
+    /// Whether an app holds an ordinary window, on screen or minimized (layer 0): real windows, not
+    /// the desktop, the menu bar or a popover. Minimized windows count, so the pill restores them
+    /// rather than opening a duplicate.
     static func holdsWindow(_ app: NSRunningApplication) -> Bool {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
+        guard let list = CGWindowListCopyWindowInfo([], kCGNullWindowID) as? [[String: Any]] else {
             return false
         }
         return list.contains {
