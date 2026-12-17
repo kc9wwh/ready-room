@@ -36,6 +36,8 @@ final class CommsSidePanelState: ObservableObject {
     @Published var quickSlack: QuickTerminalStatus = .idle
     /// Where the Messages (TXT) pane stands, for its QUICK pill, on the same terms as Slack's.
     @Published var quickTxt: QuickTerminalStatus = .idle
+    /// Whether the default browser is running, for the WEB pill (BrowserStatusMonitor).
+    @Published var quickWebRunning = false
     /// T3 Code's running/attention state, for its QUICK pill.
     @Published var quickT3Code: T3CodeQuickState = .notRunning
 }

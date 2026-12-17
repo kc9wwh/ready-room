@@ -50,3 +50,42 @@ enum QuickLaunch {
         }
     }
 }
+
+/// Whether the default browser is running, for the WEB pill: recomputed on app launches and
+/// terminations (NSWorkspace's notifications), so the pill lights when the browser comes up and dims
+/// when it quits. No polling. The browser is re-resolved each time, so changing the default follows
+/// along. The pattern is T3CodeStatusMonitor's: a callback the controller mirrors into panel state.
+@MainActor
+final class BrowserStatusMonitor {
+    private(set) var running = false {
+        didSet { if running != oldValue { onChange?(running) } }
+    }
+    /// Hands the running state to the owner when it changes.
+    var onChange: ((Bool) -> Void)?
+    private var observers: [NSObjectProtocol] = []
+
+    func start() {
+        guard observers.isEmpty else { return }
+        recompute()
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.recompute() }
+            })
+        }
+    }
+
+    func stop() {
+        for observer in observers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        observers = []
+    }
+
+    private func recompute() {
+        guard let url = QuickLaunch.defaultBrowserURL() else {
+            running = false
+            return
+        }
+        let wanted = url.standardizedFileURL
+        running = NSWorkspace.shared.runningApplications.contains { $0.bundleURL?.standardizedFileURL == wanted }
+    }
+}

@@ -15,6 +15,7 @@ let commsSidePanelChromeTests: [(String, () throws -> Void)] = [
     ("testWaitLineShowsTheToolAndFile", testWaitLineShowsTheToolAndFile),
     ("testLinkLabelsAreFirstWordsWithoutArrows", testLinkLabelsAreFirstWordsWithoutArrows),
     ("testQuickPillsFollowTheirSession", testQuickPillsFollowTheirSession),
+    ("testQuickLauncherRoles", testQuickLauncherRoles),
     ("testQuickBridgeWidthCoversGlassBeforeTUI", testQuickBridgeWidthCoversGlassBeforeTUI),
     ("testSysLines", testSysLines),
     ("testLogWhoLabelsMatchTheDebrief", testLogWhoLabelsMatchTheDebrief),
@@ -120,6 +121,13 @@ func testQuickPillsFollowTheirSession() {
     check(C.quickRole(.open) == "pillNow", C.quickRole(.open))
     check(C.quickRole(.minimized) == "pillNext", C.quickRole(.minimized))
     check(C.quickRole(.idle) == "pillAllDay", C.quickRole(.idle))
+}
+
+/// FILES is always lit, since Finder is always running; WEB lights only while the browser is up.
+func testQuickLauncherRoles() {
+    check(C.filesRole == "pillNext", "FILES is always lit like a running app")
+    check(C.webRole(running: true) == "pillNext", "WEB lights when the browser is running")
+    check(C.webRole(running: false) == "pillAllDay", "WEB is dark when the browser is not running")
 }
 
 func testQuickBridgeWidthCoversGlassBeforeTUI() {

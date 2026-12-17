@@ -53,6 +53,8 @@ final class CommsController {
     private var messagesWatch: AnyCancellable?
     /// T3 Code's running and database state, for the T3 CODE QUICK pill.
     private var t3CodeMonitor: T3CodeStatusMonitor?
+    /// The default browser's running state, for the WEB QUICK pill.
+    private let browserMonitor = BrowserStatusMonitor()
     /// Re-places open QUICK panes when the QUICK row shifts vertically.
     private var tuiAnchorWatch: AnyCancellable?
     private var missionLogsFlyout: MissionLogsFlyoutWindow?
@@ -214,6 +216,7 @@ final class CommsController {
     /// Quitting: open mission questions get a no, runs stop, and the server closes.
     func shutdown() {
         t3CodeMonitor?.stop()
+        browserMonitor.stop()
         specs.shutdown()
         app.slack.shutdown()
         messages.shutdown()
@@ -250,6 +253,9 @@ final class CommsController {
         t3Monitor.onChange = { [weak self] state in self?.sidePanelState.quickT3Code = state }
         self.t3CodeMonitor = t3Monitor
         t3Monitor.start()
+        // The WEB pill lights while the default browser is up; FILES is always lit (Finder always runs).
+        browserMonitor.onChange = { [weak self] running in self?.sidePanelState.quickWebRunning = running }
+        browserMonitor.start()
         let sidePanel = CommsSidePanelWindow(
             state: sidePanelState,
             content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,

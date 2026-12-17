@@ -99,6 +99,12 @@ enum CommsSidePanelChrome {
         }
     }
 
+    /// The FILES pill is always lit like a running app: Finder is always running.
+    static let filesRole = "pillNext"
+
+    /// The WEB pill lights like a running app when the default browser is up, dark when it isn't.
+    static func webRole(running: Bool) -> String { running ? "pillNext" : "pillAllDay" }
+
     /// The T3 CODE pill's color: running, approval needed, fault, or a fresh completion.
     static func t3CodeRole(_ state: T3CodeQuickState) -> String {
         switch state {

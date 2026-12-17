@@ -106,6 +106,7 @@ struct CommsSidePanelRoot: View {
                             QuickAccessButtons(theme: t, status: state.quickTerminal,
                                                slackStatus: state.quickSlack, txtStatus: state.quickTxt,
                                                t3Status: state.quickT3Code,
+                                               webRunning: state.quickWebRunning,
                                                compact: !CommsSidePanelChrome.quickRowFits(panelWidth: CGFloat(cfg.width),
                                                                                            railWidth: rail),
                                                onQuickTerminal: onQuickTerminal, onSlack: onSlackDock,

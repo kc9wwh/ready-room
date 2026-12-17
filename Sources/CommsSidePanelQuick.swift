@@ -14,6 +14,8 @@ struct QuickAccessButtons: View {
     var slackStatus: QuickTerminalStatus = .idle
     var txtStatus: QuickTerminalStatus = .idle
     var t3Status: T3CodeQuickState = .notRunning
+    /// Whether the default browser is running: the WEB pill lights while it is.
+    var webRunning = false
     /// The panel is too narrow for the one row: the launchers move to a second row under the panes.
     var compact = false
     var onQuickTerminal: () -> Void = {}
@@ -80,12 +82,12 @@ struct QuickAccessButtons: View {
     }
 
     private var web: LGroupItem {
-        LGroupItem("WEB", role: "pillAllDay", alwaysLit: true,
+        LGroupItem("WEB", role: CommsSidePanelChrome.webRole(running: webRunning), alwaysLit: true,
                    width: CommsSidePanelChrome.quickWebWidth) { onWeb() }
     }
 
     private var files: LGroupItem {
-        LGroupItem("FILES", role: "pillAllDay", alwaysLit: true,
+        LGroupItem("FILES", role: CommsSidePanelChrome.filesRole, alwaysLit: true,
                    width: CommsSidePanelChrome.quickFilesWidth) { onFiles() }
     }
 
