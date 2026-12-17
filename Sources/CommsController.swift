@@ -245,12 +245,14 @@ final class CommsController {
                                         missions: missions, debrief: debrief, specs: specs, daxPanel: daxPanel, layer: .content,
                                         onQuickTerminal: { [weak self] in self?.openTerminal() },
                                         onSlackDock: { [weak self] in self?.openSlack() },
+                                        onT3Code: { [weak self] in self?.openT3Code() },
                                         onMissionLogs: { [weak self] in self?.openMissionLogs() },
                                         onOpenMissionLog: { [weak self] path in self?.openMissionLog(path) }),
             glass: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
                                       missions: missions, debrief: debrief, specs: specs, daxPanel: daxPanel, layer: .underlay,
                                       onQuickTerminal: { [weak self] in self?.openTerminal() },
                                       onSlackDock: { [weak self] in self?.openSlack() },
+                                      onT3Code: { [weak self] in self?.openT3Code() },
                                       onMissionLogs: { [weak self] in self?.openMissionLogs() },
                                       onOpenMissionLog: { [weak self] path in self?.openMissionLog(path) }),
             width: CGFloat(app.cfg.width),
@@ -489,6 +491,19 @@ final class CommsController {
                         stackedWithSlack: app.slack.dockOpen)
         }
         syncQuickTerminals()
+    }
+
+    /// The QUICK T3 CODE pill: opens or fronts T3 Code itself. LaunchServices knows where it is;
+    /// the well-known app paths cover a copy the system hasn't registered.
+    private func openT3Code() {
+        let workspace = NSWorkspace.shared
+        if let url = workspace.urlForApplication(withBundleIdentifier: T3CodeApp.bundleIdentifier) {
+            workspace.open(url)
+            return
+        }
+        if let url = T3CodeApp.existingApplicationURL() {
+            workspace.open(url)
+        }
     }
 
     /// The pane is made once and kept until its last tab ends: CLOSE, ⌘W on the last tab, exit, or shutdown.
