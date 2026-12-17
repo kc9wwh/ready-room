@@ -10,6 +10,7 @@ struct QuickAccessButtons: View {
     var status: QuickTerminalStatus = .idle
     var tabCount = 0
     var slackStatus: QuickTerminalStatus = .idle
+    var t3Status: T3CodeQuickState = .notRunning
     var onQuickTerminal: () -> Void = {}
     var onSlack: () -> Void = {}
     var onT3Code: () -> Void = {}
@@ -49,7 +50,8 @@ struct QuickAccessButtons: View {
     }
 
     private var t3Code: LGroupItem {
-        LGroupItem("T3 CODE", role: "pillNext", alwaysLit: true, width: 78) { onT3Code() }
+        LGroupItem("T3 CODE", role: CommsSidePanelChrome.t3CodeRole(t3Status), alwaysLit: true, width: 78,
+                   pulse: CommsSidePanelChrome.t3CodePulses(t3Status)) { onT3Code() }
     }
 
     /// The stub of the open pane(s)' bridge, from the panel's left edge in under the QUICK pills.

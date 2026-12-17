@@ -96,16 +96,19 @@ struct LGroupItem {
     var width: CGFloat?
     /// A glyph font for a symbol label such as "+", which Antonio draws too small.
     var font: Font?
+    /// Blink like the JOIN pill while this segment wants attention.
+    var pulse: Bool
     let action: () -> Void
 
     init(_ label: String, role: String = "accent", enabled: Bool = true, alwaysLit: Bool = false,
-         width: CGFloat? = nil, font: Font? = nil, action: @escaping () -> Void) {
+         width: CGFloat? = nil, font: Font? = nil, pulse: Bool = false, action: @escaping () -> Void) {
         self.label = label
         self.role = role
         self.enabled = enabled
         self.alwaysLit = alwaysLit
         self.width = width
         self.font = font
+        self.pulse = pulse
         self.action = action
     }
 }
@@ -136,6 +139,7 @@ struct LGroup: View {
                 .buttonStyle(PressDim())
                 .disabled(!item.enabled)
                 .opacity(item.enabled ? 1 : 0.4)
+                .modifier(Pulse(active: item.pulse, low: 0.35, period: 0.5))
             }
         }
     }

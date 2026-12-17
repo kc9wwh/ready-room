@@ -32,6 +32,8 @@ final class CommsSidePanelState: ObservableObject {
     @Published var quickTerminalTabs = 0
     /// Where the Slack pane stands, for its QUICK pill: open, loaded minimized, or never opened.
     @Published var quickSlack: QuickTerminalStatus = .idle
+    /// T3 Code's running/attention state, for its QUICK pill.
+    @Published var quickT3Code: T3CodeQuickState = .notRunning
 }
 
 @MainActor

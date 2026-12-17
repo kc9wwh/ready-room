@@ -101,6 +101,22 @@ enum CommsSidePanelChrome {
 
     static func terminalLabel(tabs: Int) -> String { tabs > 1 ? "TERMINAL \(tabs)" : "TERMINAL" }
 
+    /// The T3 CODE pill's color: running, approval needed, fault, or a fresh completion.
+    static func t3CodeRole(_ state: T3CodeQuickState) -> String {
+        switch state {
+        case .notRunning: return "pillAllDay"
+        case .running: return "pillNext"
+        case .approval: return "accent"
+        case .fault: return "alert"
+        case .done: return "ok"
+        }
+    }
+
+    /// Approvals and faults blink like the JOIN pill; running and completed stay steady.
+    static func t3CodePulses(_ state: T3CodeQuickState) -> Bool {
+        state == .approval || state == .fault
+    }
+
     /// Width of the horizontal QUICK bridge stub leaving the side panel's left edge toward the panes.
     /// When Slack is open (alone or stacked), the bridge spans the 8pt glass before the Terminal pill,
     /// behind it, across the 4pt gap, and 8pt into SLACK (`terminalWidth + 20`).
