@@ -343,10 +343,11 @@ func testOpsPanelFloatAndLingerRules() {
 
 func testOpsPanelAutoOpenRule() {
     typealias F = CommsSidePanelFloat
-    check(F.opsPanelMayAutoOpen(slackOpen: false, tuiOpen: false), "nothing out: it opens")
-    check(!F.opsPanelMayAutoOpen(slackOpen: true, tuiOpen: false), "Slack out: it stays closed")
-    check(!F.opsPanelMayAutoOpen(slackOpen: false, tuiOpen: true), "TUI out: it stays closed")
-    check(!F.opsPanelMayAutoOpen(slackOpen: true, tuiOpen: true), "both out: it stays closed")
+    check(F.opsPanelMayAutoOpen(slackOpen: false, txtOpen: false, tuiOpen: false), "nothing out: it opens")
+    check(!F.opsPanelMayAutoOpen(slackOpen: true, txtOpen: false, tuiOpen: false), "Slack out: it stays closed")
+    check(!F.opsPanelMayAutoOpen(slackOpen: false, txtOpen: true, tuiOpen: false), "Messages out: it stays closed")
+    check(!F.opsPanelMayAutoOpen(slackOpen: false, txtOpen: false, tuiOpen: true), "TUI out: it stays closed")
+    check(!F.opsPanelMayAutoOpen(slackOpen: true, txtOpen: false, tuiOpen: true), "two out: it stays closed")
 }
 
 func testClaudePathOrder() {

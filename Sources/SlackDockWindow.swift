@@ -74,71 +74,10 @@ struct SlackDockRoot: View {
     @ViewBuilder
     private func interior(innerRadius: CGFloat) -> some View {
         if slack.dockOpen, let page = slack.pageForDock {
-            SlackWebRepresentable(page: page, innerRadius: innerRadius)
+            WebPaneRepresentable(page: page, innerRadius: innerRadius)
         } else if let offlineContent {
-            offlineContent.clipShape(SlackInteriorShape(innerRadius: innerRadius))
+            offlineContent.clipShape(WebInteriorShape(innerRadius: innerRadius))
         }
-    }
-}
-
-private struct SlackInteriorShape: Shape {
-    let innerRadius: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        Path(SlackDockGeometry.interiorMaskPath(size: rect.size, innerCorner: innerRadius))
-            .offsetBy(dx: rect.minX, dy: rect.minY)
-    }
-}
-
-/// Re-hosts the one Slack page in the frame, masked to the 44pt right inner elbows, without reloading it.
-private struct SlackWebRepresentable: NSViewRepresentable {
-    let page: WKWebView
-    let innerRadius: CGFloat
-
-    func makeNSView(context: Context) -> SlackWebContainer { SlackWebContainer() }
-
-    func updateNSView(_ container: SlackWebContainer, context: Context) {
-        container.innerRadius = innerRadius
-        guard page.superview !== container else { return }
-        page.removeFromSuperview()
-        container.addSubview(page)
-        page.frame = container.bounds
-        page.autoresizingMask = [.width, .height]
-    }
-}
-
-/// Hosts the Slack WKWebView and clips it with a CAShapeLayer matching the right rail's inner elbow curves.
-private final class SlackWebContainer: NSView {
-    private let maskLayer = CAShapeLayer()
-    var innerRadius: CGFloat = LCARSSpec.innerCorner {
-        didSet {
-            if abs(oldValue - innerRadius) > 0.01 { updateMask() }
-        }
-    }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.mask = maskLayer
-    }
-
-    required init?(coder: NSCoder) { fatalError("not used") }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if wantsLayer, layer?.mask !== maskLayer { layer?.mask = maskLayer }
-        updateMask()
-    }
-
-    override func layout() {
-        super.layout()
-        if wantsLayer, layer?.mask !== maskLayer { layer?.mask = maskLayer }
-        updateMask()
-    }
-
-    private func updateMask() {
-        maskLayer.frame = bounds
-        maskLayer.path = SlackDockGeometry.interiorMaskPath(size: bounds.size, innerCorner: innerRadius)
     }
 }
 

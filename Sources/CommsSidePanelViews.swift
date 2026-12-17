@@ -54,7 +54,10 @@ struct CommsSidePanelRoot: View {
     var layer = GlassLayer.inline
     var onQuickTerminal: () -> Void = {}
     var onSlackDock: () -> Void = {}
+    var onTxtDock: () -> Void = {}
     var onT3Code: () -> Void = {}
+    var onWeb: () -> Void = {}
+    var onFiles: () -> Void = {}
     var onMissionLogs: () -> Void = {}
     var onOpenMissionLog: (String) -> Void = { _ in }
 
@@ -101,10 +104,13 @@ struct CommsSidePanelRoot: View {
                         }
                         RSection(theme: t, railWidth: rail, railHex: t.hexValue("pillNow"), code: "QUICK") {
                             QuickAccessButtons(theme: t, status: state.quickTerminal,
-                                               tabCount: state.quickTerminalTabs, slackStatus: state.quickSlack,
+                                               slackStatus: state.quickSlack, txtStatus: state.quickTxt,
                                                t3Status: state.quickT3Code,
+                                               compact: !CommsSidePanelChrome.quickRowFits(panelWidth: CGFloat(cfg.width),
+                                                                                           railWidth: rail),
                                                onQuickTerminal: onQuickTerminal, onSlack: onSlackDock,
-                                               onT3Code: onT3Code)
+                                               onTxt: onTxtDock, onT3Code: onT3Code,
+                                               onWeb: onWeb, onFiles: onFiles)
                         }
                         .modifier(SidePanelReveal(section: quickIndex, total: totalSections, revealed: state.revealed))
                         CommsSysSection(theme: t, comms: comms, stardate: stardate(model.now), rail: rail,

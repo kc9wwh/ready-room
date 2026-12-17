@@ -48,10 +48,10 @@ enum CommsSidePanelFloat {
         return !wasOpen || hadApprovals || payloadChanged
     }
 
-    /// Whether the ops panel may open itself: never over a QUICK pane (Slack or the TUI) that's out, since opening
-    /// takes the left slot and closes it. Its LOG pill and EXPAND bring the content back after.
-    static func opsPanelMayAutoOpen(slackOpen: Bool, tuiOpen: Bool) -> Bool {
-        !slackOpen && !tuiOpen
+    /// Whether the ops panel may open itself: never over a QUICK pane (Slack, Messages or the TUI) that's out,
+    /// since opening takes the left slot and closes it. Its LOG pill and EXPAND bring the content back after.
+    static func opsPanelMayAutoOpen(slackOpen: Bool, txtOpen: Bool, tuiOpen: Bool) -> Bool {
+        !slackOpen && !txtOpen && !tuiOpen
     }
 
     /// Whether the side panel floats with its pair: any of them floats, or the pinned TUI stays above other apps.

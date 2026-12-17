@@ -48,6 +48,9 @@ final class CommsController {
     private var terminalSessions = QuickTerminalSessions()
     /// The Slack pane's state watch (pill, boot surface, TUI clamp).
     private var slackWatch: AnyCancellable?
+    /// The Messages (TXT) pane, in the Slack pane's slot: its state watch mirrors the pill and the TUI clamp.
+    let messages = MessagesModel()
+    private var messagesWatch: AnyCancellable?
     /// T3 Code's running and database state, for the T3 CODE QUICK pill.
     private var t3CodeMonitor: T3CodeStatusMonitor?
     /// Re-places open QUICK panes when the QUICK row shifts vertically.
@@ -213,6 +216,7 @@ final class CommsController {
         t3CodeMonitor?.stop()
         specs.shutdown()
         app.slack.shutdown()
+        messages.shutdown()
         closeTerminals()
         closeMissionLogs()
         missions.shutdown()
@@ -252,14 +256,20 @@ final class CommsController {
                                         missions: missions, debrief: debrief, specs: specs, daxPanel: daxPanel, layer: .content,
                                         onQuickTerminal: { [weak self] in self?.openTerminal() },
                                         onSlackDock: { [weak self] in self?.openSlack() },
+                                        onTxtDock: { [weak self] in self?.openTxt() },
                                         onT3Code: { [weak self] in self?.openT3Code() },
+                                        onWeb: { [weak self] in self?.openWeb() },
+                                        onFiles: { [weak self] in self?.openFiles() },
                                         onMissionLogs: { [weak self] in self?.openMissionLogs() },
                                         onOpenMissionLog: { [weak self] path in self?.openMissionLog(path) }),
             glass: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
                                       missions: missions, debrief: debrief, specs: specs, daxPanel: daxPanel, layer: .underlay,
                                       onQuickTerminal: { [weak self] in self?.openTerminal() },
                                       onSlackDock: { [weak self] in self?.openSlack() },
+                                      onTxtDock: { [weak self] in self?.openTxt() },
                                       onT3Code: { [weak self] in self?.openT3Code() },
+                                      onWeb: { [weak self] in self?.openWeb() },
+                                      onFiles: { [weak self] in self?.openFiles() },
                                       onMissionLogs: { [weak self] in self?.openMissionLogs() },
                                       onOpenMissionLog: { [weak self] path in self?.openMissionLog(path) }),
             width: CGFloat(app.cfg.width),
@@ -309,7 +319,7 @@ final class CommsController {
             self?.debrief.close()
             self?.minimizeTerminals()
             self?.closeMissionLogs()
-            self?.closeSlackDock()
+            self?.closeDockPanes()
         }
         // The shared R2 pop-out exists once the controller and its host screen do.
         app.slack.prepareDock(model: app)
@@ -319,12 +329,20 @@ final class CommsController {
             self?.syncQuickSlack()
             self?.relayoutTerminal()
         }
+        messages.prepareDock(model: app)
+        messages.onDockFocusChange = { [weak self] _ in self?.applyFloat() }
+        // The TXT pane closing frees the TUI's floor and re-syncs its pill, like the Slack dock's.
+        messages.onDockClose = { [weak self] in
+            self?.syncQuickTxt()
+            self?.relayoutTerminal()
+        }
         // New panel content is filed under the exchange in flight, for its LOG pill.
         daxPanel.messageID = { [weak comms] in comms?.currentExchange }
         // A QUICK pane that's out keeps its place: the ops panel stays closed and the LOG pill opens it.
         daxPanel.canAutoOpen = { [weak self] in
             guard let self else { return true }
             return CommsSidePanelFloat.opsPanelMayAutoOpen(slackOpen: self.app.slack.dockOpen,
+                                                           txtOpen: self.messages.dockOpen,
                                                            tuiOpen: self.terminalFlyout?.isOpen ?? false)
         }
         // ALWAYS ALLOW on a mission card or its debrief: save the rule once the question is approved.
@@ -337,6 +355,7 @@ final class CommsController {
             self.relayoutTerminal()
             self.relayoutMissionLogs()
             self.relayoutSlack()
+            self.relayoutMessages()
         }
         floatState = comms.state
         apply(app.cfg.dax)
@@ -351,6 +370,7 @@ final class CommsController {
                 self.relayoutTerminal()
                 self.relayoutMissionLogs()
                 self.relayoutSlack()
+                self.relayoutMessages()
             }
         }
         openWatch = comms.$isOpen.removeDuplicates().sink { [weak self] open in
@@ -397,6 +417,18 @@ final class CommsController {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.relayoutSlack()
+                self.relayoutMessages()
+                self.relayoutTerminal()
+            }
+        }
+        // The TXT pill and the TUI clamp follow the Messages pane's state, like the Slack dock's.
+        messagesWatch = Publishers.MergeMany([
+            messages.$dockOpen.removeDuplicates().map { _ in () },
+            messages.$loaded.removeDuplicates().map { _ in () },
+        ]).sink { [weak self] in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.syncQuickTxt()
                 self.relayoutTerminal()
             }
         }
@@ -488,14 +520,14 @@ final class CommsController {
             terminalFlyout?.minimize()
         case .restore:
             terminalFlyout?.open(commsPanel: panel, tuiAnchorY: screenY, on: screen,
-                                 bottomLimit: slackPaneBottomLimit(screen: screen, scale: scale),
-                                 stackedWithSlack: app.slack.dockOpen)
+                                 bottomLimit: dockPaneBottomLimit(screen: screen, scale: scale),
+                                 stackedWithDock: dockPaneOpen)
         case .start:
             let flyout = makeTerminalFlyout()
             terminalFlyout = flyout
             flyout.open(commsPanel: panel, tuiAnchorY: screenY, on: screen,
-                        bottomLimit: slackPaneBottomLimit(screen: screen, scale: scale),
-                        stackedWithSlack: app.slack.dockOpen)
+                        bottomLimit: dockPaneBottomLimit(screen: screen, scale: scale),
+                        stackedWithDock: dockPaneOpen)
         }
         syncQuickTerminals()
     }
@@ -562,26 +594,31 @@ final class CommsController {
         sidePanelState.quickTerminalTabs = terminalSessions.tabCount
     }
 
-    // MARK: Slack pane (stacked under the TUI)
+    // MARK: Dock panes (Slack and Messages, stacked under the TUI)
 
     /// The column's right edge in screen coordinates, for clamping pop-outs clear of it.
     private func columnMaxX(_ screen: NSScreen, scale: CGFloat) -> CGFloat {
         screen.frame.minX + CGFloat(app.cfg.left) + CGFloat(app.cfg.width) * scale
     }
 
-    /// The QUICK row's screen-space midpoint, shared by both stacked panes' connector bars.
-    private func slackAnchorY(panel: CGRect, scale: CGFloat) -> CGFloat {
+    /// The QUICK row's screen-space midpoint, shared by both dock panes' connector bars.
+    private func dockAnchorY(panel: CGRect, scale: CGFloat) -> CGFloat {
         sidePanelState.tuiAnchorY.map { panel.maxY - $0 * scale } ?? panel.midY
     }
 
+    /// Whether a dock pane is out: Slack and Messages share the screen-bottom slot, so at most one is.
+    private var dockPaneOpen: Bool { app.slack.dockOpen || messages.dockOpen }
+
     /// Boot surface: the dock, auto-opened, closing itself at the terminal state unless claimed.
+    /// It shares the Messages pane's slot, so a boot puts an open TXT pane away first.
     private func openSlackBootDock() {
         guard let screen = columnScreen, app.slack.enabled, !app.slack.dockOpen else { return }
+        closeTxtDock()
         let scale = CGFloat(app.cfg.scale)
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
                                                 columnMaxX: columnMaxX(screen, scale: scale))
-        app.slack.openDockForBoot(frame: frame, anchorY: slackAnchorY(panel: panel, scale: scale),
+        app.slack.openDockForBoot(frame: frame, anchorY: dockAnchorY(panel: panel, scale: scale),
                                   commsPanel: panel, on: screen)
         syncQuickSlack()
     }
@@ -589,6 +626,7 @@ final class CommsController {
     /// The SLACK pill (or SIGN IN): toggles the Slack pane on the screen bottom, stacked under the
     /// TUI when both are open — opening it does not shrink the TUI away, only bounds it below.
     /// A tap during auto-boot claims the pane instead of toggling it shut back into the stall.
+    /// The Messages pane shares the slot: opening Slack puts it away.
     private func openSlack() {
         debrief.close()
         daxPanel.close()
@@ -603,12 +641,13 @@ final class CommsController {
             app.slack.closeDock()
             return
         }
+        closeTxtDock()
         guard let screen = columnScreen else { return }
         let scale = CGFloat(app.cfg.scale)
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
                                                 columnMaxX: columnMaxX(screen, scale: scale))
-        app.slack.openDock(frame: frame, anchorY: slackAnchorY(panel: panel, scale: scale),
+        app.slack.openDock(frame: frame, anchorY: dockAnchorY(panel: panel, scale: scale),
                            commsPanel: panel, on: screen)
         syncQuickSlack()
         relayoutTerminal()
@@ -625,10 +664,50 @@ final class CommsController {
         sidePanelState.quickSlack = app.slack.dockOpen ? .open : app.slack.loaded ? .minimized : .idle
     }
 
-    /// The screen-coordinate floor the TUI pane may not cross while the Slack pane is out below it:
-    /// the pane's top plus the stack gap. Zero when the pane is closed (the TUI keeps its full height).
-    private func slackPaneBottomLimit(screen: NSScreen, scale: CGFloat) -> CGFloat {
-        guard app.slack.dockOpen else { return 0 }
+    /// The QUICK TXT pill: toggles the Google Messages pane in the Slack pane's slot — the two share
+    /// it, so opening one puts the other away — stacked under the TUI when both are open. The page is
+    /// made on the first open and lives on in its window, so reopening never reloads it.
+    private func openTxt() {
+        debrief.close()
+        daxPanel.close()
+        closeMissionLogs()
+        closeSlackDock()
+        if messages.dockOpen {
+            messages.closeDock()
+            return
+        }
+        guard let screen = columnScreen else { return }
+        let scale = CGFloat(app.cfg.scale)
+        let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
+        let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
+                                                columnMaxX: columnMaxX(screen, scale: scale))
+        messages.openDock(frame: frame, anchorY: dockAnchorY(panel: panel, scale: scale),
+                          commsPanel: panel, on: screen)
+        syncQuickTxt()
+        relayoutTerminal()
+    }
+
+    /// The Messages pane closes: its page stays hosted in its window, ready for the next open.
+    private func closeTxtDock() {
+        guard messages.dockOpen else { return }
+        messages.closeDock()
+    }
+
+    /// Mirrors the pane's state onto the TXT pill: open, loaded minimized, or never opened.
+    private func syncQuickTxt() {
+        sidePanelState.quickTxt = messages.dockOpen ? .open : messages.loaded ? .minimized : .idle
+    }
+
+    /// Whatever takes the left slot puts both dock panes away.
+    private func closeDockPanes() {
+        closeSlackDock()
+        closeTxtDock()
+    }
+
+    /// The screen-coordinate floor the TUI pane may not cross while a dock pane is out below it:
+    /// the pane's top plus the stack gap. Zero when no pane is out (the TUI keeps its full height).
+    private func dockPaneBottomLimit(screen: NSScreen, scale: CGFloat) -> CGFloat {
+        guard dockPaneOpen else { return 0 }
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let pane = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
                                                columnMaxX: columnMaxX(screen, scale: scale))
@@ -642,8 +721,19 @@ final class CommsController {
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
                                                 columnMaxX: columnMaxX(screen, scale: scale))
-        app.slack.placeDock(frame: frame, anchorY: slackAnchorY(panel: panel, scale: scale),
+        app.slack.placeDock(frame: frame, anchorY: dockAnchorY(panel: panel, scale: scale),
                             commsPanel: panel, on: screen)
+    }
+
+    /// Follows screen, scale and panel moves for the Messages pane, like the Slack one.
+    private func relayoutMessages() {
+        guard messages.dockOpen, let screen = columnScreen else { return }
+        let scale = CGFloat(app.cfg.scale)
+        let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
+        let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
+                                                columnMaxX: columnMaxX(screen, scale: scale))
+        messages.placeDock(frame: frame, anchorY: dockAnchorY(panel: panel, scale: scale),
+                           commsPanel: panel, on: screen)
     }
 
     private func relayoutTerminal() {
@@ -654,9 +744,17 @@ final class CommsController {
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let screenY = panel.maxY - tuiCenter * scale
         terminalFlyout.relayout(commsPanel: panel, tuiAnchorY: screenY, on: screen,
-                                bottomLimit: slackPaneBottomLimit(screen: screen, scale: scale),
-                                stackedWithSlack: app.slack.dockOpen)
+                                bottomLimit: dockPaneBottomLimit(screen: screen, scale: scale),
+                                stackedWithDock: dockPaneOpen)
     }
+
+    // MARK: QUICK launchers
+
+    /// The QUICK WEB pill: the system's default browser, fronted when it's running and launched when not.
+    private func openWeb() { QuickLaunch.openDefaultBrowser() }
+
+    /// The QUICK FILES pill: Finder to front, or a window at the home folder when it holds none.
+    private func openFiles() { QuickLaunch.openFiles() }
 
     /// The MISSION LOGS pop-out: compact, opening leftward from the COMMS panel, anchored to its button. A second
     /// tap puts it away.
@@ -683,7 +781,7 @@ final class CommsController {
         guard let flyout = missionLogsFlyout else { return nil }
         debrief.close()
         daxPanel.close()
-        closeSlackDock()
+        closeDockPanes()
         return (flyout, panel, anchor, screen)
     }
 
@@ -768,7 +866,7 @@ final class CommsController {
             daxPanel.close()
             minimizeTerminals()
             closeMissionLogs()
-            closeSlackDock()
+            closeDockPanes()
         }
         t3CodeMonitor?.setActive(sidePanelShown)
         syncDebrief(openID: debrief.openID)
@@ -782,7 +880,7 @@ final class CommsController {
             minimizeTerminals()
             closeMissionLogs()
             daxPanel.close()
-            closeSlackDock()
+            closeDockPanes()
         }
         let shown = sidePanelShown && openID != nil
         refloatDebrief(open: shown, state: debriefFloatState)
@@ -872,7 +970,7 @@ final class CommsController {
                                                     open: terminalFlyout?.isOpen ?? false,
                                                     pinned: terminalFlyout?.isPinned ?? false)
         let focusFloats = sidePanelState.focused || debriefPanelState.focused || daxPanelState.focused
-            || terminalFloat.focused || app.slack.dockFocused
+            || terminalFloat.focused || app.slack.dockFocused || messages.dockFocused
         let pairFloats = CommsSidePanelFloat.pairFloats(sideFloats: sideFloats, debriefFloats: debriefFloats,
                                                         opsFloats: opsFloats, focusFloats: focusFloats,
                                                         terminalPinned: terminalFloat.pinned)

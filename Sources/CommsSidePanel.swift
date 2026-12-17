@@ -27,11 +27,15 @@ final class CommsSidePanelState: ObservableObject {
     @Published var missionLogsAnchorY: CGFloat? = nil
     /// Vertical midpoint of the VOICE section, where the Dax ops sub-panel's connector meets the side panel.
     @Published var opsAnchorY: CGFloat? = nil
-    /// Where the TUI pane stands and how many shell tabs it holds, for its QUICK pill.
+    /// Where the TUI pane stands, for its QUICK pill.
     @Published var quickTerminal: QuickTerminalStatus = .idle
+    /// How many shell tabs the TUI holds. Not drawn on the pill for now — the one-row QUICK section
+    /// holds no room for it beside six pills — but kept in step so the pill can show it again.
     @Published var quickTerminalTabs = 0
     /// Where the Slack pane stands, for its QUICK pill: open, loaded minimized, or never opened.
     @Published var quickSlack: QuickTerminalStatus = .idle
+    /// Where the Messages (TXT) pane stands, for its QUICK pill, on the same terms as Slack's.
+    @Published var quickTxt: QuickTerminalStatus = .idle
     /// T3 Code's running/attention state, for its QUICK pill.
     @Published var quickT3Code: T3CodeQuickState = .notRunning
 }
