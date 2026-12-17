@@ -1,0 +1,386 @@
+/* Titan.DS LCARS R2 — Right-Rail C-Frame & Glass Display for T3 Code */
+.dark {
+  --titan-steel: #52596E;
+  --titan-atmos: #1C3C55;
+  --titan-core: #70778F;
+  --titan-peach: #FF977B;
+  --titan-coral: #FF6753;
+  --titan-blue: #2A7193;
+  --titan-info: #41C4F7;
+  --titan-warn: #F6B26B;
+  --titan-alert: #E7442A;
+  --titan-star: #F3F4F7;
+  --titan-ink: #0B101B;
+  --titan-glass: #101725;
+  /* Slimmer header bar & drop fixed sidebar-toggle below the 22px LCARS top bar */
+  --workspace-topbar-height: 36px !important;
+  --workspace-controls-top: 26px !important;
+  --workspace-controls-left: 88px !important;
+  --workspace-controls-right: 60px !important;
+}
+
+/* Base window backdrop: exact titan-lcars ambient glass glows */
+.dark body {
+  background:
+    radial-gradient(ellipse 65% 160px at 21% 0, rgba(124, 169, 219, 0.22), transparent),
+    radial-gradient(ellipse 50% 150px at 98% 0, rgba(236, 155, 163, 0.14), transparent),
+    radial-gradient(ellipse 65% 90px at 60% 100%, rgba(99, 116, 187, 0.16), transparent),
+    #101725 !important;
+}
+
+/* LCARS R2 C-frame: flush top-left steel traffic-light bay (80x42), 36px right rail,
+   sweeping 36px inner SVG elbows (top-right steel, bottom-right peach), full 22px top & bottom bars. */
+.dark body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  pointer-events: none;
+  background:
+    /* 0. Top-left LCARS corner block cradling macOS traffic lights (x=16..68, y=19..31); square outer corner for macOS clip */
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='42' viewBox='0 0 80 42'%3E%3Cpath d='M0 0H80V28A14 14 0 0 1 66 42H0Z' fill='%2352596E'/%3E%3C/svg%3E") left top / 80px 42px no-repeat,
+    /* 1. Top-right one-path LCARS elbow (steel #52596E, 36px rail, 22px top bar, 36px inner curve) */
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='92' viewBox='0 0 220 92'%3E%3Cpath d='M0 0H220V92H184V58A36 36 0 0 0 148 22H0Z' fill='%2352596E'/%3E%3C/svg%3E") right top / 220px 92px no-repeat,
+    /* 2. Bottom-right one-path LCARS elbow (peach #FF977B, 36px rail, 22px bottom bar, 36px inner curve) */
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='92' viewBox='0 0 220 92'%3E%3Cpath d='M184 0H220V92H0V70H148A36 36 0 0 0 184 34Z' fill='%23FF977B'/%3E%3C/svg%3E") right bottom / 220px 92px no-repeat,
+    /* 3. Top bar elastic core segment (between x=380 and right-228) */
+    linear-gradient(#70778F 0 0) 380px 0 / calc(100% - 608px) 22px no-repeat,
+    /* 4. Right rail segmented blocks (36px wide, 5px LCARS panel gaps) */
+    linear-gradient(#1C3C55 0 0) right 0 top 97px / 36px 90px no-repeat,
+    linear-gradient(#70778F 0 0) right 0 top 192px / 36px calc(100% - 374px) no-repeat,
+    linear-gradient(#2A7193 0 0) right 0 bottom 97px / 36px 80px no-repeat,
+    /* 5. Bottom bar middle & elastic segments (between x=190 and right-228) */
+    linear-gradient(#70778F 0 0) 190px bottom / 150px 22px no-repeat,
+    linear-gradient(#52596E 0 0) 348px bottom / calc(100% - 576px) 22px no-repeat;
+}
+
+/* Shared LCARS R2 bar label typography (Antonio bold 13px, right-aligned, uppercase) */
+html.dark::before,
+html.dark::after,
+.dark body::after,
+.dark [data-slot="sidebar-wrapper"]::before,
+.dark [data-slot="sidebar-wrapper"]::after {
+  position: fixed;
+  box-sizing: border-box;
+  height: 22px;
+  line-height: 22px;
+  padding: 0 11px;
+  z-index: 36;
+  pointer-events: none;
+  font-family: "Antonio", -apple-system, sans-serif;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Top bar peach segment immediately after the 80px steel traffic-light block (8px LCARS gap) */
+html.dark::before {
+  content: "T3 CODE";
+  top: 0;
+  left: 88px;
+  width: 116px;
+  border-radius: 0;
+  background: #FF977B;
+  color: #0B0E14;
+  -webkit-app-region: drag !important;
+  app-region: drag !important;
+}
+
+/* Top bar steel-blue segment */
+html.dark::after {
+  content: "TITAN.DS · R2";
+  top: 0;
+  left: 212px;
+  width: 160px;
+  background: #2A7193;
+  color: #F3F4F7;
+  -webkit-app-region: drag !important;
+  app-region: drag !important;
+}
+
+/* Top-right elbow arm readout + full-width top drag hit strip across x=80..100% */
+.dark [data-slot="sidebar-wrapper"]::after {
+  content: "R2 FRAME";
+  top: 0;
+  left: 80px;
+  right: 0;
+  height: 26px;
+  line-height: 22px;
+  padding: 0 44px 4px 0;
+  text-align: right;
+  color: #F3F4F7;
+  z-index: 44;
+  pointer-events: auto !important;
+  background: rgba(0, 0, 0, 0.004);
+  -webkit-app-region: drag !important;
+  app-region: drag !important;
+}
+
+/* Bottom bar left steel-blue segment flush to x=0 so macOS clips the bottom-left window corner cleanly */
+.dark [data-slot="sidebar-wrapper"]::before {
+  content: "ORCHESTRATOR · READY";
+  bottom: 0;
+  left: 0;
+  width: 182px;
+  border-radius: 0;
+  background: #2A7193;
+  color: #F3F4F7;
+}
+
+/* Bottom-right peach elbow arm readout */
+.dark body::after {
+  content: "PROFILE · TITAN";
+  bottom: 0;
+  right: 44px;
+  color: #0B0E14;
+}
+
+@media (max-width: 720px) {
+  html.dark::after { content: none; }
+}
+
+/* Inset app shell inside the 22px top bar, 36px right rail, and 22px bottom bar; flush left edge.
+   Enable Electron window dragging on the exposed frame padding (not body, so portals stay unaffected). */
+.dark [data-slot="sidebar-wrapper"] {
+  padding: 26px 42px 26px 0 !important;
+  height: 100svh !important;
+  min-height: 100svh !important;
+  max-height: 100svh !important;
+  box-sizing: border-box !important;
+  background: rgba(16, 23, 37, 0.01) !important;
+  -webkit-app-region: drag !important;
+  app-region: drag !important;
+}
+
+.dark [data-slot="sidebar"][data-state="expanded"] [data-slot="sidebar-container"] {
+  left: 0 !important;
+}
+.dark [data-slot="sidebar-container"] {
+  top: 26px !important;
+  bottom: 26px !important;
+  height: calc(100svh - 52px) !important;
+  border-right: none !important;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* Sidebar surface: flush left edge (no corner notch), 6px multi-color LCARS segmented edge on workspace side */
+.dark [data-slot="sidebar-inner"] {
+  background:
+    linear-gradient(#FF977B 0 0) right 0 top 8px / 6px 56px no-repeat,
+    linear-gradient(#70778F 0 0) right 0 top 68px / 6px calc(100% - 200px) no-repeat,
+    linear-gradient(#2A7193 0 0) right 0 bottom 40px / 6px 88px no-repeat,
+    linear-gradient(#52596E 0 0) right 0 bottom 8px / 6px 28px no-repeat,
+    linear-gradient(180deg, rgba(16, 23, 37, 0.94), rgba(11, 16, 27, 0.98)) !important;
+  padding-right: 8px !important;
+  border-right: none !important;
+  border-radius: 0 !important;
+}
+
+/* Sidebar thread rows: LCARS pill-capped strips matching titan-lcars vertical tabs */
+.dark [data-thread-item] {
+  border-left: 5px solid #52596E !important;
+  border-radius: 12px 4px 4px 12px !important;
+  background: rgba(22, 31, 49, 0.45);
+  margin-bottom: 2px;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.dark [data-thread-item]:hover {
+  border-left-color: #41C4F7 !important;
+  background: rgba(28, 42, 66, 0.8) !important;
+}
+.dark [data-thread-item][data-active="true"],
+.dark [data-thread-item][aria-current="page"],
+.dark [data-thread-item]:has([aria-current="page"]) {
+  border-left-color: #FF977B !important;
+  background: linear-gradient(90deg, rgba(255, 151, 123, 0.2), rgba(28, 60, 85, 0.68) 45%, rgba(22, 31, 49, 0.6)) !important;
+}
+
+.dark [data-slot="project-monogram"] {
+  font-family: "Antonio", -apple-system, sans-serif !important;
+  letter-spacing: 0.05em;
+}
+
+/* Main workspace viewport: concentrically curved right corners (32px) nesting cleanly into the 36px inner elbows */
+.dark [data-slot="sidebar-inset"] {
+  margin: 0 0 0 8px !important;
+  height: calc(100svh - 52px) !important;
+  min-height: 0 !important;
+  border-radius: 14px 32px 32px 14px !important;
+  border: 1px solid rgba(82, 89, 110, 0.55) !important;
+  overflow: hidden !important;
+  background: rgba(16, 23, 37, 0.88) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* Conversation backdrop: titan-lcars glass atmosphere + optional local wallpaper */
+.dark [data-workspace-area="conversation"] {
+  background:
+    var(--theme-background-image, none) center / cover no-repeat,
+    radial-gradient(ellipse 65% 180px at 22% 0, rgba(124, 169, 219, 0.18), transparent),
+    radial-gradient(ellipse 50% 160px at 96% 4%, rgba(236, 155, 163, 0.12), transparent),
+    radial-gradient(ellipse 65% 110px at 60% 100%, rgba(99, 116, 187, 0.14), transparent),
+    linear-gradient(160deg, #0E1524 0%, #101725 55%, #0C121E 100%) !important;
+}
+
+/* Chat header: compact 36px height + LCARS segmented bottom rule + Antonio title + right curve clearance */
+.dark [data-chat-header] {
+  height: 36px !important;
+  min-height: 36px !important;
+  background:
+    linear-gradient(
+      to right,
+      #52596E 0 24%,
+      transparent 24% calc(24% + 8px),
+      #2A7193 calc(24% + 8px) 74%,
+      transparent 74% calc(74% + 8px),
+      #FF977B calc(74% + 8px) 100%
+    ) left bottom / 100% 3px no-repeat,
+    rgba(11, 16, 27, 0.88) !important;
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border-bottom: none !important;
+  padding-right: 36px !important;
+  font-family: "Antonio", -apple-system, sans-serif;
+  letter-spacing: 0.05em;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+/* Composer card: LCARS console input — Titan glass + left end-cap bar + bottom bar */
+.dark [data-slot="composer-host"] {
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0.08), rgba(199, 228, 255, 0.02)), rgba(20, 28, 43, 0.78) !important;
+  backdrop-filter: blur(22px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(145%) !important;
+  border: 1px solid rgba(112, 119, 143, 0.4) !important;
+  border-left: 8px solid #52596E !important;
+  border-radius: 16px 8px 8px 16px !important;
+  box-shadow: inset 0 -3px 0 #70778F, inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 10px 28px rgba(0, 0, 0, 0.36) !important;
+  transition: box-shadow 140ms ease, border-color 140ms ease;
+}
+.dark [data-slot="composer-host"]:focus-within {
+  border-color: rgba(255, 151, 123, 0.45) !important;
+  border-left-color: #FF977B !important;
+  box-shadow: inset 0 -3px 0 #FF977B, inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 10px 30px rgba(0, 0, 0, 0.44) !important;
+}
+
+/* User message bubble: frosted glass + LCARS peach accent stripe */
+.dark [data-user-message-bubble] {
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0.06), rgba(199, 228, 255, 0.02)), rgba(24, 34, 51, 0.82) !important;
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  border: 1px solid rgba(82, 89, 110, 0.45) !important;
+  border-left: 4px solid #FF977B !important;
+  border-radius: 4px 14px 14px 4px !important;
+}
+
+/* Markdown headings in Antonio uppercase (prose stays clean sentence case per LCARS R2) */
+.dark .chat-markdown h1,
+.dark .chat-markdown h2,
+.dark .chat-markdown h3 {
+  font-family: "Antonio", -apple-system, sans-serif !important;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 400;
+  color: #FF977B;
+}
+.dark .chat-markdown h3 {
+  color: #41C4F7;
+}
+
+/* Code blocks: LCARS inset with steel-blue left rule and bottom bar */
+.dark .chat-markdown-codeblock {
+  background: rgba(11, 16, 27, 0.92) !important;
+  border: 1px solid rgba(47, 55, 73, 0.7) !important;
+  border-left: 4px solid #2A7193 !important;
+  border-bottom: 2px solid #52596E !important;
+  border-radius: 4px 10px 10px 4px !important;
+}
+
+/* Right-side thread details card styled as an LCARS R2 sub-panel */
+.dark [data-thread-details-card] {
+  background:
+    linear-gradient(
+      to right,
+      #52596E 0 38%,
+      transparent 38% calc(38% + 6px),
+      #2A7193 calc(38% + 6px) 76%,
+      transparent 76% calc(76% + 6px),
+      #FF977B calc(76% + 6px) 100%
+    ) left top / 100% 5px no-repeat,
+    linear-gradient(115deg, rgba(255, 255, 255, 0.06), rgba(199, 228, 255, 0.02)),
+    rgba(20, 28, 43, 0.8) !important;
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(82, 89, 110, 0.5) !important;
+  border-left: 4px solid #2A7193 !important;
+  border-radius: 4px 14px 14px 4px !important;
+  padding-top: 8px !important;
+}
+
+.dark [data-thread-terminal-drawer] {
+  border-top: 3px solid #FF977B !important;
+}
+
+/* LCARS R2 controls: pill buttons, pill selects, bottom-bar inputs */
+.dark [data-slot="button"] {
+  border-radius: 999px !important;
+  font-family: "Antonio", -apple-system, sans-serif;
+  letter-spacing: 0.05em;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.dark [data-slot="select-trigger"] {
+  border-radius: 999px !important;
+  font-family: "Antonio", -apple-system, sans-serif;
+  letter-spacing: 0.04em;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.dark [data-slot="switch"] {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.dark [data-slot="input"] {
+  background: rgba(11, 16, 27, 0.72) !important;
+  border: 0 !important;
+  border-bottom: 2px solid #70778F !important;
+  border-radius: 6px 6px 0 0 !important;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.dark [data-slot="input"]:focus {
+  border-bottom-color: #FF977B !important;
+  box-shadow: none !important;
+}
+
+/* Floating overlays: frosted Titan glass */
+.dark [data-slot="popover-popup"],
+.dark [data-slot="menu-popup"],
+.dark [data-slot="dialog-popup"],
+.dark [data-slot="tooltip-popup"] {
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.07), rgba(199, 228, 255, 0.02)), rgba(20, 28, 43, 0.86) !important;
+  backdrop-filter: blur(22px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(145%) !important;
+  border: 1px solid rgba(112, 119, 143, 0.5) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 16px 40px rgba(0, 0, 0, 0.5) !important;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* Scrollbars & icons */
+.dark [data-slot="scroll-area-thumb"] {
+  background: rgba(112, 119, 143, 0.55) !important;
+  border-radius: 999px !important;
+}
+.dark [data-slot="scroll-area-thumb"]:hover {
+  background: #FF977B !important;
+}
+.dark ::-webkit-scrollbar { width: 8px; height: 8px; }
+.dark ::-webkit-scrollbar-thumb { background: rgba(112, 119, 143, 0.45); border-radius: 999px; }
+.dark ::-webkit-scrollbar-thumb:hover { background: #FF977B; }
+.dark svg.lucide { stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }

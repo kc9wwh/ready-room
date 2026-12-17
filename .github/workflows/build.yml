@@ -46,6 +46,9 @@ jobs:
       - name: Run task store tests
         run: bash tests/run.sh
 
+      - name: Check T3 Code theme package
+        run: python3 tools/t3-theme/test_build.py
+
       - name: Check scripts and resources
         run: |
           bash -n install.sh
