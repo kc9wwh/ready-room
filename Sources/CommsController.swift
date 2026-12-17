@@ -48,6 +48,8 @@ final class CommsController {
     private var terminalSessions = QuickTerminalSessions()
     /// The Slack pane's state watch (pill, boot surface, TUI clamp).
     private var slackWatch: AnyCancellable?
+    /// T3 Code's running and database state, for the T3 CODE QUICK pill.
+    private var t3CodeMonitor: T3CodeStatusMonitor?
     /// Re-places open QUICK panes when the QUICK row shifts vertically.
     private var tuiAnchorWatch: AnyCancellable?
     private var missionLogsFlyout: MissionLogsFlyoutWindow?
@@ -208,6 +210,7 @@ final class CommsController {
 
     /// Quitting: open mission questions get a no, runs stop, and the server closes.
     func shutdown() {
+        t3CodeMonitor?.stop()
         specs.shutdown()
         app.slack.shutdown()
         closeTerminals()
@@ -239,6 +242,10 @@ final class CommsController {
         let flyoutWindow = CommsFlyoutWindow(model: app, comms: comms, state: flyout, slot: slot, spectrum: spectrum, viz: viz)
         flyoutWindow.onShownChange = { [weak self] in self?.updateViz() }
         self.flyoutWindow = flyoutWindow
+        let t3Monitor = T3CodeStatusMonitor()
+        t3Monitor.onChange = { [weak self] state in self?.sidePanelState.quickT3Code = state }
+        self.t3CodeMonitor = t3Monitor
+        t3Monitor.start()
         let sidePanel = CommsSidePanelWindow(
             state: sidePanelState,
             content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
@@ -496,6 +503,7 @@ final class CommsController {
     /// The QUICK T3 CODE pill: opens or fronts T3 Code itself. LaunchServices knows where it is;
     /// the well-known app paths cover a copy the system hasn't registered.
     private func openT3Code() {
+        t3CodeMonitor?.acknowledge()
         let workspace = NSWorkspace.shared
         if let url = workspace.urlForApplication(withBundleIdentifier: T3CodeApp.bundleIdentifier) {
             workspace.open(url)
@@ -762,6 +770,7 @@ final class CommsController {
             closeMissionLogs()
             closeSlackDock()
         }
+        t3CodeMonitor?.setActive(sidePanelShown)
         syncDebrief(openID: debrief.openID)
         syncDaxPanel()
         updateViz()

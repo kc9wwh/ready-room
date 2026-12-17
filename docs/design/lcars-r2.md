@@ -83,6 +83,7 @@ Theme "titan" matches the TheLCARS Picard palette:
 | lineDim | 2F3749 |
 | info | 41C4F7 |
 | meterOk | 37A6D1 |
+| ok | 58B88A |
 | warn | F6B26B (unchanged) |
 | alert | E7442A |
 | labelHi | 9EA5BA |
@@ -95,7 +96,7 @@ Ink on fills: black or starlight, whichever has more contrast (`LCARSInk.inkHex`
 with its ink (a test checks), which is why railCore and pill sit at 70778F rather than the template's
 6D748C, and why enterprise, grayscale and picard each have one or two fills nudged by a few steps.
 
-Other themes get "numeral" = their "text" value and otherwise stay as they are.
+Other themes get "numeral" = their "text" value and a matching `ok` green; grayscale and outline use their neutral light fill.
 
 ## Implemented
 
@@ -107,5 +108,5 @@ Other themes get "numeral" = their "text" value and otherwise stay as they are.
 - [x] Backlog and task detail: `Sources/TodoFlyoutFrame.swift` (the shared flyout frame), `Sources/TodoBacklogPane.swift`, `Sources/TodoDetailPane.swift`, `Sources/TodoFlyoutLogic.swift`.
 - [x] Dax side panel, mission cards, ops and mission logs: `Sources/RightRailSection.swift`, `Sources/CommsSidePanel*.swift`, `Sources/CommsMissionsView.swift`, `Sources/DaxPanelViews.swift`, `Sources/MissionLogsFlyoutViews.swift`.
 - [x] Debrief: `Sources/DebriefShell.swift`, `Sources/DebriefContent.swift`, `Sources/DebriefChrome.swift`, `Sources/DebriefFrame.swift`.
-- [x] Terminal with its shell tabs as rail panels: `Sources/TerminalFrameViews.swift`, `Sources/TerminalRailViews.swift`, `Sources/TerminalRail.swift`, `Sources/TerminalBarText.swift`. QUICK holds only TUI.
+- [x] Terminal with its shell tabs as rail panels: `Sources/TerminalFrameViews.swift`, `Sources/TerminalRailViews.swift`, `Sources/TerminalRail.swift`, `Sources/TerminalBarText.swift`. QUICK holds TERMINAL, SLACK and T3 CODE.
 - [x] Renders: `tools/promo` (`variants` adds the outline theme, paused spectrum and backlog) and `tools/comms`.

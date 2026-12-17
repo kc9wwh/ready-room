@@ -15,25 +15,25 @@ private let preR2Palettes: [String: [String: String]] = [
         "railTop": "#6B7392", "railAtmos": "#2C4A78", "railCore": "#4F5674", "railAgenda": "#6B7392", "subAgenda": "#F0643C", "cap": "#9AA1BD",
         "accent": "#FF7A45", "pillNow": "#F0643C", "pillNext": "#3F7FD0", "pill": "#5C6383", "pillAllDay": "#2B3046",
         "ruleToday": "#FF7A45", "ruleDay": "#3F7FD0", "line": "#3F7FD0", "lineDim": "#2C3C5C", "info": "#6FB8F0",
-        "meterOk": "#4A9AE8", "warn": "#FFB347", "alert": "#FF4F2E", "labelHi": "#B7BDD6", "text": "#E6E9F5", "dim": "#949AB8",
+        "meterOk": "#4A9AE8", "ok": "#5CCB9B", "warn": "#FFB347", "alert": "#FF4F2E", "labelHi": "#B7BDD6", "text": "#E6E9F5", "dim": "#949AB8",
     ],
     "grayscale": [
         "railTop": "#8A8A8A", "railAtmos": "#5C5C5C", "railCore": "#707070", "railAgenda": "#8A8A8A", "subAgenda": "#D0D0D0", "cap": "#A8A8A8",
         "accent": "#FFFFFF", "pillNow": "#F2F2F2", "pillNext": "#BDBDBD", "pill": "#6E6E6E", "pillAllDay": "#3C3C3C",
         "ruleToday": "#E0E0E0", "ruleDay": "#7A7A7A", "line": "#9A9A9A", "lineDim": "#4A4A4A", "info": "#D6D6D6",
-        "meterOk": "#CFCFCF", "warn": "#FFFFFF", "alert": "#FFFFFF", "labelHi": "#C8C8C8", "text": "#F2F2F2", "dim": "#9A9A9A",
+        "meterOk": "#CFCFCF", "ok": "#CFCFCF", "warn": "#FFFFFF", "alert": "#FFFFFF", "labelHi": "#C8C8C8", "text": "#F2F2F2", "dim": "#9A9A9A",
     ],
     "outline": [
         "railTop": "#E8E8E8", "railAtmos": "#9A9A9A", "railCore": "#9A9A9A", "railAgenda": "#E8E8E8", "subAgenda": "#9A9A9A", "cap": "#9A9A9A",
         "accent": "#FFFFFF", "pillNow": "#F2F2F2", "pillNext": "#E8E8E8", "pill": "#8A8A8A", "pillAllDay": "#5A5A5A",
         "ruleToday": "#E8E8E8", "ruleDay": "#8A8A8A", "line": "#9A9A9A", "lineDim": "#5A5A5A", "info": "#D6D6D6",
-        "meterOk": "#E0E0E0", "warn": "#FFD27A", "alert": "#FF6A4D", "labelHi": "#C8C8C8", "text": "#F2F2F2", "dim": "#9A9A9A",
+        "meterOk": "#E0E0E0", "ok": "#E0E0E0", "warn": "#FFD27A", "alert": "#FF6A4D", "labelHi": "#C8C8C8", "text": "#F2F2F2", "dim": "#9A9A9A",
     ],
     "picard": [
         "railTop": "#D93A3A", "railAtmos": "#4F7BFF", "railCore": "#868AA6", "railAgenda": "#A8232B", "subAgenda": "#868AA6", "cap": "#868AA6",
         "accent": "#FF7457", "pillNow": "#D93A3A", "pillNext": "#4F7BFF", "pill": "#868AA6", "pillAllDay": "#4C4F66",
         "ruleToday": "#4F7BFF", "ruleDay": "#2A4DB8", "line": "#4F7BFF", "lineDim": "#2A4DB8", "info": "#A6BEFF",
-        "meterOk": "#4F7BFF", "warn": "#FFB347", "alert": "#FF7457", "labelHi": "#C6C9DA", "text": "#EEF1FF", "dim": "#A9AECA",
+        "meterOk": "#4F7BFF", "ok": "#5BC49A", "warn": "#FFB347", "alert": "#FF7457", "labelHi": "#C6C9DA", "text": "#EEF1FF", "dim": "#A9AECA",
     ],
 ]
 

@@ -81,7 +81,7 @@ func testMakeRejectsImpossibleDates() {
 /// Every role drawn as a fill with bold 13 text on it, in every theme: its ink must reach WCAG AA (4.5:1).
 func testInkOnEveryFillPassesContrast() {
     let fills = ["railTop", "railAtmos", "railCore", "railAgenda", "subAgenda", "cap", "accent", "pillNow", "pillNext",
-                 "pill", "pillAllDay", "warn", "alert", "info", "meterOk"]
+                 "pill", "pillAllDay", "warn", "alert", "info", "meterOk", "ok"]
     for (name, palette) in ThemePalettes.all {
         let darkInk = palette["numeral"] ?? "#FFFFFF"
         for role in fills {
