@@ -200,6 +200,13 @@ Settings live in `~/.config/ready-room/config.json` and apply within 15 seconds 
 
 Nothing else, and nothing is sent anywhere except those requests.
 
+## Titan LCARS for T3 Code
+
+The Titan.DS palette and LCARS R2 frame are also available as a self-contained theme for T3 Code. Antonio Regular and Bold are embedded in the theme, along with the font license, so one JSON file can be shared or reinstalled without a separate font installation.
+
+- Build, install, and sharing instructions: [tools/t3-theme/README.md](tools/t3-theme/README.md)
+- Shareable theme file: [tools/t3-theme/dist/titan-lcars.json](tools/t3-theme/dist/titan-lcars.json)
+
 ## Notes
 
 - **Signing.** On first install, `install.sh` offers to create a self-signed code-signing certificate, "Ready Room Local Signing", in your login keychain. It never leaves your Mac and needs no Apple account. Signing with it gives the app a stable identity, so macOS keeps its calendar and Spotify approvals when you reinstall. macOS asks for your password once to trust it, and may ask once whether `codesign` can use its key (choose Always Allow). Decline, and the app is signed ad hoc, which means re-approving after each reinstall. `./uninstall.sh --purge` removes the certificate.
