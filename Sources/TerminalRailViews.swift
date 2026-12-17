@@ -57,10 +57,10 @@ struct TerminalRailPanels: View {
         return { tabs.close(id) }
     }
 
-    /// The quick panel's words: TUI at the top, QUICK small above the elbow's curve.
+    /// The quick panel's words: TERMINAL at the top, QUICK small above the elbow's curve.
     private func quickLabel(hex: String, top: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("TUI").font(lfont(13, 700)).tracking(0.78)
+            Text("TERMINAL").font(lfont(9, 700)).tracking(0.2).minimumScaleFactor(0.75)
             Spacer(minLength: 2)
             Text("QUICK").font(lfont(10, 600)).tracking(0.8)
         }

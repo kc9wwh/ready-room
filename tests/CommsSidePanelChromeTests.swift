@@ -3,7 +3,8 @@ import Foundation
 
 let commsSidePanelChromeTests: [(String, () throws -> Void)] = [
     ("testRailCodesArePaddedCounts", testRailCodesArePaddedCounts),
-    ("testQuickHoldsTUIAndSlack", testQuickHoldsTUIAndSlack),
+    ("testQuickHoldsTerminalSlackAndT3Code", testQuickHoldsTerminalSlackAndT3Code),
+    ("testT3CodeAppLocatesInstalledApps", testT3CodeAppLocatesInstalledApps),
     ("testHeaderCodeIsTheChannelClock", testHeaderCodeIsTheChannelClock),
     ("testAwayTeamsLine", testAwayTeamsLine),
     ("testSidePanelBarsMeetTheirElbows", testSidePanelBarsMeetTheirElbows),
@@ -118,7 +119,8 @@ func testQuickPillsFollowTheirSession() {
     check(C.quickRole(.open) == "pillNow", C.quickRole(.open))
     check(C.quickRole(.minimized) == "pillNext", C.quickRole(.minimized))
     check(C.quickRole(.idle) == "pillAllDay", C.quickRole(.idle))
-    check(C.tuiLabel(tabs: 0) == "TUI" && C.tuiLabel(tabs: 1) == "TUI" && C.tuiLabel(tabs: 3) == "TUI 3", "tab count")
+    check(C.terminalLabel(tabs: 0) == "TERMINAL" && C.terminalLabel(tabs: 1) == "TERMINAL"
+            && C.terminalLabel(tabs: 3) == "TERMINAL 3", "tab count")
 }
 
 func testQuickBridgeWidthCoversGlassBeforeTUI() {
@@ -240,12 +242,22 @@ func testSlackConfigLoading() {
     check(!off.slack.enabled, "slack.enabled false parses")
 }
 
-/// QUICK holds the TUI and SLACK pills only: the shell tabs replaced QUICK's CLAUDE, GEMINI and OPEN
-/// CODE launchers, and Slack joins as a dock tab, not a launcher.
-func testQuickHoldsTUIAndSlack() throws {
+/// QUICK holds TERMINAL, SLACK and the external T3 CODE launcher: the shell tabs replaced QUICK's
+/// CLAUDE, GEMINI and OPEN CODE launchers, and Slack joins as a dock tab, not a launcher.
+func testQuickHoldsTerminalSlackAndT3Code() throws {
     let quick = try String(contentsOfFile: "Sources/CommsSidePanelQuick.swift", encoding: .utf8)
     for name in ["CLAUDE", "GEMINI", "OPEN CODE", "CommsQuickLauncher"] {
         check(!quick.contains(name), "QUICK has no \(name)")
     }
+    check(quick.contains("\"TERMINAL\"") || quick.contains("terminalLabel"), "QUICK holds a TERMINAL pill")
     check(quick.contains("\"SLACK\""), "QUICK holds a SLACK pill")
+    check(quick.contains("\"T3 CODE\""), "QUICK holds a T3 CODE pill")
+    check(quick.contains("onT3Code"), "QUICK can launch T3 Code")
+}
+
+func testT3CodeAppLocatesInstalledApps() {
+    check(T3CodeApp.bundleIdentifier == "com.t3tools.t3code", T3CodeApp.bundleIdentifier)
+    check(T3CodeApp.applicationPaths.contains("/Applications/T3 Code.app"), "release app path")
+    check(T3CodeApp.applicationPaths.contains("/Applications/T3 Code (Beta).app"), "beta app path")
+    check(T3CodeApp.applicationPaths.contains(NSHomeDirectory() + "/Applications/T3 Code.app"), "user app path")
 }

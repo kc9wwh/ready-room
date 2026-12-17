@@ -90,7 +90,7 @@ enum CommsSidePanelChrome {
 
     // MARK: QUICK and SYS
 
-    /// The TUI pill's color: open, running minimized, or nothing running.
+    /// The Terminal pill's color: open, running minimized, or nothing running.
     static func quickRole(_ status: QuickTerminalStatus) -> String {
         switch status {
         case .open: return "pillNow"
@@ -99,11 +99,11 @@ enum CommsSidePanelChrome {
         }
     }
 
-    static func tuiLabel(tabs: Int) -> String { tabs > 1 ? "TUI \(tabs)" : "TUI" }
+    static func terminalLabel(tabs: Int) -> String { tabs > 1 ? "TERMINAL \(tabs)" : "TERMINAL" }
 
     /// Width of the horizontal QUICK bridge stub leaving the side panel's left edge toward the panes.
-    /// When Slack is open (alone or stacked), the bridge spans the 8pt glass before TUI, behind TUI,
-    /// across the 4pt gap, and 8pt into SLACK (`tuiWidth + 20`).
+    /// When Slack is open (alone or stacked), the bridge spans the 8pt glass before the Terminal pill,
+    /// behind it, across the 4pt gap, and 8pt into SLACK (`terminalWidth + 20`).
     static func quickBridgeWidth(tui: QuickTerminalStatus, slack: QuickTerminalStatus, tuiWidth: CGFloat) -> CGFloat? {
         if slack == .open { return tuiWidth + 20 }
         if tui == .open { return 20 }
