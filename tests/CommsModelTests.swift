@@ -22,6 +22,7 @@ let commsModelTests: [(String, () throws -> Void)] = [
     ("testMutedReplyIsNotSpoken", testMutedReplyIsNotSpoken),
     ("testMutedTurnLeavesMediaAlone", testMutedTurnLeavesMediaAlone),
     ("testMuteMidTurnLiftsTheDuck", testMuteMidTurnLiftsTheDuck),
+    ("testMuteWhileListeningLiftsTheDuck", testMuteWhileListeningLiftsTheDuck),
     ("testMutedSendTextNeverDucks", testMutedSendTextNeverDucks),
     ("testNewConversationInPanelModeStaysOpen", testNewConversationInPanelModeStaysOpen),
     ("testSwitchingDisplayMidApprovalKeepsQuestion", testSwitchingDisplayMidApprovalKeepsQuestion),
@@ -754,20 +755,39 @@ func testMutedReplyIsNotSpoken() {
 
 func testMutedTurnLeavesMediaAlone() {
     onMain {
-        // A muted Dax says nothing, so her working must not lower the media: the duck lifts once your talk
-        // is over, and stays up through her silent answer.
+        // A muted Dax says nothing, so her turn must never lower the media — not while you ask, not while
+        // she works, not through her silent answer.
         let rig = CommsRig()
         rig.model.muted = true
         rig.agent.hold = true
         rig.agent.turns = [turn("Three meetings today.")]
         rig.talk()
+        check(rig.focus.isEmpty, "ducked while listening, muted: \(rig.focus)")
         check(spin { rig.model.state == .working }, "not working: \(rig.model.state)")
-        check(rig.focus == [true, false], "ducked while muted Dax works: \(rig.focus)")
+        check(rig.focus.isEmpty, "ducked while muted Dax works: \(rig.focus)")
+        rig.agent.release()
+        check(spin { rig.model.state == .standby }, "turn didn't finish: \(rig.model.state)")
+        check(rig.focus.isEmpty, "focus \(rig.focus)")
+        check(rig.speech.spoken.isEmpty, "spoke while muted")
+        check(rig.model.exchanges.last?.dax == "Three meetings today.", "reply lost")
+    }
+}
+
+func testMuteWhileListeningLiftsTheDuck() {
+    onMain {
+        // Muting mid-question lifts the duck at once, and the rest of the muted turn stays up.
+        let rig = CommsRig()
+        rig.agent.hold = true
+        rig.model.toggle()
+        check(rig.model.state == .listening && rig.focus == [true], "not ducked while listening: \(rig.focus)")
+        rig.model.muted = true
+        check(rig.focus == [true, false], "mute while listening didn't lift the duck: \(rig.focus)")
+        rig.model.toggle()
+        check(spin { rig.model.state == .working }, "turn didn't start: \(rig.model.state)")
+        check(rig.focus == [true, false], "duck came back while muted: \(rig.focus)")
         rig.agent.release()
         check(spin { rig.model.state == .standby }, "turn didn't finish: \(rig.model.state)")
         check(rig.focus == [true, false], "focus \(rig.focus)")
-        check(rig.speech.spoken.isEmpty, "spoke while muted")
-        check(rig.model.exchanges.last?.dax == "Three meetings today.", "reply lost")
     }
 }
 

@@ -136,7 +136,7 @@ final class CommsModel: ObservableObject {
     }
 
     /// Replies are shown, not spoken. Resets at launch, and on moving to the flyout, which has no MUTE to show it.
-    /// Muting while she talks stops her at once, and lifts the media duck: her working makes no sound.
+    /// Muting while she talks stops her at once; while she's muted, turns never duck the media.
     @Published var muted = false {
         didSet {
             if muted && !oldValue { voice?.hush() }
@@ -156,8 +156,7 @@ final class CommsModel: ObservableObject {
         }
     }
     var isPanelMode: Bool { config.display == .panel }
-    /// True while COMMS wants quiet — while you talk, and while she answers, unless she's muted; ducks and
-    /// restores active media.
+    /// True while an unmuted turn is under way — your talk and her answer; ducks and restores active media.
     var onAudioFocus: ((Bool) -> Void)?
     /// Fired when listening begins, so another active voice can yield.
     var onTurnStarts: (() -> Void)?
@@ -414,7 +413,7 @@ final class CommsModel: ObservableObject {
 
     private func reveal() {
         open()
-        setFocus(true)
+        syncFocus()
     }
 
     /// A stray tap: drop the recording as if nothing happened.
@@ -742,13 +741,9 @@ final class CommsModel: ObservableObject {
         onAudioFocus?(on)
     }
 
-    /// Whether COMMS wants the media quiet: while you talk, and while she answers — but a muted Dax says
-    /// nothing, so her working turns leave the media alone.
-    private var wantsAudioFocus: Bool {
-        if state == .listening { return true }
-        if state.isBusy { return !muted }
-        return false
-    }
+    /// Whether COMMS wants the media quiet: while an unmuted turn is under way. A muted Dax says nothing —
+    /// her turns, from your question to her answer, leave the media alone.
+    private var wantsAudioFocus: Bool { state.isLive && !muted }
 
     /// Brings COMMS's audio focus in line with the turn and MUTE.
     private func syncFocus() {
