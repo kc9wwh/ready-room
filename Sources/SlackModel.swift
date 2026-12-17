@@ -163,7 +163,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
         let wrap = WKUserScript(source: SlackWeb.wrapScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         config.userContentController.addUserScript(wrap)
-        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1100, height: 750), configuration: config)
+        let web = SlackPageView(frame: NSRect(x: 0, y: 0, width: 1100, height: 750), configuration: config)
         web.pageZoom = zoom
         web.underPageBackgroundColor = NSColor(Color(hex: "#12151C"))
         web.customUserAgent = WebUserAgent.current
@@ -311,6 +311,21 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
             break
         }
         return nil
+    }
+}
+
+/// The one Slack page: takes the keyboard when it lands in a key window — the rule TerminalKeyView
+/// follows for the TUI — so the page's own shortcuts (⌘K) work the moment the dock re-hosts it,
+/// with no click inside the pane first. The hidden probe window is never key, so booting and
+/// closing the dock never grab the keyboard.
+final class SlackPageView: WKWebView {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+        window.initialFirstResponder = self
+        if window.isKeyWindow && window.firstResponder !== self {
+            window.makeFirstResponder(self)
+        }
     }
 }
 
