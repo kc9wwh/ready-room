@@ -136,9 +136,12 @@ final class CommsModel: ObservableObject {
     }
 
     /// Replies are shown, not spoken. Resets at launch, and on moving to the flyout, which has no MUTE to show it.
-    /// Muting while she talks stops her at once.
+    /// Muting while she talks stops her at once; while she's muted, turns never duck the media.
     @Published var muted = false {
-        didSet { if muted && !oldValue { voice?.hush() } }
+        didSet {
+            if muted && !oldValue { voice?.hush() }
+            syncFocus()
+        }
     }
     /// DOCK / POP OUT: the app writes dax.display; the model doesn't write config itself.
     var onSwitchDisplay: ((DaxDisplay) -> Void)?
@@ -153,7 +156,7 @@ final class CommsModel: ObservableObject {
         }
     }
     var isPanelMode: Bool { config.display == .panel }
-    /// True while COMMS wants quiet (listening through speaking), false after; ducks and restores active media.
+    /// True while an unmuted turn is under way — your talk and her answer; ducks and restores active media.
     var onAudioFocus: ((Bool) -> Void)?
     /// Fired when listening begins, so another active voice can yield.
     var onTurnStarts: (() -> Void)?
@@ -251,7 +254,6 @@ final class CommsModel: ObservableObject {
         if state.isBusy || state == .listening { cutIn() }
         onTurnStarts?()
         open()
-        setFocus(true)
         turnID += 1
         let id = turnID
         turnTask = Task { [weak self] in await self?.runTurn(id, said) }
@@ -411,7 +413,7 @@ final class CommsModel: ObservableObject {
 
     private func reveal() {
         open()
-        setFocus(true)
+        syncFocus()
     }
 
     /// A stray tap: drop the recording as if nothing happened.
@@ -437,8 +439,8 @@ final class CommsModel: ObservableObject {
             return scheduleAutoClose()
         }
         open()
-        setFocus(true)
         state = .transcribing
+        syncFocus()
         turnID += 1
         let id = turnID
         turnTask = Task { [weak self] in await self?.runTurn(id, wav) }
@@ -471,6 +473,7 @@ final class CommsModel: ObservableObject {
             exchangeCount += 1
             state = .working
             workingSince = now()
+            syncFocus()
             pending = []
             deniedHere = []
             startVoice(id)
@@ -736,6 +739,15 @@ final class CommsModel: ObservableObject {
         guard on != hasFocus else { return }
         hasFocus = on
         onAudioFocus?(on)
+    }
+
+    /// Whether COMMS wants the media quiet: while an unmuted turn is under way. A muted Dax says nothing —
+    /// her turns, from your question to her answer, leave the media alone.
+    private var wantsAudioFocus: Bool { state.isLive && !muted }
+
+    /// Brings COMMS's audio focus in line with the turn and MUTE.
+    private func syncFocus() {
+        setFocus(wantsAudioFocus)
     }
 
     /// Puts the model in a given state without running a turn; for offline renders (tools/comms) only.
