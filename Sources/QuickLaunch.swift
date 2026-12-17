@@ -1,16 +1,26 @@
 import AppKit
+import ApplicationServices
 import CoreGraphics
 
 // The QUICK WEB and FILES pills' launchers: the system's default browser and Finder. Thin AppKit glue
-// like LinkOpener — what each pill does lives here, because it is a couple of NSWorkspace calls.
+// like LinkOpener — what each pill does lives here, because it is a couple of NSWorkspace calls (and,
+// for WEB's minimize, one Accessibility call).
 
 @MainActor
 enum QuickLaunch {
-    /// The default browser: Launch Services' open, like the T3 CODE pill's launch — launches when the
-    /// browser is down, and fronts it and restores minimized windows when it's up. Activating alone
-    /// (`NSRunningApplication.activate`) leaves minimized windows in the Dock.
+    /// The WEB pill's toggle. When the browser is down, or running but not in front (or fronted with
+    /// every window already minimized), Launch Services' open launches, fronts and restores it — the
+    /// same reopen as the T3 CODE pill. When it's fronted with a visible window, the click minimizes
+    /// that window to the Dock instead (Accessibility's AXMinimized). The first minimizing click asks
+    /// for the Accessibility grant; until it's given, the browser simply stays fronted.
     static func openDefaultBrowser() {
         guard let url = defaultBrowserURL() else { return }
+        if let browser = runningApplication(matching: url),
+           NSWorkspace.shared.frontmostApplication?.processIdentifier == browser.processIdentifier,
+           holdsVisibleWindow(browser) {
+            minimizeFocusedWindow(of: browser)
+            return
+        }
         NSWorkspace.shared.open(url)
     }
 
@@ -32,17 +42,47 @@ enum QuickLaunch {
         NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://www.google.com")!)
     }
 
+    private static func runningApplication(matching url: URL) -> NSRunningApplication? {
+        let wanted = url.standardizedFileURL
+        return NSWorkspace.shared.runningApplications.first { $0.bundleURL?.standardizedFileURL == wanted }
+    }
+
     /// Whether an app holds an ordinary window, on screen or minimized (layer 0): real windows, not
     /// the desktop, the menu bar or a popover. Minimized windows count, so the pill restores them
     /// rather than opening a duplicate.
-    static func holdsWindow(_ app: NSRunningApplication) -> Bool {
-        guard let list = CGWindowListCopyWindowInfo([], kCGNullWindowID) as? [[String: Any]] else {
+    static func holdsWindow(_ app: NSRunningApplication) -> Bool { holdsWindow(app, onScreenOnly: false) }
+
+    /// The on-screen variant for the WEB toggle: a visible window, not one minimized to the Dock.
+    private static func holdsVisibleWindow(_ app: NSRunningApplication) -> Bool {
+        holdsWindow(app, onScreenOnly: true)
+    }
+
+    private static func holdsWindow(_ app: NSRunningApplication, onScreenOnly: Bool) -> Bool {
+        let options: CGWindowListOption = onScreenOnly ? [.optionOnScreenOnly] : []
+        guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
             return false
         }
         return list.contains {
             ($0[kCGWindowOwnerPID as String] as? pid_t) == app.processIdentifier
                 && ($0[kCGWindowLayer as String] as? Int) == 0
         }
+    }
+
+    /// Minimizes the app's focused window to the Dock (AXMinimized). Needs the Accessibility grant:
+    /// the first click that gets here prompts once and otherwise does nothing, so an ungranted WEB
+    /// click just leaves the browser fronted.
+    private static func minimizeFocusedWindow(of app: NSRunningApplication) {
+        guard AXIsProcessTrusted() else {
+            let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(prompt)
+            return
+        }
+        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+        var window: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &window) == .success,
+              let window else { return }
+        _ = AXUIElementSetAttributeValue(window as! AXUIElement, kAXMinimizedAttribute as CFString,
+                                         kCFBooleanTrue as CFTypeRef)
     }
 }
 
