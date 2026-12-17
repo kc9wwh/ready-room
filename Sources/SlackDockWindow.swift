@@ -160,7 +160,10 @@ final class SlackDockWindow {
                               glass: SlackDockRoot(model: model, slack: slack, state: state, layer: .underlay))
         window.exclusive = false
         window.onCancel = { [weak slack] in slack?.closeDock() }
-        window.onBecomeKey = { [weak self] in self?.onFocusChange?(true) }
+        window.onBecomeKey = { [weak self] in
+            self?.onFocusChange?(true)
+            self?.focusPage()
+        }
         window.onResignKey = { [weak self] in self?.onFocusChange?(false) }
     }
 
@@ -170,6 +173,8 @@ final class SlackDockWindow {
     func open(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
         layout(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen)
         window.open(focus: true)
+        // SwiftUI re-hosts the page a beat after the panel is out: hand it the keyboard once it lands.
+        DispatchQueue.main.async { [weak self] in self?.focusPage() }
     }
 
     func relayout(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
@@ -187,6 +192,16 @@ final class SlackDockWindow {
         state.anchorY = win.maxY - anchorY
         state.panelRect = CGRect(x: frame.minX - win.minX, y: win.maxY - frame.maxY,
                                  width: frame.width, height: frame.height)
+    }
+
+    /// The page takes the keyboard the moment the pane is out — the rule the TUI follows with its
+    /// key view — so ⌘K and the page's other shortcuts work without clicking inside the pane first.
+    private func focusPage() {
+        guard let panel = window.panel, let page = slack.pageForDock, page.window === panel else { return }
+        panel.initialFirstResponder = page
+        if panel.firstResponder !== page {
+            panel.makeFirstResponder(page)
+        }
     }
 }
 
