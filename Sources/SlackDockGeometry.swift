@@ -4,8 +4,8 @@ import Foundation
 /// Sizes for the Slack pane (unscaled points; × scale at call sites). The pane is terminal-sized —
 /// a bit larger than the TUI's default — and sits on the screen bottom under the TUI when both are out.
 enum SlackDockMetrics {
-    static let desiredWidth: CGFloat = 1104
-    static let desiredHeight: CGFloat = 768
+    static let desiredWidth: CGFloat = 1214
+    static let desiredHeight: CGFloat = 806
     /// Gap between a dock pane and the TUI pane stacked above it: two ordinary panel gaps.
     static let gap: CGFloat = 2 * LCARSSpec.panelGap
     static let connector = LCARSSpec.bridgeGap

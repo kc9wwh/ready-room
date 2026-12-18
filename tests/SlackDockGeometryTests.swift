@@ -38,8 +38,8 @@ func testDockFrameClampedToRoom() {
 }
 
 func testDockSizeAndGap() {
-    check(SlackDockMetrics.desiredWidth == 1104, "Slack width is 920 × 1.2")
-    check(SlackDockMetrics.desiredHeight == 768, "Slack height is 640 × 1.2")
+    check(SlackDockMetrics.desiredWidth == 1214, "Slack width is 1104 × 1.10")
+    check(SlackDockMetrics.desiredHeight == 806, "Slack height is 768 × 1.05")
     check(SlackDockMetrics.gap == 2 * LCARSSpec.panelGap, "the TUI-to-Slack seam is doubled")
     check(TerminalMetrics.defaultSize.width == SlackDockMetrics.desiredWidth,
           "the TUI matches Slack's width")
