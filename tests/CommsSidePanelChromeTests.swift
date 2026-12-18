@@ -160,28 +160,28 @@ func testQuickAppRowsWrapWithinThePanel() {
           "a narrow panel wraps to two per row")
     check(C.quickAppRows(apps, panelWidth: 400, railWidth: 72).map(\.count) == [3, 3],
           "a compact panel keeps custom rows at three across, matching the built-in rows")
-    check(C.quickAppRows(apps, panelWidth: 508, railWidth: 72).map(\.count) == [6],
+    check(C.quickAppRows(apps, panelWidth: 604, railWidth: 72).map(\.count) == [6],
           "a panel wide enough for the built-in row uses six across for custom rows")
     check(C.quickAppRows([], panelWidth: 360, railWidth: 72).isEmpty, "no custom apps means no extra rows")
 }
 
 func testQuickAppRowsCenterWithinThePanel() {
-    check(C.quickPillWidth == 64, "every QUICK pill uses one standard 64 pt width")
-    // A 400 pt panel leaves 296 pt of content: a 3-pill row is 200 pt wide, so 48 pt sits on each side.
-    check(C.quickAppRowInset(count: 3, panelWidth: 400, railWidth: 72) == 48,
+    check(C.quickPillWidth == 80, "every QUICK pill uses one standard 80 pt width")
+    // A 400 pt panel leaves 296 pt of content: a 3-pill row is 248 pt wide, so 24 pt sits on each side.
+    check(C.quickAppRowInset(count: 3, panelWidth: 400, railWidth: 72) == 24,
           "three custom pills center in the user's 400 pt panel")
-    check(C.quickAppRowInset(count: 2, panelWidth: 400, railWidth: 72) == 82,
+    check(C.quickAppRowInset(count: 2, panelWidth: 400, railWidth: 72) == 66,
           "a shorter custom row gets the larger centered inset")
-    check(C.quickAppRowInset(count: 3, panelWidth: 360, railWidth: 72) == 28,
-          "the default panel leaves 28 pt on each side of three custom pills")
+    check(C.quickAppRowInset(count: 3, panelWidth: 360, railWidth: 72) == 4,
+          "the default panel leaves 4 pt on each side of three custom pills")
     check(C.quickAppRowInset(count: 0, panelWidth: 400, railWidth: 72) == 0,
           "an empty row has no inset")
 
-    check(C.quickRowInset(rowWidth: C.quickRowWidth, panelWidth: 508, railWidth: 72) == 0,
-          "the built-in six-pill row fills a 508 pt panel")
-    check(C.quickRowInset(rowWidth: C.quickCompactPaneRowWidth, panelWidth: 400, railWidth: 72) == 48,
+    check(C.quickRowInset(rowWidth: C.quickRowWidth, panelWidth: 604, railWidth: 72) == 0,
+          "the built-in six-pill row fills a 604 pt panel")
+    check(C.quickRowInset(rowWidth: C.quickCompactPaneRowWidth, panelWidth: 400, railWidth: 72) == 24,
           "the compact TERM/SLACK/TXT row centers in the 400 pt panel")
-    check(C.quickRowInset(rowWidth: C.quickCompactLauncherRowWidth, panelWidth: 400, railWidth: 72) == 48,
+    check(C.quickRowInset(rowWidth: C.quickCompactLauncherRowWidth, panelWidth: 400, railWidth: 72) == 24,
           "the compact CODE/WEB/FILES row centers at the same width")
     check(C.quickCompactPaneRowWidth == C.quickCompactLauncherRowWidth,
           "both compact built-in rows have the same width")
@@ -195,23 +195,23 @@ func testQuickBridgeWidthCoversGlassBeforeTUI() {
           "no bridge when all minimized")
     check(C.quickBridgeWidth(tui: .open, slack: .idle, txt: .idle, tuiWidth: pill, txtOffset: txt) == 20,
           "TUI alone bridges into TUI only")
-    check(C.quickBridgeWidth(tui: .idle, slack: .open, txt: .idle, tuiWidth: pill, txtOffset: txt) == 84,
+    check(C.quickBridgeWidth(tui: .idle, slack: .open, txt: .idle, tuiWidth: pill, txtOffset: txt) == 100,
           "Slack alone bridges glass before TUI, behind TUI, and into SLACK")
-    check(C.quickBridgeWidth(tui: .open, slack: .open, txt: .idle, tuiWidth: pill, txtOffset: txt) == 84,
+    check(C.quickBridgeWidth(tui: .open, slack: .open, txt: .idle, tuiWidth: pill, txtOffset: txt) == 100,
           "stacked bridges continuously through both pills")
 }
 
 /// The TXT dock's bridge reaches the TXT pill at the row's far end: the 8pt of glass before the row,
 /// behind every pill, and 8pt into TXT. It wins over the TUI's short stub, like Slack's does.
-/// 340 is TXT's left edge in the six-pill row: five 64pt pills plus five 4pt gaps.
+/// 420 is TXT's left edge in the six-pill row: five 80pt pills plus five 4pt gaps.
 func testQuickBridgeWidthReachesTheTXTDock() {
     let pill = C.quickPillWidth, txt = C.quickTxtOffset
-    check(txt == 340, "TXT's left edge sits at \(txt)")
-    check(C.quickBridgeWidth(tui: .idle, slack: .idle, txt: .open, tuiWidth: pill, txtOffset: txt) == 356,
+    check(txt == 420, "TXT's left edge sits at \(txt)")
+    check(C.quickBridgeWidth(tui: .idle, slack: .idle, txt: .open, tuiWidth: pill, txtOffset: txt) == 436,
           "TXT alone bridges the whole row into TXT: \(String(describing: C.quickBridgeWidth(tui: .idle, slack: .idle, txt: .open, tuiWidth: pill, txtOffset: txt)))")
-    check(C.quickBridgeWidth(tui: .open, slack: .idle, txt: .open, tuiWidth: pill, txtOffset: txt) == 356,
+    check(C.quickBridgeWidth(tui: .open, slack: .idle, txt: .open, tuiWidth: pill, txtOffset: txt) == 436,
           "stacked TUI and TXT bridge to TXT, the dock pill")
-    check(C.quickBridgeWidth(tui: .open, slack: .open, txt: .open, tuiWidth: pill, txtOffset: txt) == 84,
+    check(C.quickBridgeWidth(tui: .open, slack: .open, txt: .open, tuiWidth: pill, txtOffset: txt) == 100,
           "Slack and the TUI beat TXT, which the slot's mutual exclusion makes unreachable")
 }
 
@@ -345,13 +345,13 @@ func testQuickHoldsAllSixPills() throws {
     check(!quick.contains("tabCount"), "the terminal pill shows no tab count for now")
 }
 
-/// The six-pill QUICK row needs a panel at least 508 pt wide: 404 of standard 64 pt pills and gaps
-/// plus the 72 pt rail and the section's 8 and 24 pt insets. A 508 pt panel keeps one row of six;
+/// The six-pill QUICK row needs a panel at least 604 pt wide: 500 of standard 80 pt pills and gaps
+/// plus the 72 pt rail and the section's 8 and 24 pt insets. A 604 pt panel keeps one row of six;
 /// narrower panels fall back to centered rows of three.
 func testQuickRowFitsDependsOnPanelWidth() {
-    check(C.quickRowWidth == 404, "the one-row section is \(C.quickRowWidth) wide")
-    check(C.quickRowFits(panelWidth: 508, railWidth: 72), "508 is exactly enough")
-    check(!C.quickRowFits(panelWidth: 507, railWidth: 72), "507 is 1 pt short")
+    check(C.quickRowWidth == 500, "the one-row section is \(C.quickRowWidth) wide")
+    check(C.quickRowFits(panelWidth: 604, railWidth: 72), "604 is exactly enough")
+    check(!C.quickRowFits(panelWidth: 603, railWidth: 72), "603 is 1 pt short")
     check(!C.quickRowFits(panelWidth: 400, railWidth: 72), "a 400 pt panel falls back to rows of three")
     check(!C.quickRowFits(panelWidth: 360, railWidth: 72), "the default 360 panel falls back to rows of three")
 }

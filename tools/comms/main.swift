@@ -517,12 +517,9 @@ MainActor.assumeIsolated {
                        QuickAppConfig(label: "NOTES", bundleID: "com.apple.Notes"),
                        QuickAppConfig(label: "XCODE", bundleID: "com.apple.dt.Xcode"),
                        QuickAppConfig(label: "MUSIC", bundleID: "com.apple.Music"),
-                       QuickAppConfig(label: "CHROME", bundleID: "com.google.Chrome"),
-                       QuickAppConfig(label: "TERMINAL", bundleID: "com.apple.Terminal"),
-                       QuickAppConfig(label: "CALENDAR", bundleID: "com.apple.Calendar"),
                    ],
-                   quickAppRunning: ["com.apple.Notes": true, "com.apple.Music": true, "com.apple.Terminal": true],
-                   panelWidth: 420),
+                   quickAppRunning: ["com.apple.Notes": true, "com.apple.Music": true],
+                   panelWidth: 400),
     ] + [DaxVisualizerKind.bloom, .mesh, .scope].map { kind in
         PanelScene(name: "speaking-\(kind.rawValue)", state: .speaking, exchanges: speakingRows, kind: kind)
     }

@@ -121,7 +121,7 @@ enum CommsSidePanelChrome {
 
     /// Every QUICK pill shares one fixed width and gap: built-in pane toggles, launchers and custom apps.
     /// They never grow with state, so rows keep their place and labels truncate to fit this standard size.
-    static let quickPillWidth: CGFloat = 64
+    static let quickPillWidth: CGFloat = 80
     static let quickGap: CGFloat = 4
 
     /// The one-row QUICK section's width: six pills plus five gaps.
