@@ -2,10 +2,10 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 
-// The QUICK launcher pills' (CODE, WEB, FILES) app controls: T3 Code, the system's default browser
-// and Finder. Thin AppKit glue like LinkOpener — what each pill does lives here, because it is a
-// couple of NSWorkspace calls (and, for the toggle-down, one Accessibility call). Each pill launches,
-// fronts or restores its app, and minimizes it when it's already the app in front.
+// The QUICK launcher pills' app controls: T3 Code, the system's default browser, Finder and configured
+// apps. Thin AppKit glue like LinkOpener — what each pill does lives here, because it is a couple of
+// NSWorkspace calls (and, for the toggle-down, one Accessibility call). Each pill launches, fronts or
+// restores its app, and minimizes it when it's already the app in front.
 
 @MainActor
 enum QuickLaunch {
@@ -27,6 +27,17 @@ enum QuickLaunch {
         guard let url = workspace.urlForApplication(withBundleIdentifier: T3CodeApp.bundleIdentifier)
                 ?? T3CodeApp.existingApplicationURL() else { return }
         let running = NSRunningApplication.runningApplications(withBundleIdentifier: T3CodeApp.bundleIdentifier).first
+            ?? workspace.runningApplications.first { $0.bundleURL?.standardizedFileURL == url.standardizedFileURL }
+        if minimizeIfInFront(running) { return }
+        workspace.open(url)
+    }
+
+    /// A configured QUICK app: minimize its focused visible window when it's in front, otherwise ask
+    /// Launch Services to launch, front or restore it. Its bundle ID supplies both halves of the toggle.
+    static func openApp(bundleID: String) {
+        let workspace = NSWorkspace.shared
+        guard let url = workspace.urlForApplication(withBundleIdentifier: bundleID) else { return }
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
             ?? workspace.runningApplications.first { $0.bundleURL?.standardizedFileURL == url.standardizedFileURL }
         if minimizeIfInFront(running) { return }
         workspace.open(url)
@@ -167,5 +178,54 @@ final class BrowserStatusMonitor {
         }
         let wanted = url.standardizedFileURL
         running = NSWorkspace.shared.runningApplications.contains { $0.bundleURL?.standardizedFileURL == wanted }
+    }
+}
+
+/// Running states for the user-configured QUICK apps, keyed by bundle ID. One pair of workspace
+/// observers covers the whole set; config changes replace the set and recompute without polling.
+@MainActor
+final class QuickAppStatusMonitor {
+    private var apps: [QuickAppConfig] = []
+    private(set) var running: [String: Bool] = [:] {
+        didSet { if running != oldValue { onChange?(running) } }
+    }
+    var onChange: (([String: Bool]) -> Void)?
+    private var observers: [NSObjectProtocol] = []
+
+    func start(apps: [QuickAppConfig]) {
+        self.apps = apps
+        guard !apps.isEmpty else {
+            removeObservers()
+            running = [:]
+            return
+        }
+        if observers.isEmpty {
+            let center = NSWorkspace.shared.notificationCenter
+            for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+                observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.recompute() }
+                })
+            }
+        }
+        recompute()
+    }
+
+    func stop() {
+        apps = []
+        removeObservers()
+        running = [:]
+    }
+
+    private func removeObservers() {
+        for observer in observers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        observers = []
+    }
+
+    private func recompute() {
+        var next: [String: Bool] = [:]
+        for app in apps {
+            next[app.bundleID] = !NSRunningApplication.runningApplications(withBundleIdentifier: app.bundleID).isEmpty
+        }
+        running = next
     }
 }

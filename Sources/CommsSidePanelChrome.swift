@@ -103,7 +103,10 @@ enum CommsSidePanelChrome {
     static let filesRole = "pillNext"
 
     /// The WEB pill lights like a running app when the default browser is up, dark when it isn't.
-    static func webRole(running: Bool) -> String { running ? "pillNext" : "pillAllDay" }
+    static func webRole(running: Bool) -> String { quickAppRole(running: running) }
+
+    /// A custom app has no app-specific attention states: running is lit, stopped is dark.
+    static func quickAppRole(running: Bool) -> String { running ? "pillNext" : "pillAllDay" }
 
     /// The T3 CODE pill's color: running, approval needed, fault, or a fresh completion.
     static func t3CodeRole(_ state: T3CodeQuickState) -> String {
@@ -116,34 +119,59 @@ enum CommsSidePanelChrome {
         }
     }
 
-    /// The QUICK row's fixed pill widths, in order (TERM, SLACK, CODE, WEB, FILES, TXT), and the gap
-    /// between them: they hug their labels with a few points of slack and never grow with state, so
-    /// the row keeps its place. The fit test below agrees with what the view draws.
-    static let quickTermWidth: CGFloat = 46
-    static let quickSlackWidth: CGFloat = 54
-    static let quickCodeWidth: CGFloat = 46
-    static let quickWebWidth: CGFloat = 40
-    static let quickFilesWidth: CGFloat = 46
-    static let quickTxtWidth: CGFloat = 36
+    /// QUICK pills share one width within a layout and wrap into balanced rows. The column count and
+    /// pill width follow the COMMS bar width: four columns minimum, up to six as the bar widens.
     static let quickGap: CGFloat = 4
+    static let quickPillTextPadding: CGFloat = 4
+    static let quickMinimumColumns = 4
+    static let quickMaximumColumns = 6
+    /// Another column starts to fit once pills can be at least this wide; rows share the content width.
+    static let quickPreferredMinPillWidth: CGFloat = 56
 
-    /// The one-row QUICK section's width: six pills plus five gaps.
-    static var quickRowWidth: CGFloat {
-        quickTermWidth + quickSlackWidth + quickCodeWidth + quickWebWidth + quickFilesWidth + quickTxtWidth
-            + 5 * quickGap
+    /// The width available to QUICK content: the panel minus its rail and the section's 8pt leading
+    /// and 24pt trailing insets.
+    static func quickContentWidth(panelWidth: CGFloat, railWidth: CGFloat) -> CGFloat {
+        max(0, panelWidth - railWidth - 8 - LCARSSpec.contentInset)
     }
 
-    /// TXT's left edge in the one-row section: the five pills before it plus their gaps.
-    static var quickTxtOffset: CGFloat {
-        quickTermWidth + quickGap + quickSlackWidth + quickGap + quickCodeWidth + quickGap
-            + quickWebWidth + quickGap + quickFilesWidth + quickGap
+    /// How many QUICK pills sit across: at least four, at most six, growing as the bar allows.
+    static func quickColumnCount(panelWidth: CGFloat, railWidth: CGFloat) -> Int {
+        let available = quickContentWidth(panelWidth: panelWidth, railWidth: railWidth)
+        let fit = Int((available + quickGap) / (quickPreferredMinPillWidth + quickGap))
+        return max(quickMinimumColumns, min(quickMaximumColumns, fit))
     }
 
-    /// Whether the six QUICK pills fit one row at a panel's width: the panel minus its rail and the
-    /// section's 8pt leading and 24pt trailing insets, against the row's fixed width. Narrower panels
-    /// fall back to two rows of three (QuickAccessButtons.compact).
-    static func quickRowFits(panelWidth: CGFloat, railWidth: CGFloat) -> Bool {
-        panelWidth - railWidth - 8 - LCARSSpec.contentInset >= quickRowWidth
+    /// The common pill width for this panel width. A full row fills the content width exactly.
+    static func quickPillWidth(panelWidth: CGFloat, railWidth: CGFloat) -> CGFloat {
+        let columns = CGFloat(quickColumnCount(panelWidth: panelWidth, railWidth: railWidth))
+        let available = quickContentWidth(panelWidth: panelWidth, railWidth: railWidth)
+        return max(0, (available - (columns - 1) * quickGap) / columns)
+    }
+
+    /// Packs items into balanced rows up to the column count: 9 items over 5 columns become 5 + 4,
+    /// while 6 stay 3 + 3 rather than 5 + 1.
+    static func quickRows<Item>(_ items: [Item], panelWidth: CGFloat, railWidth: CGFloat) -> [[Item]] {
+        guard !items.isEmpty else { return [] }
+        let columns = quickColumnCount(panelWidth: panelWidth, railWidth: railWidth)
+        let rowCount = (items.count + columns - 1) / columns
+        let base = items.count / rowCount
+        let extra = items.count % rowCount
+        var rows: [[Item]] = []
+        var start = 0
+        for row in 0..<rowCount {
+            let count = base + (row < extra ? 1 : 0)
+            rows.append(Array(items[start..<(start + count)]))
+            start += count
+        }
+        return rows
+    }
+
+    /// Leading inset that centers a row of pills at the current standard width.
+    static func quickRowInset(count: Int, panelWidth: CGFloat, railWidth: CGFloat) -> CGFloat {
+        guard count > 0 else { return 0 }
+        let pill = quickPillWidth(panelWidth: panelWidth, railWidth: railWidth)
+        let width = CGFloat(count) * pill + CGFloat(count - 1) * quickGap
+        return max(0, (quickContentWidth(panelWidth: panelWidth, railWidth: railWidth) - width) / 2)
     }
 
     /// Approvals and faults blink like the JOIN pill; running and completed stay steady.

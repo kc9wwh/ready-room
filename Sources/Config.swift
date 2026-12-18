@@ -57,6 +57,8 @@ struct AppConfig {
     var specs = SystemSpecsConfig()
     /// The header's Slack readout and its hidden probe page (`"slack"` in config.json).
     var slack = SlackConfig()
+    /// Additional app launchers in the COMMS side panel's QUICK section (`"quick.apps"` in config.json).
+    var quickApps: [QuickAppConfig] = []
 
     /// Pace coloring: how far ahead of an even burn rate a meter may run before it turns yellow, then red.
     var paceEnabled = true
@@ -128,6 +130,16 @@ struct AppConfig {
         c.dax = DaxConfig(json: dict(root["dax"]))
         c.specs = SystemSpecsConfig(json: dict(root["specs"]))
         c.slack = SlackConfig(json: dict(root["slack"]))
+        let quick = dict(root["quick"])
+        var seenApps = Set<String>()
+        c.quickApps = arr(quick["apps"]).compactMap { raw -> QuickAppConfig? in
+            let item = dict(raw)
+            guard let label = str(item["label"]), let bundleID = str(item["bundleID"]) else { return nil }
+            let app = QuickAppConfig(label: label, bundleID: bundleID)
+            guard !app.label.isEmpty, !app.bundleID.isEmpty, seenApps.insert(app.bundleID).inserted else { return nil }
+            return app
+        }
+        c.quickApps = Array(c.quickApps.prefix(QuickAppConfig.maxConfiguredApps))
         let pace = dict(root["pace"])
         c.paceEnabled = (pace["enabled"] as? Bool) ?? c.paceEnabled
         c.paceWarnWithin = num(pace["warnWithin"]) ?? c.paceWarnWithin
@@ -199,6 +211,22 @@ struct AppConfig {
               let literal = String(data: data, encoding: .utf8) else { return }
         setDax("allowExtra", literal)
         tick()
+    }
+}
+
+/// One user-configured app in QUICK. The bundle ID is its stable identity across launches and config reloads.
+struct QuickAppConfig: Equatable, Identifiable {
+    static let maxConfiguredApps = 6
+    static let maxLabelLength = 8
+
+    let label: String
+    let bundleID: String
+    var id: String { bundleID }
+
+    init(label: String, bundleID: String) {
+        let normalized = label.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        self.label = String(normalized.prefix(Self.maxLabelLength))
+        self.bundleID = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

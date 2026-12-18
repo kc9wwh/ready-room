@@ -40,6 +40,8 @@ final class CommsSidePanelState: ObservableObject {
     @Published var quickWebRunning = false
     /// T3 Code's running/attention state, for its QUICK pill.
     @Published var quickT3Code: T3CodeQuickState = .notRunning
+    /// Configured apps' running states, keyed by bundle ID (QuickAppStatusMonitor).
+    @Published var quickAppRunning: [String: Bool] = [:]
 }
 
 @MainActor

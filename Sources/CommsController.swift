@@ -55,6 +55,9 @@ final class CommsController {
     private var t3CodeMonitor: T3CodeStatusMonitor?
     /// The default browser's running state, for the WEB QUICK pill.
     private let browserMonitor = BrowserStatusMonitor()
+    /// User-configured apps' running states, for their QUICK pills.
+    private let quickAppMonitor = QuickAppStatusMonitor()
+    private var quickAppsWatch: AnyCancellable?
     /// Re-places open QUICK panes when the QUICK row shifts vertically.
     private var tuiAnchorWatch: AnyCancellable?
     private var missionLogsFlyout: MissionLogsFlyoutWindow?
@@ -217,6 +220,7 @@ final class CommsController {
     func shutdown() {
         t3CodeMonitor?.stop()
         browserMonitor.stop()
+        quickAppMonitor.stop()
         specs.shutdown()
         app.slack.shutdown()
         messages.shutdown()
@@ -256,6 +260,8 @@ final class CommsController {
         // The WEB pill lights while the default browser is up; FILES is always lit (Finder always runs).
         browserMonitor.onChange = { [weak self] running in self?.sidePanelState.quickWebRunning = running }
         browserMonitor.start()
+        quickAppMonitor.onChange = { [weak self] running in self?.sidePanelState.quickAppRunning = running }
+        quickAppMonitor.start(apps: app.cfg.quickApps)
         let sidePanel = CommsSidePanelWindow(
             state: sidePanelState,
             content: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
@@ -266,6 +272,7 @@ final class CommsController {
                                         onT3Code: { [weak self] in self?.openT3Code() },
                                         onWeb: { [weak self] in self?.openWeb() },
                                         onFiles: { [weak self] in self?.openFiles() },
+                                        onQuickApp: { [weak self] bundleID in self?.openQuickApp(bundleID: bundleID) },
                                         onMissionLogs: { [weak self] in self?.openMissionLogs() },
                                         onOpenMissionLog: { [weak self] path in self?.openMissionLog(path) }),
             glass: CommsSidePanelRoot(model: app, comms: comms, state: sidePanelState, viz: viz,
@@ -276,6 +283,7 @@ final class CommsController {
                                       onT3Code: { [weak self] in self?.openT3Code() },
                                       onWeb: { [weak self] in self?.openWeb() },
                                       onFiles: { [weak self] in self?.openFiles() },
+                                      onQuickApp: { [weak self] bundleID in self?.openQuickApp(bundleID: bundleID) },
                                       onMissionLogs: { [weak self] in self?.openMissionLogs() },
                                       onOpenMissionLog: { [weak self] path in self?.openMissionLog(path) }),
             width: CGFloat(app.cfg.width),
@@ -378,6 +386,9 @@ final class CommsController {
                 self.relayoutSlack()
                 self.relayoutMessages()
             }
+        }
+        quickAppsWatch = app.$cfg.map(\.quickApps).removeDuplicates().sink { [weak self] apps in
+            DispatchQueue.main.async { self?.quickAppMonitor.start(apps: apps) }
         }
         openWatch = comms.$isOpen.removeDuplicates().sink { [weak self] open in
             DispatchQueue.main.async { self?.syncSurfaces(open: open) }
@@ -762,6 +773,12 @@ final class CommsController {
 
     /// The QUICK FILES pill: Finder, minimized when in front, otherwise fronted or a home-folder window.
     private func openFiles() { QuickLaunch.openFiles() }
+
+    /// A configured QUICK app: the shared launch/front/restore/minimize toggle, with running-only coloring.
+    private func openQuickApp(bundleID: String) {
+        guard app.cfg.quickApps.contains(where: { $0.bundleID == bundleID }) else { return }
+        QuickLaunch.openApp(bundleID: bundleID)
+    }
 
     /// The MISSION LOGS pop-out: compact, opening leftward from the COMMS panel, anchored to its button. A second
     /// tap puts it away.

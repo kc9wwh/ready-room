@@ -94,6 +94,8 @@ struct LGroupItem {
     var alwaysLit: Bool
     /// A fixed segment width; nil hugs the label.
     var width: CGFloat?
+    /// Horizontal padding inside a fixed-width segment; defaults to 8.
+    var textPadding: CGFloat
     /// A glyph font for a symbol label such as "+", which Antonio draws too small.
     var font: Font?
     /// Blink like the JOIN pill while this segment wants attention.
@@ -101,12 +103,14 @@ struct LGroupItem {
     let action: () -> Void
 
     init(_ label: String, role: String = "accent", enabled: Bool = true, alwaysLit: Bool = false,
-         width: CGFloat? = nil, font: Font? = nil, pulse: Bool = false, action: @escaping () -> Void) {
+         width: CGFloat? = nil, textPadding: CGFloat = 8, font: Font? = nil, pulse: Bool = false,
+         action: @escaping () -> Void) {
         self.label = label
         self.role = role
         self.enabled = enabled
         self.alwaysLit = alwaysLit
         self.width = width
+        self.textPadding = textPadding
         self.font = font
         self.pulse = pulse
         self.action = action
@@ -130,7 +134,7 @@ struct LGroup: View {
                 Button(action: item.action) {
                     Text(item.label.uppercased())
                         .font(item.font ?? lfont(13, 700)).tracking(item.font == nil ? 0.78 : 0).lineLimit(1)
-                        .padding(.horizontal, item.font == nil ? 8 : 0)
+                        .padding(.horizontal, item.font == nil ? item.textPadding : 0)
                         .frame(width: item.width, height: height)
                         .lcarsFill(theme, fill, lit: lit,
                                    LSegmentShape(first: i == 0, last: i == items.count - 1, radius: height / 2))

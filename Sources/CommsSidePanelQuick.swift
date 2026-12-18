@@ -1,12 +1,12 @@
 import SwiftUI
 
-// The QUICK section's six pills: TERM, SLACK and TXT toggle the panes stacked beside the side panel
-// (the TUI above, the dock pane on the screen bottom — Slack and Messages share that slot), while CODE,
-// WEB and FILES launch external apps. Each pane pill's color says where its pane stands — open, running
-// minimized, or nothing running. An open pane's bridge leaves its pill. One row whenever the panel is
-// wide enough for it (CommsSidePanelChrome.quickRowFits); narrow panels stack the launchers under the
-// panes. The terminal's tab count is not drawn for now: the row holds no room for it beside six pills
-// (the state still mirrors it, in CommsSidePanelState).
+// The QUICK section's built-in pills: TERM, SLACK and TXT toggle the panes stacked beside the side
+// panel (the TUI above, the dock pane on the screen bottom — Slack and Messages share that slot), while
+// CODE, WEB and FILES launch external apps. Each pane pill's color says where its pane stands — open,
+// running minimized, or nothing running. An open pane's bridge leaves its pill. All pills share one
+// width and wrap into balanced rows based on the COMMS bar width: at least four per row, up to six as
+// the panel widens. Configured apps follow the built-ins with running/stopped colors only. The terminal's
+// tab count is not drawn for now (the state still mirrors it, in CommsSidePanelState).
 
 struct QuickAccessButtons: View {
     let theme: Theme
@@ -16,32 +16,44 @@ struct QuickAccessButtons: View {
     var t3Status: T3CodeQuickState = .notRunning
     /// Whether the default browser is running: the WEB pill lights while it is.
     var webRunning = false
-    /// The panel is too narrow for the one row: the launchers move to a second row under the panes.
-    var compact = false
+    /// Configured apps and their running states, keyed by bundle ID.
+    var apps: [QuickAppConfig] = []
+    var appRunning: [String: Bool] = [:]
+    /// Available geometry for sizing and wrapping the pill grid.
+    var panelWidth: CGFloat = 360
+    var railWidth: CGFloat = 72
     var onQuickTerminal: () -> Void = {}
     var onSlack: () -> Void = {}
     var onTxt: () -> Void = {}
     var onT3Code: () -> Void = {}
     var onWeb: () -> Void = {}
     var onFiles: () -> Void = {}
+    var onQuickApp: (String) -> Void = { _ in }
     @Environment(\.glassLayer) private var glassLayer
 
     static let height: CGFloat = 26
 
     var body: some View {
+        let rows = CommsSidePanelChrome.quickRows(allItems, panelWidth: panelWidth, railWidth: railWidth)
         VStack(alignment: .leading, spacing: CommsSidePanelChrome.quickGap) {
-            paneRow
-            if compact { launcherRow }
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                if index == 0 {
+                    paneRow(row)
+                } else {
+                    launcherRow(row)
+                }
+            }
         }
     }
 
-    /// The panes' row, carrying the bridge, the dock arms' anchor and the row's tooltip. In the compact
-    /// layout TXT joins it, so the bridge still reaches the open dock's pill.
-    private var paneRow: some View {
-        HStack(spacing: 0) {
-            LGroup(theme: theme, items: compact ? [terminal, slack, txt] : allItems, height: Self.height)
+    /// The first row always starts with TERM, SLACK and TXT, carrying the bridge, the dock arms'
+    /// anchor and the panes' tooltip. Extra launchers may share this row when the bar is wide.
+    private func paneRow(_ items: [LGroupItem]) -> some View {
+        let inset = rowInset(count: items.count)
+        return HStack(spacing: 0) {
+            LGroup(theme: theme, items: items, height: Self.height)
                 .fixedSize()
-                .background(alignment: .leading) { bridge }
+                .background(alignment: .leading) { bridge(inset: inset) }
                 .background {
                     // The dock panes' connector arms anchor to the QUICK row's midpoint.
                     GeometryReader { geo in
@@ -53,68 +65,87 @@ struct QuickAccessButtons: View {
                 .help(tooltip)
             Spacer(minLength: 0)
         }
+        .padding(.leading, inset)
     }
 
-    private var launcherRow: some View {
+    private func launcherRow(_ items: [LGroupItem]) -> some View {
         HStack(spacing: 0) {
-            LGroup(theme: theme, items: [t3Code, web, files], height: Self.height)
+            LGroup(theme: theme, items: items, height: Self.height)
                 .fixedSize()
             Spacer(minLength: 0)
         }
+        .padding(.leading, rowInset(count: items.count))
+        .help("Launch or front an app; click its pill while the app is in front to minimize it")
     }
 
-    private var allItems: [LGroupItem] { [terminal, slack, t3Code, web, files, txt] }
+    private var pillWidth: CGFloat {
+        CommsSidePanelChrome.quickPillWidth(panelWidth: panelWidth, railWidth: railWidth)
+    }
+
+    private func rowInset(count: Int) -> CGFloat {
+        CommsSidePanelChrome.quickRowInset(count: count, panelWidth: panelWidth, railWidth: railWidth)
+    }
+
+    /// Built-ins keep the pane toggles together first, then the launchers, then configured apps.
+    private var allItems: [LGroupItem] {
+        [terminal, slack, txt, t3Code, web, files] + apps.map(quickApp)
+    }
+
+    private func item(_ label: String, role: String, pulse: Bool = false,
+                      action: @escaping () -> Void) -> LGroupItem {
+        LGroupItem(label, role: role, alwaysLit: true, width: pillWidth,
+                   textPadding: CommsSidePanelChrome.quickPillTextPadding, pulse: pulse, action: action)
+    }
+
+    private func quickApp(_ app: QuickAppConfig) -> LGroupItem {
+        item(app.label, role: CommsSidePanelChrome.quickAppRole(running: appRunning[app.bundleID] == true)) {
+            onQuickApp(app.bundleID)
+        }
+    }
 
     private var terminal: LGroupItem {
-        LGroupItem("TERM", role: CommsSidePanelChrome.quickRole(status), alwaysLit: true,
-                   width: CommsSidePanelChrome.quickTermWidth) { onQuickTerminal() }
+        item("TERM", role: CommsSidePanelChrome.quickRole(status)) { onQuickTerminal() }
     }
 
     private var slack: LGroupItem {
-        LGroupItem("SLACK", role: CommsSidePanelChrome.quickRole(slackStatus), alwaysLit: true,
-                   width: CommsSidePanelChrome.quickSlackWidth) { onSlack() }
+        item("SLACK", role: CommsSidePanelChrome.quickRole(slackStatus)) { onSlack() }
     }
 
     private var t3Code: LGroupItem {
-        LGroupItem("CODE", role: CommsSidePanelChrome.t3CodeRole(t3Status), alwaysLit: true,
-                   width: CommsSidePanelChrome.quickCodeWidth,
-                   pulse: CommsSidePanelChrome.t3CodePulses(t3Status)) { onT3Code() }
+        item("CODE", role: CommsSidePanelChrome.t3CodeRole(t3Status),
+             pulse: CommsSidePanelChrome.t3CodePulses(t3Status)) { onT3Code() }
     }
 
     private var web: LGroupItem {
-        LGroupItem("WEB", role: CommsSidePanelChrome.webRole(running: webRunning), alwaysLit: true,
-                   width: CommsSidePanelChrome.quickWebWidth) { onWeb() }
+        item("WEB", role: CommsSidePanelChrome.webRole(running: webRunning)) { onWeb() }
     }
 
     private var files: LGroupItem {
-        LGroupItem("FILES", role: CommsSidePanelChrome.filesRole, alwaysLit: true,
-                   width: CommsSidePanelChrome.quickFilesWidth) { onFiles() }
+        item("FILES", role: CommsSidePanelChrome.filesRole) { onFiles() }
     }
 
     private var txt: LGroupItem {
-        LGroupItem("TXT", role: CommsSidePanelChrome.quickRole(txtStatus), alwaysLit: true,
-                   width: CommsSidePanelChrome.quickTxtWidth) { onTxt() }
+        item("TXT", role: CommsSidePanelChrome.quickRole(txtStatus)) { onTxt() }
     }
 
     /// The stub of the open pane(s)' bridge, from the panel's left edge in under the QUICK pills.
     /// When a dock is open, the bridge runs continuously across the glass, behind the pills, and 8pt
-    /// into the dock's pill — SLACK near the row's start, TXT at its far end (or, compact, beside it).
+    /// into the dock's pill — SLACK after TERM, TXT after SLACK. The row's centered inset extends the
+    /// stub leftward so it still starts at the panel's edge.
     @ViewBuilder
-    private var bridge: some View {
+    private func bridge(inset: CGFloat) -> some View {
         if let width = CommsSidePanelChrome.quickBridgeWidth(tui: status, slack: slackStatus, txt: txtStatus,
-                                                             tuiWidth: CommsSidePanelChrome.quickTermWidth,
+                                                             tuiWidth: pillWidth,
                                                              txtOffset: txtOffset) {
             Rectangle().fill(theme("pillNow"))
-                .frame(width: width, height: LCARSSpec.bridgeHeight)
-                .offset(x: -8)
+                .frame(width: width + inset, height: LCARSSpec.bridgeHeight)
+                .offset(x: -8 - inset)
         }
     }
 
-    /// TXT's left edge in the current layout: the one row's far end, or beside SLACK when compact.
+    /// TXT is always the third pill in the first row (TERM, SLACK, TXT).
     private var txtOffset: CGFloat {
-        guard compact else { return CommsSidePanelChrome.quickTxtOffset }
-        return CommsSidePanelChrome.quickTermWidth + CommsSidePanelChrome.quickGap
-            + CommsSidePanelChrome.quickSlackWidth + CommsSidePanelChrome.quickGap
+        2 * (pillWidth + CommsSidePanelChrome.quickGap)
     }
 
     private var tooltip: String {
@@ -127,7 +158,8 @@ struct QuickAccessButtons: View {
         case .idle:
             if slackStatus == .minimized { return "Slack running in the background; click SLACK to restore" }
             if txtStatus == .minimized { return "Messages running in the background; click TXT to restore" }
-            return "Open a pane, or launch T3 Code, the browser or Finder"
+            return apps.isEmpty ? "Open a pane, or launch T3 Code, the browser or Finder"
+                : "Open a pane, or launch a built-in or configured app"
         }
     }
 }

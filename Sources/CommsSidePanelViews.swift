@@ -58,6 +58,7 @@ struct CommsSidePanelRoot: View {
     var onT3Code: () -> Void = {}
     var onWeb: () -> Void = {}
     var onFiles: () -> Void = {}
+    var onQuickApp: (String) -> Void = { _ in }
     var onMissionLogs: () -> Void = {}
     var onOpenMissionLog: (String) -> Void = { _ in }
 
@@ -107,11 +108,11 @@ struct CommsSidePanelRoot: View {
                                                slackStatus: state.quickSlack, txtStatus: state.quickTxt,
                                                t3Status: state.quickT3Code,
                                                webRunning: state.quickWebRunning,
-                                               compact: !CommsSidePanelChrome.quickRowFits(panelWidth: CGFloat(cfg.width),
-                                                                                           railWidth: rail),
+                                               apps: cfg.quickApps, appRunning: state.quickAppRunning,
+                                               panelWidth: panelWidth, railWidth: rail,
                                                onQuickTerminal: onQuickTerminal, onSlack: onSlackDock,
                                                onTxt: onTxtDock, onT3Code: onT3Code,
-                                               onWeb: onWeb, onFiles: onFiles)
+                                               onWeb: onWeb, onFiles: onFiles, onQuickApp: onQuickApp)
                         }
                         .modifier(SidePanelReveal(section: quickIndex, total: totalSections, revealed: state.revealed))
                         CommsSysSection(theme: t, comms: comms, stardate: stardate(model.now), rail: rail,

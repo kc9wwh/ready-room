@@ -356,7 +356,10 @@ struct SidePanelScene: View {
 
     var body: some View {
         let visible = CGRect(x: 0, y: 0, width: Self.width, height: Self.height - Self.menuBar)
-        let f = CommsSidePanelMetrics.frame(in: visible, scale: 1)
+        let screen = CGRect(x: 0, y: 0, width: Self.width, height: Self.height)
+        let f = CommsSidePanelMetrics.frame(screen: screen, visible: visible, width: CGFloat(model.cfg.width),
+                                            margin: CGFloat(model.cfg.left), top: CGFloat(model.cfg.top),
+                                            bottom: CGFloat(model.cfg.bottom), scale: 1)
         let df = DebriefMetrics.frame(panel: f, visible: visible, scale: 1)
         let of = DaxPanelMetrics.frame(panel: f, visible: visible, scale: 1)
         let activeDebrief = debrief ?? DebriefModel(missions: missions, speech: SilentSpeech(), voiceFor: { _ in SilentSpeech() }, recorder: SilentRecorder(), player: SilentPlayer(), otherVoiceBusy: { false })
@@ -395,6 +398,9 @@ struct PanelScene {
     var muted = false
     var kind = DaxVisualizerKind.ring
     var activity: String? = nil
+    var quickApps: [QuickAppConfig] = []
+    var quickAppRunning: [String: Bool] = [:]
+    var panelWidth: Double? = nil
 }
 
 let calendarDone = CommsExchange(id: 0, you: "What's next on my calendar?",
@@ -506,11 +512,21 @@ MainActor.assumeIsolated {
                    exchanges: [calendarDone, ciDone, CommsExchange(id: 2, you: "Read me tomorrow's weather.", dax: nil, status: .fault)],
                    standbyNote: CommsModel.offlineNote),
         PanelScene(name: "history", state: .standby, exchanges: longHistory, count: 23, muted: true),
+        PanelScene(name: "quick-apps", state: .standby, exchanges: [calendarDone, ciDone],
+                   quickApps: [
+                       QuickAppConfig(label: "NOTES", bundleID: "com.apple.Notes"),
+                       QuickAppConfig(label: "XCODE", bundleID: "com.apple.dt.Xcode"),
+                       QuickAppConfig(label: "MUSIC", bundleID: "com.apple.Music"),
+                   ],
+                   quickAppRunning: ["com.apple.Notes": true, "com.apple.Music": true],
+                   panelWidth: 400),
     ] + [DaxVisualizerKind.bloom, .mesh, .scope].map { kind in
         PanelScene(name: "speaking-\(kind.rawValue)", state: .speaking, exchanges: speakingRows, kind: kind)
     }
     let opened = Calendar.current.date(bySettingHour: 8, minute: 14, second: 0, of: model.now)!
     for scene in panelScenes {
+        model.cfg.width = scene.panelWidth ?? Double(CommsSidePanelMetrics.width)
+        model.cfg.quickApps = scene.quickApps
         let comms = demoComms()
         comms.config.visualizer = scene.kind
         comms.stage(scene.state, exchanges: scene.exchanges, level: scene.level, workingSince: Date().addingTimeInterval(-12),
@@ -526,9 +542,12 @@ MainActor.assumeIsolated {
         state.revealed = true
         state.phase = .open
         state.onScreen = true
+        state.quickAppRunning = scene.quickAppRunning
         render(SidePanelScene(model: model, comms: comms, state: state, viz: viz), width: SidePanelScene.width,
                height: SidePanelScene.height, crop: SidePanelScene.height, scale: 2, to: "\(out)/comms-panel-\(scene.name).png")
     }
+    model.cfg.quickApps = []
+    model.cfg.width = Double(CommsSidePanelMetrics.width)
     renderMissionScenes(model: model, spectrum: spectrum, opened: opened, out: out)
     renderMissionLogScenes(model: model, out: out)
     renderOpsScenes(model: model, spectrum: spectrum, opened: opened, out: out)
