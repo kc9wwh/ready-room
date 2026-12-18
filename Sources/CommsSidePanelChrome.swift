@@ -119,28 +119,16 @@ enum CommsSidePanelChrome {
         }
     }
 
-    /// The QUICK row's fixed pill widths, in order (TERM, SLACK, CODE, WEB, FILES, TXT), and the gap
-    /// between them: they hug their labels with a few points of slack and never grow with state, so
-    /// the row keeps its place. The fit test below agrees with what the view draws.
-    static let quickTermWidth: CGFloat = 46
-    static let quickSlackWidth: CGFloat = 54
-    static let quickCodeWidth: CGFloat = 46
-    static let quickWebWidth: CGFloat = 40
-    static let quickFilesWidth: CGFloat = 46
-    static let quickTxtWidth: CGFloat = 36
+    /// Every QUICK pill shares one fixed width and gap: built-in pane toggles, launchers and custom apps.
+    /// They never grow with state, so rows keep their place and labels truncate to fit this standard size.
+    static let quickPillWidth: CGFloat = 64
     static let quickGap: CGFloat = 4
 
     /// The one-row QUICK section's width: six pills plus five gaps.
-    static var quickRowWidth: CGFloat {
-        quickTermWidth + quickSlackWidth + quickCodeWidth + quickWebWidth + quickFilesWidth + quickTxtWidth
-            + 5 * quickGap
-    }
+    static var quickRowWidth: CGFloat { 6 * quickPillWidth + 5 * quickGap }
 
     /// TXT's left edge in the one-row section: the five pills before it plus their gaps.
-    static var quickTxtOffset: CGFloat {
-        quickTermWidth + quickGap + quickSlackWidth + quickGap + quickCodeWidth + quickGap
-            + quickWebWidth + quickGap + quickFilesWidth + quickGap
-    }
+    static var quickTxtOffset: CGFloat { 5 * (quickPillWidth + quickGap) }
 
     /// The width available to QUICK content: the panel minus its rail and the section's 8pt leading
     /// and 24pt trailing insets.
@@ -154,28 +142,25 @@ enum CommsSidePanelChrome {
         quickContentWidth(panelWidth: panelWidth, railWidth: railWidth) >= quickRowWidth
     }
 
-    /// The two built-in rows when the panel is compact: the panes' row and the launchers' row.
-    static var quickCompactPaneRowWidth: CGFloat {
-        quickTermWidth + quickGap + quickSlackWidth + quickGap + quickTxtWidth
-    }
-    static var quickCompactLauncherRowWidth: CGFloat {
-        quickCodeWidth + quickGap + quickWebWidth + quickGap + quickFilesWidth
-    }
+    /// The two built-in rows when the panel is compact: three standard pills in each.
+    static var quickCompactPaneRowWidth: CGFloat { 3 * quickPillWidth + 2 * quickGap }
+    static var quickCompactLauncherRowWidth: CGFloat { 3 * quickPillWidth + 2 * quickGap }
 
     /// Leading inset that centers a fixed-width QUICK row in the content width.
     static func quickRowInset(rowWidth: CGFloat, panelWidth: CGFloat, railWidth: CGFloat) -> CGFloat {
         max(0, (quickContentWidth(panelWidth: panelWidth, railWidth: railWidth) - rowWidth) / 2)
     }
 
-    /// Custom apps use their own fixed-width rows, leaving the built-in row and its TXT bridge untouched.
-    static let quickCustomAppWidth: CGFloat = 80
-
-    /// Packs custom apps into rows that fit the same content width as the built-in QUICK row.
+    /// Packs custom apps into rows that match the built-in layout: three across while the built-in
+    /// row is compact, and up to six across once all six built-in pills fit one row. Narrower panels
+    /// wrap to fewer per row so the pills stay inside the content width.
     static func quickAppRows(_ apps: [QuickAppConfig], panelWidth: CGFloat,
                              railWidth: CGFloat) -> [[QuickAppConfig]] {
         guard !apps.isEmpty else { return [] }
         let available = quickContentWidth(panelWidth: panelWidth, railWidth: railWidth)
-        let perRow = max(1, Int((available + quickGap) / (quickCustomAppWidth + quickGap)))
+        let fit = max(1, Int((available + quickGap) / (quickPillWidth + quickGap)))
+        let maxPerRow = quickRowFits(panelWidth: panelWidth, railWidth: railWidth) ? 6 : 3
+        let perRow = max(1, min(maxPerRow, fit))
         return stride(from: 0, to: apps.count, by: perRow).map { start in
             Array(apps[start..<min(start + perRow, apps.count)])
         }
@@ -185,7 +170,7 @@ enum CommsSidePanelChrome {
     /// larger inset, so every row is centered beneath the built-in pills.
     static func quickAppRowInset(count: Int, panelWidth: CGFloat, railWidth: CGFloat) -> CGFloat {
         guard count > 0 else { return 0 }
-        let rowWidth = CGFloat(count) * quickCustomAppWidth + CGFloat(count - 1) * quickGap
+        let rowWidth = CGFloat(count) * quickPillWidth + CGFloat(count - 1) * quickGap
         return quickRowInset(rowWidth: rowWidth, panelWidth: panelWidth, railWidth: railWidth)
     }
 

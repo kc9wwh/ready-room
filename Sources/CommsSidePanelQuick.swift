@@ -108,38 +108,38 @@ struct QuickAccessButtons: View {
 
     private func quickApp(_ app: QuickAppConfig) -> LGroupItem {
         LGroupItem(app.label, role: CommsSidePanelChrome.quickAppRole(running: appRunning[app.bundleID] == true),
-                   alwaysLit: true, width: CommsSidePanelChrome.quickCustomAppWidth) { onQuickApp(app.bundleID) }
+                   alwaysLit: true, width: CommsSidePanelChrome.quickPillWidth) { onQuickApp(app.bundleID) }
     }
 
     private var terminal: LGroupItem {
         LGroupItem("TERM", role: CommsSidePanelChrome.quickRole(status), alwaysLit: true,
-                   width: CommsSidePanelChrome.quickTermWidth) { onQuickTerminal() }
+                   width: CommsSidePanelChrome.quickPillWidth) { onQuickTerminal() }
     }
 
     private var slack: LGroupItem {
         LGroupItem("SLACK", role: CommsSidePanelChrome.quickRole(slackStatus), alwaysLit: true,
-                   width: CommsSidePanelChrome.quickSlackWidth) { onSlack() }
+                   width: CommsSidePanelChrome.quickPillWidth) { onSlack() }
     }
 
     private var t3Code: LGroupItem {
         LGroupItem("CODE", role: CommsSidePanelChrome.t3CodeRole(t3Status), alwaysLit: true,
-                   width: CommsSidePanelChrome.quickCodeWidth,
+                   width: CommsSidePanelChrome.quickPillWidth,
                    pulse: CommsSidePanelChrome.t3CodePulses(t3Status)) { onT3Code() }
     }
 
     private var web: LGroupItem {
         LGroupItem("WEB", role: CommsSidePanelChrome.webRole(running: webRunning), alwaysLit: true,
-                   width: CommsSidePanelChrome.quickWebWidth) { onWeb() }
+                   width: CommsSidePanelChrome.quickPillWidth) { onWeb() }
     }
 
     private var files: LGroupItem {
         LGroupItem("FILES", role: CommsSidePanelChrome.filesRole, alwaysLit: true,
-                   width: CommsSidePanelChrome.quickFilesWidth) { onFiles() }
+                   width: CommsSidePanelChrome.quickPillWidth) { onFiles() }
     }
 
     private var txt: LGroupItem {
         LGroupItem("TXT", role: CommsSidePanelChrome.quickRole(txtStatus), alwaysLit: true,
-                   width: CommsSidePanelChrome.quickTxtWidth) { onTxt() }
+                   width: CommsSidePanelChrome.quickPillWidth) { onTxt() }
     }
 
     /// The stub of the open pane(s)' bridge, from the panel's left edge in under the QUICK pills.
@@ -149,7 +149,7 @@ struct QuickAccessButtons: View {
     @ViewBuilder
     private var bridge: some View {
         if let width = CommsSidePanelChrome.quickBridgeWidth(tui: status, slack: slackStatus, txt: txtStatus,
-                                                             tuiWidth: CommsSidePanelChrome.quickTermWidth,
+                                                             tuiWidth: CommsSidePanelChrome.quickPillWidth,
                                                              txtOffset: txtOffset) {
             Rectangle().fill(theme("pillNow"))
                 .frame(width: width + paneInset, height: LCARSSpec.bridgeHeight)
@@ -160,8 +160,7 @@ struct QuickAccessButtons: View {
     /// TXT's left edge in the current layout: the one row's far end, or beside SLACK when compact.
     private var txtOffset: CGFloat {
         guard compact else { return CommsSidePanelChrome.quickTxtOffset }
-        return CommsSidePanelChrome.quickTermWidth + CommsSidePanelChrome.quickGap
-            + CommsSidePanelChrome.quickSlackWidth + CommsSidePanelChrome.quickGap
+        return 2 * (CommsSidePanelChrome.quickPillWidth + CommsSidePanelChrome.quickGap)
     }
 
     private var tooltip: String {
