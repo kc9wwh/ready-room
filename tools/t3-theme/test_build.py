@@ -51,6 +51,121 @@ class TitanLCARSThemeTests(unittest.TestCase):
         actual = (HERE / "dist" / "titan-lcars.json").read_bytes()
         self.assertEqual(expected, actual)
 
+    def test_chat_header_does_not_trap_fixed_titlebar_controls(self):
+        css = self.theme["css"]
+        header = re.search(r"\.dark \[data-chat-header\]\s*\{([^}]*)\}", css)
+        self.assertIsNotNone(header)
+        for prop in (
+            "backdrop-filter",
+            "-webkit-backdrop-filter",
+            "transform",
+            "filter",
+            "perspective",
+            "contain",
+        ):
+            self.assertNotRegex(
+                header.group(1),
+                rf"(?<![\w-]){re.escape(prop)}\s*:",
+                f".dark [data-chat-header] must not declare {prop}",
+            )
+
+    def test_absolute_titlebar_controls_reset_sidebar_inset_offsets(self):
+        css = self.theme["css"]
+        top = re.search(
+            r'\.dark \[data-slot="sidebar-inset"\] \[data-workspace-titlebar-controls\]\.absolute\s*\{([^}]*)\}',
+            css,
+        )
+        self.assertIsNotNone(top)
+        self.assertRegex(top.group(1), r"(?<![\w-])top\s*:\s*0\s*!important")
+
+        right = re.search(
+            r'\.dark \[data-slot="sidebar-inset"\] \[data-workspace-titlebar-controls\]\.absolute\[class\*="workspace-controls-right"\]\s*\{([^}]*)\}',
+            css,
+        )
+        self.assertIsNotNone(right)
+        self.assertRegex(
+            right.group(1),
+            r"(?<![\w-])right\s*:\s*calc\(var\(--workspace-controls-right\)\s*-\s*42px\)\s*!important",
+        )
+
+    def test_titlebar_controls_use_lcars_pill_states(self):
+        css = self.theme["css"]
+
+        toggle = re.search(r'\.dark \[data-slot="toggle"\]\s*\{([^}]*)\}', css)
+        self.assertIsNotNone(toggle)
+        self.assertIn("-webkit-app-region: no-drag", toggle.group(1))
+        self.assertIn("app-region: no-drag", toggle.group(1))
+
+        controls = r":is\(\[data-workspace-titlebar-controls\], \[data-panel-layout-controls\]\)"
+
+        base = re.search(rf"\.dark {controls} button\s*\{{([^}}]*)\}}", css)
+        self.assertIsNotNone(base)
+        self.assertRegex(base.group(1), r"border-radius\s*:\s*999px\s*!important")
+        self.assertRegex(base.group(1), r"-webkit-app-region\s*:\s*no-drag")
+
+        before = re.search(rf"\.dark {controls} button::before\s*\{{([^}}]*)\}}", css)
+        self.assertIsNotNone(before)
+        self.assertRegex(before.group(1), r"border-radius\s*:\s*999px\s*!important")
+
+        hover = re.search(
+            rf"\.dark {controls} button:hover:not\(:disabled\)\s*\{{([^}}]*)\}}", css
+        )
+        self.assertIsNotNone(hover)
+        self.assertRegex(hover.group(1), r"--control-icon-color\s*:\s*#F3F4F7\s*!important")
+        self.assertRegex(
+            hover.group(1),
+            r"background-color\s*:\s*rgba\(42, 113, 147, 0\.32\)\s*!important",
+        )
+
+        pressed = re.search(
+            rf"\.dark {controls} button:is\(\[data-pressed\], \[data-popup-open\]\):not\(:disabled\)\s*\{{([^}}]*)\}}",
+            css,
+        )
+        self.assertIsNotNone(pressed)
+        self.assertRegex(pressed.group(1), r"--control-icon-color\s*:\s*#FF977B\s*!important")
+        self.assertRegex(
+            pressed.group(1),
+            r"border-color\s*:\s*rgba\(255, 151, 123, 0\.55\)\s*!important",
+        )
+
+    def test_thread_details_popover_uses_single_compact_frame(self):
+        css = self.theme["css"]
+
+        card = re.search(r"\.dark \[data-thread-details-card\]\s*\{([^}]*)\}", css)
+        self.assertIsNotNone(card)
+        self.assertRegex(card.group(1), r"/\s*calc\(100%\s*-\s*24px\)\s*3px")
+        self.assertRegex(
+            card.group(1), r"border-left\s*:\s*3px solid #2A7193\s*!important"
+        )
+        self.assertRegex(
+            card.group(1), r"border-radius\s*:\s*4px 12px 12px 4px\s*!important"
+        )
+        self.assertRegex(card.group(1), r"padding-top\s*:\s*6px\s*!important")
+
+        shell = re.search(
+            r'\.dark \[data-slot="popover-popup"\]:has\(\[data-thread-details-card\]\)\s*\{([^}]*)\}',
+            css,
+        )
+        self.assertIsNotNone(shell)
+        self.assertRegex(shell.group(1), r"background\s*:\s*transparent\s*!important")
+        self.assertRegex(shell.group(1), r"border\s*:\s*0\s*!important")
+        self.assertRegex(shell.group(1), r"box-shadow\s*:\s*none\s*!important")
+        self.assertRegex(shell.group(1), r"backdrop-filter\s*:\s*none\s*!important")
+
+        viewport = re.search(
+            r'\.dark \[data-slot="popover-popup"\]:has\(\[data-thread-details-card\]\) \[data-slot="popover-viewport"\]\s*\{([^}]*)\}',
+            css,
+        )
+        self.assertIsNotNone(viewport)
+        self.assertRegex(viewport.group(1), r"padding-block\s*:\s*4px\s*!important")
+
+        popover_card = re.search(
+            r'\.dark \[data-thread-details-panel="popover"\] \[data-thread-details-card\]\s*\{([^}]*)\}',
+            css,
+        )
+        self.assertIsNotNone(popover_card)
+        self.assertRegex(popover_card.group(1), r"box-shadow\s*:")
+
 
 if __name__ == "__main__":
     unittest.main()

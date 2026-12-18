@@ -241,14 +241,21 @@ html.dark::after {
       #FF977B calc(74% + 8px) 100%
     ) left bottom / 100% 3px no-repeat,
     rgba(11, 16, 27, 0.88) !important;
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
   border-bottom: none !important;
   padding-right: 36px !important;
   font-family: "Antonio", -apple-system, sans-serif;
   letter-spacing: 0.05em;
   -webkit-app-region: drag;
   app-region: drag;
+}
+
+/* Absolute titlebar controls sit inside the already-inset sidebar-inset:
+   reset the top offset and subtract the 42px right rail. */
+.dark [data-slot="sidebar-inset"] [data-workspace-titlebar-controls].absolute {
+  top: 0 !important;
+}
+.dark [data-slot="sidebar-inset"] [data-workspace-titlebar-controls].absolute[class*="workspace-controls-right"] {
+  right: calc(var(--workspace-controls-right) - 42px) !important;
 }
 
 /* Composer card: LCARS console input — Titan glass + left end-cap bar + bottom bar */
@@ -306,20 +313,23 @@ html.dark::after {
   background:
     linear-gradient(
       to right,
-      #52596E 0 38%,
-      transparent 38% calc(38% + 6px),
-      #2A7193 calc(38% + 6px) 76%,
-      transparent 76% calc(76% + 6px),
-      #FF977B calc(76% + 6px) 100%
-    ) left top / 100% 5px no-repeat,
+      #52596E 0 34%,
+      transparent 34% calc(34% + 5px),
+      #2A7193 calc(34% + 5px) 68%,
+      transparent 68% calc(68% + 5px),
+      #FF977B calc(68% + 5px) 100%
+    ) 12px 0 / calc(100% - 24px) 3px no-repeat,
     linear-gradient(115deg, rgba(255, 255, 255, 0.06), rgba(199, 228, 255, 0.02)),
-    rgba(20, 28, 43, 0.8) !important;
+    rgba(20, 28, 43, 0.86) !important;
   backdrop-filter: blur(18px) saturate(140%);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
   border: 1px solid rgba(82, 89, 110, 0.5) !important;
-  border-left: 4px solid #2A7193 !important;
-  border-radius: 4px 14px 14px 4px !important;
-  padding-top: 8px !important;
+  border-left: 3px solid #2A7193 !important;
+  border-radius: 4px 12px 12px 4px !important;
+  padding-top: 6px !important;
+}
+.dark [data-thread-details-panel="popover"] [data-thread-details-card] {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 14px 32px rgba(0, 0, 0, 0.42) !important;
 }
 
 .dark [data-thread-terminal-drawer] {
@@ -340,6 +350,35 @@ html.dark::after {
   letter-spacing: 0.04em;
   -webkit-app-region: no-drag;
   app-region: no-drag;
+}
+/* Titlebar layout toggles: circular pills with cyan hover + peach active states */
+.dark [data-slot="toggle"] {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.dark :is([data-workspace-titlebar-controls], [data-panel-layout-controls]) button {
+  border-radius: 999px !important;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.dark :is([data-workspace-titlebar-controls], [data-panel-layout-controls]) button::before {
+  border-radius: 999px !important;
+}
+.dark :is([data-workspace-titlebar-controls], [data-panel-layout-controls]) button:hover:not(:disabled) {
+  --control-icon-color: #F3F4F7 !important;
+  background-color: rgba(42, 113, 147, 0.32) !important;
+  border-color: rgba(65, 196, 247, 0.45) !important;
+  color: #F3F4F7 !important;
+}
+.dark :is([data-workspace-titlebar-controls], [data-panel-layout-controls]) button:is([data-pressed], [data-popup-open]):not(:disabled) {
+  --control-icon-color: #FF977B !important;
+  background-color: rgba(255, 151, 123, 0.18) !important;
+  border-color: rgba(255, 151, 123, 0.55) !important;
+  color: #FF977B !important;
+}
+.dark :is([data-workspace-titlebar-controls], [data-panel-layout-controls]) button:is([data-pressed], [data-popup-open]):hover:not(:disabled) {
+  background-color: rgba(255, 151, 123, 0.28) !important;
 }
 .dark [data-slot="switch"] {
   -webkit-app-region: no-drag;
@@ -370,6 +409,20 @@ html.dark::after {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 16px 40px rgba(0, 0, 0, 0.5) !important;
   -webkit-app-region: no-drag;
   app-region: no-drag;
+}
+/* Thread details panel popover: T3 Code ships the panel shell transparent; let the
+   LCARS card be the only frame instead of nesting it inside a second overlay. */
+.dark [data-slot="popover-popup"]:has([data-thread-details-card]) {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.dark [data-slot="popover-popup"]:has([data-thread-details-card]) [data-slot="popover-viewport"] {
+  padding-block: 4px !important;
+  overflow: visible !important;
 }
 
 /* Scrollbars & icons */
