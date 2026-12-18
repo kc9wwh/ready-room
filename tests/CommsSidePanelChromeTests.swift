@@ -16,6 +16,8 @@ let commsSidePanelChromeTests: [(String, () throws -> Void)] = [
     ("testLinkLabelsAreFirstWordsWithoutArrows", testLinkLabelsAreFirstWordsWithoutArrows),
     ("testQuickPillsFollowTheirSession", testQuickPillsFollowTheirSession),
     ("testQuickLauncherRoles", testQuickLauncherRoles),
+    ("testQuickAppConfigLoading", testQuickAppConfigLoading),
+    ("testQuickAppRowsWrapWithinThePanel", testQuickAppRowsWrapWithinThePanel),
     ("testQuickBridgeWidthCoversGlassBeforeTUI", testQuickBridgeWidthCoversGlassBeforeTUI),
     ("testSysLines", testSysLines),
     ("testLogWhoLabelsMatchTheDebrief", testLogWhoLabelsMatchTheDebrief),
@@ -123,11 +125,41 @@ func testQuickPillsFollowTheirSession() {
     check(C.quickRole(.idle) == "pillAllDay", C.quickRole(.idle))
 }
 
-/// FILES is always lit, since Finder is always running; WEB lights only while the browser is up.
+/// FILES is always lit, since Finder is always running; WEB and custom apps light only while they are up.
 func testQuickLauncherRoles() {
     check(C.filesRole == "pillNext", "FILES is always lit like a running app")
     check(C.webRole(running: true) == "pillNext", "WEB lights when the browser is running")
     check(C.webRole(running: false) == "pillAllDay", "WEB is dark when the browser is not running")
+    check(C.quickAppRole(running: true) == "pillNext", "a custom app lights while running")
+    check(C.quickAppRole(running: false) == "pillAllDay", "a custom app is dark while stopped")
+}
+
+func testQuickAppConfigLoading() {
+    check(AppConfig.load(data: Data("{}".utf8)).quickApps.isEmpty, "custom QUICK apps default to none")
+    let json = #"{"quick":{"apps":[{"label":" notes ","bundleID":" com.apple.Notes "},{"label":"XCODE","bundleID":"com.apple.dt.Xcode"},{"label":"DUPLICATE","bundleID":"com.apple.Notes"},{"label":"","bundleID":"com.apple.TextEdit"},{"label":"NO BUNDLE"},"bad"]}}"#
+    let apps = AppConfig.load(data: Data(json.utf8)).quickApps
+    check(apps.map(\.label) == ["NOTES", "XCODE"], "labels trim, normalize and drop invalid or duplicate apps: \(apps)")
+    check(apps.map(\.bundleID) == ["com.apple.Notes", "com.apple.dt.Xcode"], "bundle IDs trim and keep their order")
+
+    let long = AppConfig.load(data: Data(#"{"quick":{"apps":[{"label":"ABCDEFGHIJ","bundleID":"example.long"}]}}"#.utf8))
+    check(long.quickApps.first?.label == "ABCDEFGH", "labels are bounded to eight characters")
+    let many = (0..<(QuickAppConfig.maxConfiguredApps + 1)).map {
+        #"{"label":"APP\#($0)","bundleID":"example.\#($0)"}"#
+    }.joined(separator: ",")
+    let capped = AppConfig.load(data: Data(#"{"quick":{"apps":[\#(many)]}}"#.utf8))
+    check(capped.quickApps.count == QuickAppConfig.maxConfiguredApps, "the configured app count is bounded")
+}
+
+func testQuickAppRowsWrapWithinThePanel() {
+    let apps = (0..<6).map { QuickAppConfig(label: "APP\($0)", bundleID: "example.\($0)") }
+    let standard = C.quickAppRows(apps, panelWidth: 360, railWidth: 72)
+    check(standard.map(\.count) == [3, 3], "the default panel holds three custom pills per row: \(standard.map(\.count))")
+    check(standard.flatMap { $0 }.map(\.bundleID) == apps.map(\.bundleID), "wrapping preserves app order")
+    check(C.quickAppRows(apps, panelWidth: 280, railWidth: 72).map(\.count) == [2, 2, 2],
+          "a narrow panel wraps to two per row")
+    check(C.quickAppRows(apps, panelWidth: 480, railWidth: 72).map(\.count) == [4, 2],
+          "a wide panel uses its extra room")
+    check(C.quickAppRows([], panelWidth: 360, railWidth: 72).isEmpty, "no custom apps means no extra rows")
 }
 
 func testQuickBridgeWidthCoversGlassBeforeTUI() {
@@ -280,6 +312,8 @@ func testQuickHoldsAllSixPills() throws {
           "QUICK toggles the three panes")
     check(quick.contains("onT3Code") && quick.contains("onWeb") && quick.contains("onFiles"),
           "QUICK can launch T3 Code, the browser and Finder")
+    check(quick.contains("onQuickApp") && quick.contains("quickAppRows") && quick.contains("appRunning"),
+          "QUICK renders configured apps with their own running state")
     check(!quick.contains("tabCount"), "the terminal pill shows no tab count for now")
 }
 

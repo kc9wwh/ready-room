@@ -103,7 +103,10 @@ enum CommsSidePanelChrome {
     static let filesRole = "pillNext"
 
     /// The WEB pill lights like a running app when the default browser is up, dark when it isn't.
-    static func webRole(running: Bool) -> String { running ? "pillNext" : "pillAllDay" }
+    static func webRole(running: Bool) -> String { quickAppRole(running: running) }
+
+    /// A custom app has no app-specific attention states: running is lit, stopped is dark.
+    static func quickAppRole(running: Bool) -> String { running ? "pillNext" : "pillAllDay" }
 
     /// The T3 CODE pill's color: running, approval needed, fault, or a fresh completion.
     static func t3CodeRole(_ state: T3CodeQuickState) -> String {
@@ -144,6 +147,20 @@ enum CommsSidePanelChrome {
     /// fall back to two rows of three (QuickAccessButtons.compact).
     static func quickRowFits(panelWidth: CGFloat, railWidth: CGFloat) -> Bool {
         panelWidth - railWidth - 8 - LCARSSpec.contentInset >= quickRowWidth
+    }
+
+    /// Custom apps use their own fixed-width rows, leaving the built-in row and its TXT bridge untouched.
+    static let quickCustomAppWidth: CGFloat = 80
+
+    /// Packs custom apps into rows that fit the same content width as the built-in QUICK row.
+    static func quickAppRows(_ apps: [QuickAppConfig], panelWidth: CGFloat,
+                             railWidth: CGFloat) -> [[QuickAppConfig]] {
+        guard !apps.isEmpty else { return [] }
+        let available = max(0, panelWidth - railWidth - 8 - LCARSSpec.contentInset)
+        let perRow = max(1, Int((available + quickGap) / (quickCustomAppWidth + quickGap)))
+        return stride(from: 0, to: apps.count, by: perRow).map { start in
+            Array(apps[start..<min(start + perRow, apps.count)])
+        }
     }
 
     /// Approvals and faults blink like the JOIN pill; running and completed stay steady.

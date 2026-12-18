@@ -395,6 +395,8 @@ struct PanelScene {
     var muted = false
     var kind = DaxVisualizerKind.ring
     var activity: String? = nil
+    var quickApps: [QuickAppConfig] = []
+    var quickAppRunning: [String: Bool] = [:]
 }
 
 let calendarDone = CommsExchange(id: 0, you: "What's next on my calendar?",
@@ -506,11 +508,22 @@ MainActor.assumeIsolated {
                    exchanges: [calendarDone, ciDone, CommsExchange(id: 2, you: "Read me tomorrow's weather.", dax: nil, status: .fault)],
                    standbyNote: CommsModel.offlineNote),
         PanelScene(name: "history", state: .standby, exchanges: longHistory, count: 23, muted: true),
+        PanelScene(name: "quick-apps", state: .standby, exchanges: [calendarDone, ciDone],
+                   quickApps: [
+                       QuickAppConfig(label: "NOTES", bundleID: "com.apple.Notes"),
+                       QuickAppConfig(label: "XCODE", bundleID: "com.apple.dt.Xcode"),
+                       QuickAppConfig(label: "MUSIC", bundleID: "com.apple.Music"),
+                       QuickAppConfig(label: "CHROME", bundleID: "com.google.Chrome"),
+                       QuickAppConfig(label: "TERMINAL", bundleID: "com.apple.Terminal"),
+                       QuickAppConfig(label: "CALENDAR", bundleID: "com.apple.Calendar"),
+                   ],
+                   quickAppRunning: ["com.apple.Notes": true, "com.apple.Music": true, "com.apple.Terminal": true]),
     ] + [DaxVisualizerKind.bloom, .mesh, .scope].map { kind in
         PanelScene(name: "speaking-\(kind.rawValue)", state: .speaking, exchanges: speakingRows, kind: kind)
     }
     let opened = Calendar.current.date(bySettingHour: 8, minute: 14, second: 0, of: model.now)!
     for scene in panelScenes {
+        model.cfg.quickApps = scene.quickApps
         let comms = demoComms()
         comms.config.visualizer = scene.kind
         comms.stage(scene.state, exchanges: scene.exchanges, level: scene.level, workingSince: Date().addingTimeInterval(-12),
@@ -526,9 +539,11 @@ MainActor.assumeIsolated {
         state.revealed = true
         state.phase = .open
         state.onScreen = true
+        state.quickAppRunning = scene.quickAppRunning
         render(SidePanelScene(model: model, comms: comms, state: state, viz: viz), width: SidePanelScene.width,
                height: SidePanelScene.height, crop: SidePanelScene.height, scale: 2, to: "\(out)/comms-panel-\(scene.name).png")
     }
+    model.cfg.quickApps = []
     renderMissionScenes(model: model, spectrum: spectrum, opened: opened, out: out)
     renderMissionLogScenes(model: model, out: out)
     renderOpsScenes(model: model, spectrum: spectrum, opened: opened, out: out)
