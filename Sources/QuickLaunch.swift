@@ -15,13 +15,38 @@ enum QuickLaunch {
     /// for the Accessibility grant; until it's given, the browser simply stays fronted.
     static func openDefaultBrowser() {
         guard let url = defaultBrowserURL() else { return }
-        if let browser = runningApplication(matching: url),
-           NSWorkspace.shared.frontmostApplication?.processIdentifier == browser.processIdentifier,
-           holdsVisibleWindow(browser) {
+        if let browser = runningApplication(matching: url), isInFront(browser) {
             minimizeFocusedWindow(of: browser)
             return
         }
         NSWorkspace.shared.open(url)
+    }
+
+    /// Whether the browser is the app in front, with a visible window. Clicking the side panel
+    /// activates Ready Room (and so takes frontmost) before the button action runs, so while Ready
+    /// Room is frontmost the browser still counts as in front when it owns the topmost ordinary
+    /// window beneath the panel — the app the user was looking at when they clicked.
+    private static func isInFront(_ browser: NSRunningApplication) -> Bool {
+        guard holdsVisibleWindow(browser) else { return false }
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        if front == browser.processIdentifier { return true }
+        guard front == ProcessInfo.processInfo.processIdentifier else { return false }
+        return topmostOtherWindowOwnerPID() == browser.processIdentifier
+    }
+
+    /// The owner of the frontmost ordinary (layer 0) on-screen window that isn't ours: the app
+    /// sitting right beneath Ready Room's floating panel. The window list runs front to back.
+    private static func topmostOtherWindowOwnerPID() -> pid_t? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+        let me = ProcessInfo.processInfo.processIdentifier
+        for entry in list {
+            guard let owner = entry[kCGWindowOwnerPID as String] as? pid_t, owner != me,
+                  let layer = entry[kCGWindowLayer as String] as? Int, layer == 0 else { continue }
+            return owner
+        }
+        return nil
     }
 
     /// Finder to front when it holds a window — reopening restores a minimized one rather than
