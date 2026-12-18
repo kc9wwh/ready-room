@@ -2,36 +2,69 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 
-// The QUICK WEB and FILES pills' launchers: the system's default browser and Finder. Thin AppKit glue
-// like LinkOpener — what each pill does lives here, because it is a couple of NSWorkspace calls (and,
-// for WEB's minimize, one Accessibility call).
+// The QUICK launcher pills' (CODE, WEB, FILES) app controls: T3 Code, the system's default browser
+// and Finder. Thin AppKit glue like LinkOpener — what each pill does lives here, because it is a
+// couple of NSWorkspace calls (and, for the toggle-down, one Accessibility call). Each pill launches,
+// fronts or restores its app, and minimizes it when it's already the app in front.
 
 @MainActor
 enum QuickLaunch {
     /// The WEB pill's toggle. When the browser is down, or running but not in front (or fronted with
-    /// every window already minimized), Launch Services' open launches, fronts and restores it — the
-    /// same reopen as the T3 CODE pill. When it's fronted with a visible window, the click minimizes
-    /// that window to the Dock instead (Accessibility's AXMinimized). The first minimizing click asks
-    /// for the Accessibility grant; until it's given, the browser simply stays fronted.
+    /// every window already minimized), Launch Services' open launches, fronts and restores it. When
+    /// it's fronted with a visible window, the click minimizes that window to the Dock instead
+    /// (Accessibility's AXMinimized). The first minimizing click asks for the Accessibility grant;
+    /// until it's given, the browser simply stays fronted.
     static func openDefaultBrowser() {
         guard let url = defaultBrowserURL() else { return }
-        if let browser = runningApplication(matching: url), isInFront(browser) {
-            minimizeFocusedWindow(of: browser)
-            return
-        }
+        if minimizeIfInFront(runningApplication(matching: url)) { return }
         NSWorkspace.shared.open(url)
     }
 
-    /// Whether the browser is the app in front, with a visible window. Clicking the side panel
-    /// activates Ready Room (and so takes frontmost) before the button action runs, so while Ready
-    /// Room is frontmost the browser still counts as in front when it owns the topmost ordinary
-    /// window beneath the panel — the app the user was looking at when they clicked.
-    private static func isInFront(_ browser: NSRunningApplication) -> Bool {
-        guard holdsVisibleWindow(browser) else { return false }
+    /// The CODE pill's toggle. Launch Services knows where T3 Code is; the well-known app paths
+    /// cover a copy the system hasn't registered.
+    static func openT3Code() {
+        let workspace = NSWorkspace.shared
+        guard let url = workspace.urlForApplication(withBundleIdentifier: T3CodeApp.bundleIdentifier)
+                ?? T3CodeApp.existingApplicationURL() else { return }
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: T3CodeApp.bundleIdentifier).first
+            ?? workspace.runningApplications.first { $0.bundleURL?.standardizedFileURL == url.standardizedFileURL }
+        if minimizeIfInFront(running) { return }
+        workspace.open(url)
+    }
+
+    /// Finder to front when it holds a window — reopening restores a minimized one rather than
+    /// opening a duplicate — and otherwise a window at the home folder, which also launches Finder
+    /// when it isn't running. Repeated taps never stack windows: once one is open, the front path
+    /// takes over. When Finder is already in front with a visible window, the click minimizes it.
+    static func openFiles() {
+        let finder = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == "com.apple.finder" })
+        if minimizeIfInFront(finder) { return }
+        if let finder, holdsWindow(finder),
+           let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.finder") {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        NSWorkspace.shared.open(FileManager.default.homeDirectoryForCurrentUser)
+    }
+
+    /// The shared toggle-down: if the app is in front with a visible window, minimize that window to
+    /// the Dock and say so; false tells the caller to do its launch/front/restore path instead.
+    private static func minimizeIfInFront(_ app: NSRunningApplication?) -> Bool {
+        guard let app, isInFront(app) else { return false }
+        minimizeFocusedWindow(of: app)
+        return true
+    }
+
+    /// Whether the app is the one in front, with a visible window. Clicking the side panel activates
+    /// Ready Room (and so takes frontmost) before the button action runs, so while Ready Room is
+    /// frontmost the app still counts as in front when it owns the topmost ordinary window beneath
+    /// the panel — the app the user was looking at when they clicked.
+    private static func isInFront(_ app: NSRunningApplication) -> Bool {
+        guard holdsVisibleWindow(app) else { return false }
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        if front == browser.processIdentifier { return true }
+        if front == app.processIdentifier { return true }
         guard front == ProcessInfo.processInfo.processIdentifier else { return false }
-        return topmostOtherWindowOwnerPID() == browser.processIdentifier
+        return topmostOtherWindowOwnerPID() == app.processIdentifier
     }
 
     /// The owner of the frontmost ordinary (layer 0) on-screen window that isn't ours: the app
@@ -49,19 +82,6 @@ enum QuickLaunch {
         return nil
     }
 
-    /// Finder to front when it holds a window — reopening restores a minimized one rather than
-    /// opening a duplicate — and otherwise a window at the home folder, which also launches Finder
-    /// when it isn't running. Repeated taps never stack windows: once one is open, the front path
-    /// takes over.
-    static func openFiles() {
-        if let finder = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == "com.apple.finder" }),
-           holdsWindow(finder), let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.finder") {
-            NSWorkspace.shared.open(url)
-            return
-        }
-        NSWorkspace.shared.open(FileManager.default.homeDirectoryForCurrentUser)
-    }
-
     /// The app Launch Services would hand an https link to — the default browser.
     static func defaultBrowserURL() -> URL? {
         NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://www.google.com")!)
@@ -77,7 +97,7 @@ enum QuickLaunch {
     /// rather than opening a duplicate.
     static func holdsWindow(_ app: NSRunningApplication) -> Bool { holdsWindow(app, onScreenOnly: false) }
 
-    /// The on-screen variant for the WEB toggle: a visible window, not one minimized to the Dock.
+    /// The on-screen variant for the launcher toggles: a visible window, not one minimized to the Dock.
     private static func holdsVisibleWindow(_ app: NSRunningApplication) -> Bool {
         holdsWindow(app, onScreenOnly: true)
     }
@@ -94,8 +114,8 @@ enum QuickLaunch {
     }
 
     /// Minimizes the app's focused window to the Dock (AXMinimized). Needs the Accessibility grant:
-    /// the first click that gets here prompts once and otherwise does nothing, so an ungranted WEB
-    /// click just leaves the browser fronted.
+    /// the first click that gets here prompts once and otherwise does nothing, so an ungranted
+    /// launcher click just leaves the app fronted.
     private static func minimizeFocusedWindow(of app: NSRunningApplication) {
         guard AXIsProcessTrusted() else {
             let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
