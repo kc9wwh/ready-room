@@ -969,8 +969,8 @@ func renderQuickStackScenes(model: Model, spectrum: SpectrumMonitor, opened: Dat
     }
 
     let anchorY = sideState.tuiAnchorY.map { panel.maxY - $0 } ?? panel.midY
-    // Both dock panes sit in the same slot, so their frames are the same; the TXT page stands in
-    // for the mock interior, as loaded, with the bottom bar reading READY.
+    // Both dock panes sit in the same slot (the TXT pane narrower, one third of Slack's width); the
+    // TXT page stands in for the mock interior, as loaded, with the bottom bar reading READY.
     let dockFrameRect = SlackDockGeometry.dockFrame(panel: panel, visible: visible, scale: 1, columnMaxX: nil)
     let slackState = SlackDockState()
     slackState.phase = .open
@@ -978,13 +978,16 @@ func renderQuickStackScenes(model: Model, spectrum: SpectrumMonitor, opened: Dat
     slackState.anchorY = win.maxY - anchorY
     slackState.panelRect = CGRect(x: dockFrameRect.minX - win.minX, y: win.maxY - dockFrameRect.maxY,
                                   width: dockFrameRect.width, height: dockFrameRect.height)
+    let txtFrameRect = SlackDockGeometry.dockFrame(panel: panel, visible: visible, scale: 1, columnMaxX: nil,
+                                                   width: MessagesDockMetrics.desiredWidth)
     let txtModel = MessagesModel()
     txtModel.loaded = true
     let txtState = MessagesDockState()
     txtState.phase = .open
     txtState.scale = 1
     txtState.anchorY = win.maxY - anchorY
-    txtState.panelRect = slackState.panelRect
+    txtState.panelRect = CGRect(x: txtFrameRect.minX - win.minX, y: win.maxY - txtFrameRect.maxY,
+                                width: txtFrameRect.width, height: txtFrameRect.height)
 
     let tabs = TerminalOfflineSessions.tabs(1) { TerminalDemo.loadGitopsDryRun($0) }
     let bottomLimit = dockFrameRect.maxY + SlackDockMetrics.gap

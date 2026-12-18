@@ -678,7 +678,8 @@ final class CommsController {
         let scale = CGFloat(app.cfg.scale)
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
-                                                columnMaxX: columnMaxX(screen, scale: scale))
+                                                columnMaxX: columnMaxX(screen, scale: scale),
+                                                width: MessagesDockMetrics.desiredWidth)
         messages.openDock(frame: frame, anchorY: dockAnchorY(panel: panel, scale: scale),
                           commsPanel: panel, on: screen)
         syncQuickTxt()
@@ -729,7 +730,8 @@ final class CommsController {
         let scale = CGFloat(app.cfg.scale)
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
-                                                columnMaxX: columnMaxX(screen, scale: scale))
+                                                columnMaxX: columnMaxX(screen, scale: scale),
+                                                width: MessagesDockMetrics.desiredWidth)
         messages.placeDock(frame: frame, anchorY: dockAnchorY(panel: panel, scale: scale),
                            commsPanel: panel, on: screen)
     }

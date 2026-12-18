@@ -147,91 +147,64 @@ final class MessagesDockWindow {
     }
 }
 
-/// Mock Messages dark interior for offline renders: a conversation list beside one open thread.
+/// Mock Messages dark interior for offline renders: the narrow single-pane layout Google Messages
+/// shows at the TXT pane's width — a header, Start chat, and the conversation list.
 struct MessagesOfflineMockView: View {
-    private let conversations: [(String, String, Bool)] = [
-        ("Dad", "See you at 6 then", false),
-        ("Priya Okafor", "The FR draft looks good — shipping it", true),
-        ("Fleet alerts", "4711 resolved: osquery table merged", false),
-        ("Marcus Reid", "Key rotation done on Globex", false),
-        ("Mom", "Call me when you can", false),
+    private let conversations: [(String, String, String, Bool)] = [
+        ("Dad", "See you at 6 then", "3 min", false),
+        ("Priya Okafor", "The FR draft looks good — shipping it", "Tue", true),
+        ("Fleet alerts", "4711 resolved: osquery table merged", "Mon", false),
+        ("Marcus Reid", "Key rotation done on Globex", "Thu", false),
+        ("Mom", "Call me when you can", "Wed", false),
     ]
 
     var body: some View {
-        HStack(spacing: 0) {
-            // Conversation list.
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                RoundedRectangle(cornerRadius: 2).fill(Color(hex: "#9AA0A6")).frame(width: 18, height: 2)
+                Text("Google Messages").font(.system(size: 17, weight: .semibold)).foregroundColor(.white)
+                Spacer(minLength: 0)
+                Circle().fill(Color(hex: "#8AB4F8")).frame(width: 26, height: 26)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 52)
+            HStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 16).fill(Color(hex: "#C2E7FF")).frame(width: 118, height: 34)
+                    .overlay {
+                        HStack(spacing: 6) {
+                            Circle().stroke(Color(hex: "#001D35"), lineWidth: 2).frame(width: 12, height: 12)
+                            Text("Start chat").font(.system(size: 13, weight: .semibold)).foregroundColor(Color(hex: "#001D35"))
+                        }
+                    }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 8)
+            Rectangle().fill(Color(hex: "#3C4043")).frame(height: 1)
             VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    Text("Messages").font(.system(size: 17, weight: .semibold)).foregroundColor(.white)
-                    Spacer(minLength: 0)
-                    Circle().stroke(Color(hex: "#9AA0A6"), lineWidth: 1.5).frame(width: 18, height: 18)
-                }
-                .padding(.horizontal, 16)
-                .frame(height: 52)
                 ForEach(conversations, id: \.0) { row in
-                    HStack(spacing: 10) {
-                        Circle().fill(Color(hex: row.2 ? "#8AB4F8" : "#5F6368")).frame(width: 34, height: 34)
+                    HStack(spacing: 12) {
+                        Circle().fill(Color(hex: row.3 ? "#8AB4F8" : "#5F6368")).frame(width: 38, height: 38)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(row.0).font(.system(size: 13, weight: .semibold))
-                                .foregroundColor(.white)
+                            HStack {
+                                Text(row.0).font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
+                                Spacer(minLength: 0)
+                                Text(row.2).font(.system(size: 11)).foregroundColor(Color(hex: "#9AA0A6"))
+                            }
                             Text(row.1).font(.system(size: 12)).foregroundColor(Color(hex: "#9AA0A6"))
                                 .lineLimit(1)
                         }
-                        Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
+                    .padding(.vertical, 11)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(row.2 ? Color(hex: "#004A77") : .clear)
-                        .padding(.horizontal, 8))
+                    .background(row.3 ? Color(hex: "#004A77").opacity(0.65) : .clear)
                 }
                 Spacer(minLength: 0)
-            }
-            .frame(width: 300)
-            .background(Color(hex: "#202124"))
-            Rectangle().fill(Color(hex: "#3C4043")).frame(width: 1)
-            // The open thread.
-            VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    Circle().fill(Color(hex: "#8AB4F8")).frame(width: 30, height: 30)
-                    Text("Priya Okafor").font(.system(size: 14, weight: .semibold)).foregroundColor(.white)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 16)
-                .frame(height: 52)
-                .background(Color(hex: "#202124"))
-                Rectangle().fill(Color(hex: "#3C4043")).frame(height: 1)
-                VStack(spacing: 8) {
-                    Spacer(minLength: 0)
-                    bubble("The FR draft looks good — shipping it", out: false)
-                    bubble("Perfect. I'll watch the merge queue.", out: true)
-                    bubble("It's in. Thanks!", out: false)
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                HStack(spacing: 10) {
-                    RoundedRectangle(cornerRadius: 18).fill(Color(hex: "#303134")).frame(height: 36)
-                        .overlay(Text("Text message").font(.system(size: 13)).foregroundColor(Color(hex: "#9AA0A6")),
-                                 alignment: .leading)
-                        .padding(.leading, 6)
-                    Circle().fill(Color(hex: "#8AB4F8")).frame(width: 30, height: 30)
-                }
-                .padding(10)
-                .background(Color(hex: "#202124"))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(hex: "#202124"))
-    }
-
-    private func bubble(_ text: String, out: Bool) -> some View {
-        HStack {
-            if out { Spacer(minLength: 60) }
-            Text(text).font(.system(size: 13)).foregroundColor(.white)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 14).fill(Color(hex: out ? "#0B57D0" : "#3C4043")))
-            if !out { Spacer(minLength: 60) }
-        }
     }
 }
 
@@ -239,8 +212,8 @@ struct MessagesOfflineMockView: View {
 @MainActor
 struct MessagesDockOfflineScene: View {
     static var size: CGSize {
-        CGSize(width: SlackDockMetrics.desiredWidth + SlackDockMetrics.connector + 2 * Reveal.margin,
-               height: SlackDockMetrics.desiredHeight + 2 * Reveal.margin)
+        CGSize(width: MessagesDockMetrics.desiredWidth + SlackDockMetrics.connector + 2 * Reveal.margin,
+               height: MessagesDockMetrics.desiredHeight + 2 * Reveal.margin)
     }
 
     let model: Model
@@ -256,7 +229,7 @@ struct MessagesDockOfflineScene: View {
         state.phase = .open
         state.scale = 1
         state.panelRect = CGRect(x: Reveal.margin, y: Reveal.margin,
-                                 width: SlackDockMetrics.desiredWidth, height: SlackDockMetrics.desiredHeight)
+                                 width: MessagesDockMetrics.desiredWidth, height: MessagesDockMetrics.desiredHeight)
         state.anchorY = state.panelRect.minY + TerminalRailLayout.bridgeY(frameHeight: state.panelRect.height)
     }
 

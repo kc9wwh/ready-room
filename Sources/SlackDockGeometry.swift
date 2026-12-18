@@ -6,7 +6,7 @@ import Foundation
 enum SlackDockMetrics {
     static let desiredWidth: CGFloat = 1104
     static let desiredHeight: CGFloat = 768
-    /// Gap between the Slack pane and the TUI pane stacked above it: two ordinary panel gaps.
+    /// Gap between a dock pane and the TUI pane stacked above it: two ordinary panel gaps.
     static let gap: CGFloat = 2 * LCARSSpec.panelGap
     static let connector = LCARSSpec.bridgeGap
     static let margin: CGFloat = 14
@@ -14,19 +14,30 @@ enum SlackDockMetrics {
     static let backdropShade: Double = 0.88
 }
 
-/// Where the Slack pane sits, beside the COMMS side panel. Pure, so placement and clamping are
-/// tested without AppKit, like TerminalGeometry.
+/// Sizes for the TXT (Google Messages) pane, which shares the Slack pane's slot and R2 frame. It's
+/// narrow — a third of Slack's width, like a phone's Messages window — and keeps the same height so
+/// the TUI stacks above it the same way.
+enum MessagesDockMetrics {
+    static let desiredWidth: CGFloat = SlackDockMetrics.desiredWidth / 3
+    static let desiredHeight: CGFloat = SlackDockMetrics.desiredHeight
+}
+
+/// Where the dock panes (Slack, and the narrower Messages pane) sit, beside the COMMS side panel.
+/// Pure, so placement and clamping are tested without AppKit, like TerminalGeometry.
 enum SlackDockGeometry {
-    /// The Slack pane: bottom-aligned with the side panel, flush against its connector gap. Alone it
+    /// A dock pane: bottom-aligned with the side panel, flush against its connector gap. Alone it
     /// sits at the screen bottom; with the TUI open, the TUI stacks above it (its bottomLimit is this
-    /// frame's top plus the gap, applied in CommsController).
-    static func dockFrame(panel: CGRect, visible: CGRect, scale: CGFloat, columnMaxX: CGFloat?) -> CGRect {
+    /// frame's top plus the gap, applied in CommsController). `width` and `height` default to the
+    /// Slack pane's; the narrower Messages pane passes its own width.
+    static func dockFrame(panel: CGRect, visible: CGRect, scale: CGFloat, columnMaxX: CGFloat?,
+                          width: CGFloat = SlackDockMetrics.desiredWidth,
+                          height: CGFloat = SlackDockMetrics.desiredHeight) -> CGRect {
         let right = panel.minX - SlackDockMetrics.connector * scale
         let minLeft = max(visible.minX, columnMaxX ?? visible.minX) + SlackDockMetrics.margin * scale
         let room = max(0, right - minLeft)
-        let width = min(SlackDockMetrics.desiredWidth * scale, room)
-        let height = min(SlackDockMetrics.desiredHeight * scale, panel.height)
-        return CGRect(x: right - width, y: panel.minY, width: width, height: height)
+        let w = min(width * scale, room)
+        let h = min(height * scale, panel.height)
+        return CGRect(x: right - w, y: panel.minY, width: w, height: h)
     }
 
     /// The Slack WebView's bounds inside the R2 frame: left edge matches Terminal's CLOSE cap radius,
