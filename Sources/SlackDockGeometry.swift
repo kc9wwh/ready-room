@@ -15,10 +15,10 @@ enum SlackDockMetrics {
 }
 
 /// Sizes for the TXT (Google Messages) pane, which shares the Slack pane's slot and R2 frame. It's
-/// narrow — a third of Slack's width, like a phone's Messages window — and keeps the same height so
-/// the TUI stacks above it the same way.
+/// narrower than Slack's — 500 pt, like a desktop Messages window — and keeps the same height so the
+/// TUI stacks above it the same way.
 enum MessagesDockMetrics {
-    static let desiredWidth: CGFloat = SlackDockMetrics.desiredWidth / 3
+    static let desiredWidth: CGFloat = 500
     static let desiredHeight: CGFloat = SlackDockMetrics.desiredHeight
 }
 

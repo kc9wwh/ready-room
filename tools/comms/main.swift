@@ -969,7 +969,7 @@ func renderQuickStackScenes(model: Model, spectrum: SpectrumMonitor, opened: Dat
     }
 
     let anchorY = sideState.tuiAnchorY.map { panel.maxY - $0 } ?? panel.midY
-    // Both dock panes sit in the same slot (the TXT pane narrower, one third of Slack's width); the
+    // Both dock panes sit in the same slot (the TXT pane narrower, 500 pt to Slack's 1104); the
     // TXT page stands in for the mock interior, as loaded, with the bottom bar reading READY.
     let dockFrameRect = SlackDockGeometry.dockFrame(panel: panel, visible: visible, scale: 1, columnMaxX: nil)
     let slackState = SlackDockState()

@@ -101,8 +101,7 @@ func testDockFrameClampedToPanelHeight() {
 }
 
 func testMessagesDockNarrowFrame() {
-    check(MessagesDockMetrics.desiredWidth == SlackDockMetrics.desiredWidth / 3,
-          "TXT pane width is a third of Slack's: \(MessagesDockMetrics.desiredWidth)")
+    check(MessagesDockMetrics.desiredWidth == 500, "TXT pane width: \(MessagesDockMetrics.desiredWidth)")
     check(MessagesDockMetrics.desiredHeight == SlackDockMetrics.desiredHeight,
           "same height, so the TUI stacks above it the same way")
     let frame = SlackDockGeometry.dockFrame(panel: dockComms, visible: dockVisible, scale: 1,
