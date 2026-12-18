@@ -399,8 +399,9 @@ enum SlackWeb {
 
     /// Watches the Slack page for its Split view (two conversations side by side) and posts state
     /// changes to `splitProbeMessageName`, so the dock can grow and shrink right away rather than on
-    /// the 10-second scrape tick. Several signals: a visible split_view/split-pane container or
-    /// split-view handle, a Close split view control, or two or more visible conversation panes
+    /// the 10-second scrape tick. Signals: Slack's own state class `p-ia4_client--with-split-view-showing`
+    /// (the client root only carries it while Split view is showing — the plain `-feature` class is on
+    /// all the time), a Close/Exit split view control, or two or more visible conversation panes
     /// (message panes / channel headers in distinct columns). Small buttons and menu items are
     /// ignored by the size check, so an "Open in split view" context-menu item is not a trigger.
     static let splitProbeScript = """
@@ -433,7 +434,7 @@ enum SlackWeb {
         try {
           const panes = shown('.p-message_pane, [data-qa="message_pane"]');
           const headers = shown('.p-message_pane__top_header, [data-qa="channel_header"]');
-          const markers = shown('[class*="split_view" i], [class*="split-view" i], [class*="splitView" i], [class*="split_pane" i], [class*="split-pane" i], [data-qa*="split_view" i], [data-qa*="split-view" i], [data-testid*="split_view" i], [data-testid*="split-view" i]');
+          const markers = shown('.p-ia4_client--with-split-view-showing');
           const paneColumns = columns(panes);
           const headerColumns = columns(headers);
           const closers = closersShown();
