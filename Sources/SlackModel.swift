@@ -234,12 +234,11 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         webView.evaluateJavaScript(SlackWeb.scrapeScript) { [weak self] result, _ in
             guard let self, let text = result as? String, let data = text.data(using: .utf8),
                   let got = try? JSONDecoder().decode(SlackScrape.self, from: data) else { return }
-            // Diagnostics only: `unread` and `mentions` come from the counts API alone.
-            activity = got.activity
+            // Diagnostics only: `unread`, `mentions` and `activity` come from the counts API alone.
             todos = got.todos
             topChannel = got.top?.name
             topChannelCount = got.top?.count
-            log.debug("slack scrape activity=\(String(describing: got.activity)) todos=\(String(describing: got.todos)) top=\(got.top?.name ?? "-", privacy: .public) \(got.top?.count ?? 0)")
+            log.debug("slack scrape todos=\(String(describing: got.todos)) top=\(got.top?.name ?? "-", privacy: .public) \(got.top?.count ?? 0)")
             let badges = (got.badges ?? []).joined(separator: " § ")
             let ulabels = (got.ulabels ?? []).joined(separator: " § ")
             log.debug("slack badges=\(badges, privacy: .public)")
@@ -267,11 +266,13 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
                 log.notice("slack counts unavailable")
                 unread = nil
                 mentions = nil
+                activity = nil
                 return
             }
             unread = counts.unread
             mentions = counts.mentions
-            log.debug("slack counts unread=\(counts.unread) mentions=\(counts.mentions)")
+            activity = counts.activity
+            log.debug("slack counts unread=\(counts.unread) mentions=\(counts.mentions) activity=\(counts.activity)")
             if booting { updateFromPage(webView) }
         }
     }
@@ -367,7 +368,6 @@ final class SlackPageView: WKWebView {
 private struct SlackScrape: Codable {
     var title: String?
     var url: String?
-    var activity: Int?
     var todos: Int?
     var top: Top?
     var badges: [String]?
@@ -454,21 +454,36 @@ enum SlackWeb {
     })();
     """
 
-    /// Slack's client.counts reply, trimmed to what SlackCounts reads, or null without a session.
-    /// Same-origin, so the page's cookie and token authenticate it; the token stays in the page.
+    /// Slack's client.counts reply and muted channel list, trimmed to what SlackCounts reads, or null
+    /// without a session. Same-origin, so the page's cookie and token authenticate them; the token
+    /// stays in the page. client.counts' `has_unreads` includes muted conversations, which Slack's
+    /// own unread badge ignores unless they hold a mention, so the muted ids come from user prefs.
     static let countsScript = """
     try {
       const teams = (JSON.parse(localStorage.getItem('localConfig_v2') || '{}').teams) || {};
       const id = (location.pathname.match(/client[/](T[A-Z0-9]+)/) || [])[1] || Object.keys(teams)[0];
       const token = (teams[id] || {}).token;
       if (!token) return null;
-      const body = new FormData();
-      body.append('token', token);
-      const reply = await (await fetch('/api/client.counts', { method: 'POST', body, credentials: 'include' })).json();
-      const row = (c) => ({ has_unreads: !!c.has_unreads, mention_count: c.mention_count || 0 });
+      const post = async (method) => {
+        const body = new FormData();
+        body.append('token', token);
+        return (await fetch('/api/' + method, { method: 'POST', body, credentials: 'include' })).json();
+      };
+      const reply = await post('client.counts');
+      let muted = [];
+      try {
+        const prefsReply = await post('users.prefs.get');
+        const prefs = (prefsReply && prefsReply.prefs) || {};
+        let notifications = prefs.all_notifications_prefs || {};
+        if (typeof notifications === 'string') notifications = JSON.parse(notifications);
+        muted = Object.entries((notifications && notifications.channels) || {})
+          .filter(([, channelPrefs]) => channelPrefs && channelPrefs.muted).map(([id]) => id);
+      } catch (e) {}
+      const row = (c) => ({ id: c.id, has_unreads: !!c.has_unreads, mention_count: c.mention_count || 0 });
       const rows = (xs) => (xs || []).map(row);
       return JSON.stringify({ ok: !!reply.ok, channels: rows(reply.channels), ims: rows(reply.ims),
-        mpims: rows(reply.mpims), threads: reply.threads ? row(reply.threads) : null });
+        mpims: rows(reply.mpims), threads: reply.threads ? row(reply.threads) : null,
+        muted, activity_v2: reply.activity_v2 || null });
     } catch (e) {
       return null;
     }
@@ -505,7 +520,6 @@ enum SlackWeb {
       return JSON.stringify({
         title: document.title,
         url: location.href,
-        activity: navCount(/^activity\\b/i),
         todos: navCount(/^to-?dos\\b/i),
         top: rows[0] || null,
         badges: [...document.querySelectorAll('[class*=badge]')].slice(0, 24)
