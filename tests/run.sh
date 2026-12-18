@@ -22,6 +22,7 @@ swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name TodoT
   Sources/TerminalKeys.swift Sources/TerminalGeometry.swift Sources/TerminalDemo.swift Sources/TerminalSessionState.swift \
   Sources/TerminalTabs.swift Sources/TerminalRail.swift Sources/TerminalBarText.swift \
   Sources/QuickTerminal.swift Sources/T3CodeApp.swift Sources/T3CodeStatus.swift Sources/T3CodeSQLiteReader.swift Sources/SlackDockGeometry.swift Sources/SlackCounts.swift \
+  Sources/MessagesPane.swift \
   Sources/LinkTarget.swift \
   Sources/DebriefChrome.swift Sources/DebriefFrame.swift \
   tests/*.swift -o build/todo-tests

@@ -16,7 +16,7 @@ struct TerminalFlyoutRoot: View {
             let viewport = TerminalGeometry.viewportRect(in: r, rail: TerminalRailLayout.rail, inset: inset, scale: s)
             let arm = TodoArm(y: (state.anchorY - r.minY) / s, length: TerminalMetrics.connector,
                               targetY: state.targetY.map { ($0 - r.minY) / s },
-                              stacked: state.stackedWithSlack)
+                              stacked: state.stackedWithDock)
             ZStack(alignment: .topLeading) {
                 Color.clear
                 ZStack(alignment: .topLeading) {

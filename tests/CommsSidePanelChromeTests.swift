@@ -3,7 +3,8 @@ import Foundation
 
 let commsSidePanelChromeTests: [(String, () throws -> Void)] = [
     ("testRailCodesArePaddedCounts", testRailCodesArePaddedCounts),
-    ("testQuickHoldsTerminalSlackAndT3Code", testQuickHoldsTerminalSlackAndT3Code),
+    ("testQuickHoldsAllSixPills", testQuickHoldsAllSixPills),
+    ("testQuickRowFitsDependsOnPanelWidth", testQuickRowFitsDependsOnPanelWidth),
     ("testT3CodeAppLocatesInstalledApps", testT3CodeAppLocatesInstalledApps),
     ("testHeaderCodeIsTheChannelClock", testHeaderCodeIsTheChannelClock),
     ("testAwayTeamsLine", testAwayTeamsLine),
@@ -14,6 +15,7 @@ let commsSidePanelChromeTests: [(String, () throws -> Void)] = [
     ("testWaitLineShowsTheToolAndFile", testWaitLineShowsTheToolAndFile),
     ("testLinkLabelsAreFirstWordsWithoutArrows", testLinkLabelsAreFirstWordsWithoutArrows),
     ("testQuickPillsFollowTheirSession", testQuickPillsFollowTheirSession),
+    ("testQuickLauncherRoles", testQuickLauncherRoles),
     ("testQuickBridgeWidthCoversGlassBeforeTUI", testQuickBridgeWidthCoversGlassBeforeTUI),
     ("testSysLines", testSysLines),
     ("testLogWhoLabelsMatchTheDebrief", testLogWhoLabelsMatchTheDebrief),
@@ -119,20 +121,38 @@ func testQuickPillsFollowTheirSession() {
     check(C.quickRole(.open) == "pillNow", C.quickRole(.open))
     check(C.quickRole(.minimized) == "pillNext", C.quickRole(.minimized))
     check(C.quickRole(.idle) == "pillAllDay", C.quickRole(.idle))
-    check(C.terminalLabel(tabs: 0) == "TERMINAL" && C.terminalLabel(tabs: 1) == "TERMINAL"
-            && C.terminalLabel(tabs: 3) == "TERMINAL 3", "tab count")
+}
+
+/// FILES is always lit, since Finder is always running; WEB lights only while the browser is up.
+func testQuickLauncherRoles() {
+    check(C.filesRole == "pillNext", "FILES is always lit like a running app")
+    check(C.webRole(running: true) == "pillNext", "WEB lights when the browser is running")
+    check(C.webRole(running: false) == "pillAllDay", "WEB is dark when the browser is not running")
 }
 
 func testQuickBridgeWidthCoversGlassBeforeTUI() {
-    check(C.quickBridgeWidth(tui: .idle, slack: .idle, tuiWidth: 48) == nil, "no bridge when both idle")
-    check(C.quickBridgeWidth(tui: .minimized, slack: .minimized, tuiWidth: 48) == nil, "no bridge when both minimized")
-    check(C.quickBridgeWidth(tui: .open, slack: .idle, tuiWidth: 48) == 20, "TUI alone bridges into TUI only")
-    check(C.quickBridgeWidth(tui: .idle, slack: .open, tuiWidth: 48) == 68,
+    check(C.quickBridgeWidth(tui: .idle, slack: .idle, txt: .idle, tuiWidth: 46, txtOffset: 248) == nil,
+          "no bridge when all idle")
+    check(C.quickBridgeWidth(tui: .minimized, slack: .minimized, txt: .minimized, tuiWidth: 46, txtOffset: 248) == nil,
+          "no bridge when all minimized")
+    check(C.quickBridgeWidth(tui: .open, slack: .idle, txt: .idle, tuiWidth: 46, txtOffset: 248) == 20,
+          "TUI alone bridges into TUI only")
+    check(C.quickBridgeWidth(tui: .idle, slack: .open, txt: .idle, tuiWidth: 46, txtOffset: 248) == 66,
           "Slack alone bridges glass before TUI, behind TUI, and into SLACK")
-    check(C.quickBridgeWidth(tui: .minimized, slack: .open, tuiWidth: 62) == 82,
-          "wide TUI tab-count pill still bridged cleanly to SLACK")
-    check(C.quickBridgeWidth(tui: .open, slack: .open, tuiWidth: 48) == 68,
+    check(C.quickBridgeWidth(tui: .open, slack: .open, txt: .idle, tuiWidth: 46, txtOffset: 248) == 66,
           "stacked bridges continuously through both pills")
+}
+
+/// The TXT dock's bridge reaches the TXT pill at the row's far end: the 8pt of glass before the row,
+/// behind every pill, and 8pt into TXT. It wins over the TUI's short stub, like Slack's does.
+/// 252 is TXT's left edge in the real row: 46 + 54 + 46 + 40 + 46 pill widths plus five 4pt gaps.
+func testQuickBridgeWidthReachesTheTXTDock() {
+    check(C.quickBridgeWidth(tui: .idle, slack: .idle, txt: .open, tuiWidth: 46, txtOffset: 252) == 268,
+          "TXT alone bridges the whole row into TXT: \(String(describing: C.quickBridgeWidth(tui: .idle, slack: .idle, txt: .open, tuiWidth: 46, txtOffset: 252)))")
+    check(C.quickBridgeWidth(tui: .open, slack: .idle, txt: .open, tuiWidth: 46, txtOffset: 252) == 268,
+          "stacked TUI and TXT bridge to TXT, the dock pill")
+    check(C.quickBridgeWidth(tui: .open, slack: .open, txt: .open, tuiWidth: 46, txtOffset: 252) == 66,
+          "Slack and the TUI beat TXT, which the slot's mutual exclusion makes unreachable")
 }
 
 func testSysLines() {
@@ -242,17 +262,36 @@ func testSlackConfigLoading() {
     check(!off.slack.enabled, "slack.enabled false parses")
 }
 
-/// QUICK holds TERMINAL, SLACK and the external T3 CODE launcher: the shell tabs replaced QUICK's
-/// CLAUDE, GEMINI and OPEN CODE launchers, and Slack joins as a dock tab, not a launcher.
-func testQuickHoldsTerminalSlackAndT3Code() throws {
+/// QUICK holds one row of six pills: the three panes' toggles (TERM, SLACK, TXT) and the three
+/// launchers (CODE, WEB, FILES). The old shell-tab launchers (CLAUDE, GEMINI, OPEN CODE) are gone,
+/// and the terminal pill shows no tab count for now — the row has no room for it beside six pills.
+func testQuickHoldsAllSixPills() throws {
     let quick = try String(contentsOfFile: "Sources/CommsSidePanelQuick.swift", encoding: .utf8)
     for name in ["CLAUDE", "GEMINI", "OPEN CODE", "CommsQuickLauncher"] {
         check(!quick.contains(name), "QUICK has no \(name)")
     }
-    check(quick.contains("\"TERMINAL\"") || quick.contains("terminalLabel"), "QUICK holds a TERMINAL pill")
+    check(quick.contains("\"TERM\""), "QUICK holds a TERM pill")
     check(quick.contains("\"SLACK\""), "QUICK holds a SLACK pill")
-    check(quick.contains("\"T3 CODE\""), "QUICK holds a T3 CODE pill")
-    check(quick.contains("onT3Code"), "QUICK can launch T3 Code")
+    check(quick.contains("\"TXT\""), "QUICK holds a TXT pill")
+    check(quick.contains("\"CODE\""), "QUICK holds a CODE pill")
+    check(quick.contains("\"WEB\""), "QUICK holds a WEB pill")
+    check(quick.contains("\"FILES\""), "QUICK holds a FILES pill")
+    check(quick.contains("onQuickTerminal") && quick.contains("onSlack") && quick.contains("onTxt"),
+          "QUICK toggles the three panes")
+    check(quick.contains("onT3Code") && quick.contains("onWeb") && quick.contains("onFiles"),
+          "QUICK can launch T3 Code, the browser and Finder")
+    check(!quick.contains("tabCount"), "the terminal pill shows no tab count for now")
+}
+
+/// The six-pill QUICK row needs a panel at least 392 pt wide: 288 of pills and gaps plus the 72 pt
+/// rail and the section's 8 and 24 pt insets. A 400 pt panel keeps the one row; the default 360
+/// falls back to two rows of three.
+func testQuickRowFitsDependsOnPanelWidth() {
+    check(C.quickRowWidth == 288, "the one-row section is \(C.quickRowWidth) wide")
+    check(C.quickTxtOffset == 252, "TXT's left edge sits at \(C.quickTxtOffset)")
+    check(C.quickRowFits(panelWidth: 400, railWidth: 72), "a 400 pt panel keeps one row")
+    check(C.quickRowFits(panelWidth: 392, railWidth: 72), "392 is exactly enough")
+    check(!C.quickRowFits(panelWidth: 360, railWidth: 72), "the default 360 panel falls back to two rows")
 }
 
 func testT3CodeAppLocatesInstalledApps() {

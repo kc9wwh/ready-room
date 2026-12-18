@@ -548,6 +548,13 @@ MainActor.assumeIsolated {
                     width: SlackDockOfflineScene.size.width,
                     height: SlackDockOfflineScene.size.height, crop: SlackDockOfflineScene.size.height, scale: 2,
                     to: "\(out)/comms-slack-dock.png")
+    let txtModel = MessagesModel()
+    txtModel.loaded = true
+    renderComposite(base: MessagesDockOfflineScene(model: model, messages: txtModel, layer: .underlay),
+                    top: MessagesDockOfflineScene(model: model, messages: txtModel),
+                    width: MessagesDockOfflineScene.size.width,
+                    height: MessagesDockOfflineScene.size.height, crop: MessagesDockOfflineScene.size.height, scale: 2,
+                    to: "\(out)/comms-txt-dock.png")
     renderQuickStackScenes(model: model, spectrum: spectrum, opened: opened, out: out)
     try? FileManager.default.removeItem(at: scratch)
 }
@@ -869,8 +876,9 @@ func renderOpsScenes(model: Model, spectrum: SpectrumMonitor, opened: Date, out:
               state: .speaking, dax: draft, out: out)
 }
 
-/// Full-desktop stacked (TUI + Slack + DAX side panel) and Slack-only scenes for verifying the curved
-/// stacked redline, continuous QUICK bridge over glass, and flush Slack wrapping.
+/// Full-desktop stacked (TUI + a dock pane + DAX side panel) and dock-only scenes for verifying the
+/// curved stacked redline, continuous QUICK bridge over glass, and flush pane wrapping. With
+/// `messagesState` the dock is the Messages (TXT) pane instead of the Slack one.
 struct QuickStackScene: View {
     static let width: CGFloat = 1728, height: CGFloat = 1440, menuBar: CGFloat = 37
 
@@ -881,6 +889,8 @@ struct QuickStackScene: View {
     let winFrame: CGRect
     let panelFrame: CGRect
     let slackState: SlackDockState
+    var messagesState: MessagesDockState? = nil
+    var messagesModel: MessagesModel? = nil
     let termState: TerminalFlyoutState?
     let tabs: TerminalTabsModel
     var layer = GlassLayer.content
@@ -898,8 +908,13 @@ struct QuickStackScene: View {
             }
             ZStack(alignment: .topLeading) {
                 Color.clear
-                SlackDockRoot(model: model, slack: model.slack, state: slackState, layer: layer,
-                              offlineContent: AnyView(SlackOfflineMockView()))
+                if let messagesState, let messagesModel {
+                    MessagesDockRoot(model: model, messages: messagesModel, state: messagesState, layer: layer,
+                                     offlineContent: AnyView(MessagesOfflineMockView()))
+                } else {
+                    SlackDockRoot(model: model, slack: model.slack, state: slackState, layer: layer,
+                                  offlineContent: AnyView(SlackOfflineMockView()))
+                }
                 if let termState {
                     TerminalFlyoutRoot(model: model, state: termState, tabs: tabs, layer: layer)
                 }
@@ -954,16 +969,28 @@ func renderQuickStackScenes(model: Model, spectrum: SpectrumMonitor, opened: Dat
     }
 
     let anchorY = sideState.tuiAnchorY.map { panel.maxY - $0 } ?? panel.midY
-    let slackFrame = SlackDockGeometry.dockFrame(panel: panel, visible: visible, scale: 1, columnMaxX: nil)
+    // Both dock panes sit in the same slot (the TXT pane narrower, 500 pt to Slack's 1214); the
+    // TXT page stands in for the mock interior, as loaded, with the bottom bar reading READY.
+    let dockFrameRect = SlackDockGeometry.dockFrame(panel: panel, visible: visible, scale: 1, columnMaxX: nil)
     let slackState = SlackDockState()
     slackState.phase = .open
     slackState.scale = 1
     slackState.anchorY = win.maxY - anchorY
-    slackState.panelRect = CGRect(x: slackFrame.minX - win.minX, y: win.maxY - slackFrame.maxY,
-                                  width: slackFrame.width, height: slackFrame.height)
+    slackState.panelRect = CGRect(x: dockFrameRect.minX - win.minX, y: win.maxY - dockFrameRect.maxY,
+                                  width: dockFrameRect.width, height: dockFrameRect.height)
+    let txtFrameRect = SlackDockGeometry.dockFrame(panel: panel, visible: visible, scale: 1, columnMaxX: nil,
+                                                   width: MessagesDockMetrics.desiredWidth)
+    let txtModel = MessagesModel()
+    txtModel.loaded = true
+    let txtState = MessagesDockState()
+    txtState.phase = .open
+    txtState.scale = 1
+    txtState.anchorY = win.maxY - anchorY
+    txtState.panelRect = CGRect(x: txtFrameRect.minX - win.minX, y: win.maxY - txtFrameRect.maxY,
+                                width: txtFrameRect.width, height: txtFrameRect.height)
 
     let tabs = TerminalOfflineSessions.tabs(1) { TerminalDemo.loadGitopsDryRun($0) }
-    let bottomLimit = slackFrame.maxY + SlackDockMetrics.gap
+    let bottomLimit = dockFrameRect.maxY + SlackDockMetrics.gap
     let termFrame = TerminalGeometry.terminalPanel(commsPanel: panel, visible: visible, scale: 1,
                                                    anchorY: anchorY, columnMaxX: nil, inset: 0,
                                                    bottomLimit: bottomLimit)
@@ -974,22 +1001,27 @@ func renderQuickStackScenes(model: Model, spectrum: SpectrumMonitor, opened: Dat
     termState.scale = 1
     termState.anchorY = placement.barY
     termState.targetY = placement.targetY
-    termState.stackedWithSlack = true
+    termState.stackedWithDock = true
     termState.panelRect = placement.panel
 
-    for (name, showTerm, tuiStatus) in [
-        ("comms-stacked-quick", true, QuickTerminalStatus.open),
-        ("comms-slack-only-quick", false, QuickTerminalStatus.idle),
+    for (name, txt, showTerm, tuiStatus) in [
+        ("comms-stacked-quick", false, true, QuickTerminalStatus.open),
+        ("comms-slack-only-quick", false, false, QuickTerminalStatus.idle),
+        ("comms-txt-stacked-quick", true, true, QuickTerminalStatus.open),
+        ("comms-txt-only-quick", true, false, QuickTerminalStatus.idle),
     ] {
-        sideState.quickSlack = .open
+        sideState.quickSlack = txt ? .idle : .open
+        sideState.quickTxt = txt ? .open : .idle
         sideState.quickTerminal = tuiStatus
         sideState.quickTerminalTabs = showTerm ? 1 : 0
         renderComposite(
             base: QuickStackScene(model: model, comms: comms, sideState: sideState, viz: viz,
                                   winFrame: win, panelFrame: panel, slackState: slackState,
+                                  messagesState: txt ? txtState : nil, messagesModel: txt ? txtModel : nil,
                                   termState: showTerm ? termState : nil, tabs: tabs, layer: .underlay),
             top: QuickStackScene(model: model, comms: comms, sideState: sideState, viz: viz,
                                  winFrame: win, panelFrame: panel, slackState: slackState,
+                                 messagesState: txt ? txtState : nil, messagesModel: txt ? txtModel : nil,
                                  termState: showTerm ? termState : nil, tabs: tabs, layer: .content),
             width: QuickStackScene.width, height: QuickStackScene.height,
             crop: QuickStackScene.height, scale: 2, to: "\(out)/\(name).png"

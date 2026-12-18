@@ -99,7 +99,11 @@ enum CommsSidePanelChrome {
         }
     }
 
-    static func terminalLabel(tabs: Int) -> String { tabs > 1 ? "TERMINAL \(tabs)" : "TERMINAL" }
+    /// The FILES pill is always lit like a running app: Finder is always running.
+    static let filesRole = "pillNext"
+
+    /// The WEB pill lights like a running app when the default browser is up, dark when it isn't.
+    static func webRole(running: Bool) -> String { running ? "pillNext" : "pillAllDay" }
 
     /// The T3 CODE pill's color: running, approval needed, fault, or a fresh completion.
     static func t3CodeRole(_ state: T3CodeQuickState) -> String {
@@ -112,16 +116,50 @@ enum CommsSidePanelChrome {
         }
     }
 
+    /// The QUICK row's fixed pill widths, in order (TERM, SLACK, CODE, WEB, FILES, TXT), and the gap
+    /// between them: they hug their labels with a few points of slack and never grow with state, so
+    /// the row keeps its place. The fit test below agrees with what the view draws.
+    static let quickTermWidth: CGFloat = 46
+    static let quickSlackWidth: CGFloat = 54
+    static let quickCodeWidth: CGFloat = 46
+    static let quickWebWidth: CGFloat = 40
+    static let quickFilesWidth: CGFloat = 46
+    static let quickTxtWidth: CGFloat = 36
+    static let quickGap: CGFloat = 4
+
+    /// The one-row QUICK section's width: six pills plus five gaps.
+    static var quickRowWidth: CGFloat {
+        quickTermWidth + quickSlackWidth + quickCodeWidth + quickWebWidth + quickFilesWidth + quickTxtWidth
+            + 5 * quickGap
+    }
+
+    /// TXT's left edge in the one-row section: the five pills before it plus their gaps.
+    static var quickTxtOffset: CGFloat {
+        quickTermWidth + quickGap + quickSlackWidth + quickGap + quickCodeWidth + quickGap
+            + quickWebWidth + quickGap + quickFilesWidth + quickGap
+    }
+
+    /// Whether the six QUICK pills fit one row at a panel's width: the panel minus its rail and the
+    /// section's 8pt leading and 24pt trailing insets, against the row's fixed width. Narrower panels
+    /// fall back to two rows of three (QuickAccessButtons.compact).
+    static func quickRowFits(panelWidth: CGFloat, railWidth: CGFloat) -> Bool {
+        panelWidth - railWidth - 8 - LCARSSpec.contentInset >= quickRowWidth
+    }
+
     /// Approvals and faults blink like the JOIN pill; running and completed stay steady.
     static func t3CodePulses(_ state: T3CodeQuickState) -> Bool {
         state == .approval || state == .fault
     }
 
     /// Width of the horizontal QUICK bridge stub leaving the side panel's left edge toward the panes.
-    /// When Slack is open (alone or stacked), the bridge spans the 8pt glass before the Terminal pill,
-    /// behind it, across the 4pt gap, and 8pt into SLACK (`terminalWidth + 20`).
-    static func quickBridgeWidth(tui: QuickTerminalStatus, slack: QuickTerminalStatus, tuiWidth: CGFloat) -> CGFloat? {
+    /// The stub spans the 8pt of glass before the row, runs behind the pills, and reaches 8pt into the
+    /// pill of the open dock: SLACK (`tuiWidth + 20`) or, at the row's far end, TXT (`txtOffset + 16`,
+    /// `txtOffset` being TXT's left edge). The TUI alone gets the short stub (`20`). Slack and TXT share
+    /// the dock slot and are never open together; both win over the TUI's stub.
+    static func quickBridgeWidth(tui: QuickTerminalStatus, slack: QuickTerminalStatus, txt: QuickTerminalStatus,
+                                 tuiWidth: CGFloat, txtOffset: CGFloat) -> CGFloat? {
         if slack == .open { return tuiWidth + 20 }
+        if txt == .open { return txtOffset + 16 }
         if tui == .open { return 20 }
         return nil
     }

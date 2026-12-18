@@ -5,6 +5,8 @@ let slackDockGeometryTests: [(String, () throws -> Void)] = [
     ("testDockFrameBottomAligned", testDockFrameBottomAligned),
     ("testDockFrameClampedToRoom", testDockFrameClampedToRoom),
     ("testDockFrameClampedToPanelHeight", testDockFrameClampedToPanelHeight),
+    ("testMessagesDockNarrowFrame", testMessagesDockNarrowFrame),
+    ("testSlackSplitViewWidth", testSlackSplitViewWidth),
     ("testDockStatusNeverBlank", testDockStatusNeverBlank),
     ("testDockSizeAndGap", testDockSizeAndGap),
     ("testContentRectWrapsFrameInterior", testContentRectWrapsFrameInterior),
@@ -37,8 +39,8 @@ func testDockFrameClampedToRoom() {
 }
 
 func testDockSizeAndGap() {
-    check(SlackDockMetrics.desiredWidth == 1104, "Slack width is 920 × 1.2")
-    check(SlackDockMetrics.desiredHeight == 768, "Slack height is 640 × 1.2")
+    check(SlackDockMetrics.desiredWidth == 1214, "Slack width is 1104 × 1.10")
+    check(SlackDockMetrics.desiredHeight == 806, "Slack height is 768 × 1.05")
     check(SlackDockMetrics.gap == 2 * LCARSSpec.panelGap, "the TUI-to-Slack seam is doubled")
     check(TerminalMetrics.defaultSize.width == SlackDockMetrics.desiredWidth,
           "the TUI matches Slack's width")
@@ -97,4 +99,33 @@ func testDockFrameClampedToPanelHeight() {
                                             columnMaxX: dockColumnMaxX)
     check(frame.height <= short.height, "a short panel clamps the pane: \(frame.height)")
     check(frame.minY == short.minY, "still bottom-aligned")
+}
+
+func testSlackSplitViewWidth() {
+    check(SlackDockMetrics.width(splitView: false) == SlackDockMetrics.desiredWidth,
+          "normal width without Split view: \(SlackDockMetrics.width(splitView: false))")
+    check(SlackDockMetrics.width(splitView: true) == 1578,
+          "Split view grows the pane 30%: \(SlackDockMetrics.width(splitView: true))")
+    let frame = SlackDockGeometry.dockFrame(panel: dockComms, visible: dockVisible, scale: 1,
+                                            columnMaxX: dockColumnMaxX,
+                                            width: SlackDockMetrics.width(splitView: true))
+    check(frame.width == 1578, "the grown pane takes its width: \(frame.width)")
+    check(frame.maxX == dockComms.minX - SlackDockMetrics.connector,
+          "still anchored at the connector gap: \(frame.maxX)")
+    check(frame.minY == dockComms.minY, "still bottom-aligned with the panel")
+    check(frame.height == SlackDockMetrics.desiredHeight, "height unchanged")
+}
+
+func testMessagesDockNarrowFrame() {
+    check(MessagesDockMetrics.desiredWidth == 500, "TXT pane width: \(MessagesDockMetrics.desiredWidth)")
+    check(MessagesDockMetrics.desiredHeight == SlackDockMetrics.desiredHeight,
+          "same height, so the TUI stacks above it the same way")
+    let frame = SlackDockGeometry.dockFrame(panel: dockComms, visible: dockVisible, scale: 1,
+                                            columnMaxX: dockColumnMaxX,
+                                            width: MessagesDockMetrics.desiredWidth)
+    check(frame.width == MessagesDockMetrics.desiredWidth, "the narrow pane takes its width: \(frame.width)")
+    check(frame.maxX == dockComms.minX - SlackDockMetrics.connector,
+          "still flush at the connector gap: \(frame.maxX)")
+    check(frame.minY == dockComms.minY, "still bottom-aligned with the panel")
+    check(frame.height == MessagesDockMetrics.desiredHeight, "height unchanged")
 }
