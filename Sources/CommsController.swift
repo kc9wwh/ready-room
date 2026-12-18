@@ -405,16 +405,19 @@ final class CommsController {
         }
         // The dock pill and the TUI clamp follow the Slack page's own state. Booting fronts the dock
         // as the boot surface: a hidden Slack page stalls at its shell, and the titled probe window
-        // was a black void in the corner — the dock at its real frame is the honest surface.
-        slackWatch = Publishers.Merge4(
-            app.slack.$dockOpen.removeDuplicates(),
-            app.slack.$enabled.removeDuplicates(),
-            app.slack.$loaded.removeDuplicates(),
-            app.slack.$booting.removeDuplicates()
-        ).sink { [weak self] _ in
+        // was a black void in the corner — the dock at its real frame is the honest surface. Slack's
+        // Split view flips the dock's width, so the open pane is re-placed on that change too.
+        slackWatch = Publishers.MergeMany([
+            app.slack.$dockOpen.removeDuplicates().map { _ in () },
+            app.slack.$enabled.removeDuplicates().map { _ in () },
+            app.slack.$loaded.removeDuplicates().map { _ in () },
+            app.slack.$booting.removeDuplicates().map { _ in () },
+            app.slack.$splitView.removeDuplicates().map { _ in () },
+        ]).sink { [weak self] in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.syncQuickSlack()
+                self.relayoutSlack()
                 self.relayoutTerminal()
                 if self.app.slack.booting, !self.app.slack.dockOpen { self.openSlackBootDock() }
             }
@@ -615,7 +618,8 @@ final class CommsController {
         let scale = CGFloat(app.cfg.scale)
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
-                                                columnMaxX: columnMaxX(screen, scale: scale))
+                                                columnMaxX: columnMaxX(screen, scale: scale),
+                                                width: SlackDockMetrics.width(splitView: app.slack.splitView))
         app.slack.openDockForBoot(frame: frame, anchorY: dockAnchorY(panel: panel, scale: scale),
                                   commsPanel: panel, on: screen)
         syncQuickSlack()
@@ -644,7 +648,8 @@ final class CommsController {
         let scale = CGFloat(app.cfg.scale)
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
-                                                columnMaxX: columnMaxX(screen, scale: scale))
+                                                columnMaxX: columnMaxX(screen, scale: scale),
+                                                width: SlackDockMetrics.width(splitView: app.slack.splitView))
         app.slack.openDock(frame: frame, anchorY: dockAnchorY(panel: panel, scale: scale),
                            commsPanel: panel, on: screen)
         syncQuickSlack()
@@ -713,13 +718,15 @@ final class CommsController {
         return pane.maxY + SlackDockMetrics.gap * scale
     }
 
-    /// Follows screen, scale and panel moves, like the terminal pane.
+    /// Follows screen, scale and panel moves, like the terminal pane. Also the Split view width change:
+    /// the Slack dock grows 30% while Slack's own Split view is open and shrinks back when it closes.
     private func relayoutSlack() {
         guard app.slack.dockOpen, let screen = columnScreen else { return }
         let scale = CGFloat(app.cfg.scale)
         let panel = sidePanelFrame(screen: screen.frame, visible: screen.visibleFrame, scale: scale)
         let frame = SlackDockGeometry.dockFrame(panel: panel, visible: screen.visibleFrame, scale: scale,
-                                                columnMaxX: columnMaxX(screen, scale: scale))
+                                                columnMaxX: columnMaxX(screen, scale: scale),
+                                                width: SlackDockMetrics.width(splitView: app.slack.splitView))
         app.slack.placeDock(frame: frame, anchorY: dockAnchorY(panel: panel, scale: scale),
                             commsPanel: panel, on: screen)
     }

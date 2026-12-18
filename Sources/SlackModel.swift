@@ -21,6 +21,9 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     @Published var topChannelCount: Int?
     /// The page has loaded at least once: the dock exists in the background even when it is not out.
     @Published var loaded = false
+    /// Slack's own Split view is open (two conversations side by side in the page): the pane grows
+    /// to make room for both. Set by the page probe in `SlackWeb.splitProbeScript`.
+    @Published var splitView = false
     @Published var dockOpen = false
     /// Boot reached a terminal state and the auto-opened boot dock closed itself.
     @Published private(set) var booting = false
@@ -37,6 +40,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     private var webView: WKWebView?
     /// The one page, hosted by the dock's NSViewRepresentable while it is open.
     var pageForDock: WKWebView? { webView }
+    private var splitProbe: SlackProbeHandler?
     private var titleWatch: NSKeyValueObservation?
     private var scrapeTimer: Timer?
     private var running = false
@@ -94,6 +98,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         topChannel = nil
         topChannelCount = nil
         loaded = false
+        splitView = false
         if let webView, let blank = URL(string: "about:blank") {
             webView.load(URLRequest(url: blank))
         }
@@ -163,6 +168,15 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
         let wrap = WKUserScript(source: SlackWeb.wrapScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         config.userContentController.addUserScript(wrap)
+        let probe = WKUserScript(source: SlackWeb.splitProbeScript, injectionTime: .atDocumentEnd,
+                                 forMainFrameOnly: true)
+        config.userContentController.addUserScript(probe)
+        let handler = SlackProbeHandler()
+        handler.onMessage = { [weak self] body in
+            DispatchQueue.main.async { self?.applySplitProbe(body) }
+        }
+        config.userContentController.add(handler, name: SlackWeb.splitProbeMessageName)
+        splitProbe = handler
         let web = SlackPageView(frame: NSRect(x: 0, y: 0, width: 1100, height: 750), configuration: config)
         web.pageZoom = zoom
         web.underPageBackgroundColor = NSColor(Color(hex: "#12151C"))
@@ -202,6 +216,16 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
             } else if !dockOpen {
                 window?.orderOut(nil)
             }
+        }
+    }
+
+    /// The page probe's report: whether Slack's Split view is showing, with the counts behind the
+    /// call for diagnostics (the first time it flips, or when the evidence changes while open).
+    private func applySplitProbe(_ body: [String: Any]) {
+        guard let split = body["splitView"] as? Bool else { return }
+        if split != splitView {
+            splitView = split
+            log.notice("slack split view=\(split) probe=\(String(describing: body), privacy: .public)")
         }
     }
 
@@ -314,6 +338,17 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     }
 }
 
+/// Delivers the Slack page probe's messages to `SlackModel`. The web view's user content controller
+/// retains the handler; the closure holds the model weakly so the page never keeps it alive.
+private final class SlackProbeHandler: NSObject, WKScriptMessageHandler {
+    var onMessage: (([String: Any]) -> Void)?
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any] else { return }
+        onMessage?(body)
+    }
+}
+
 /// The one Slack page: takes the keyboard when it lands in a key window — the rule TerminalKeyView
 /// follows for the TUI — so the page's own shortcuts (⌘K) work the moment the dock re-hosts it,
 /// with no click inside the pane first. The hidden probe window is never key, so booting and
@@ -348,6 +383,9 @@ private struct SlackScrape: Codable {
 enum SlackWeb {
     static let clientURL = URL(string: "https://app.slack.com/client")!
 
+    /// The script message handler name the Split view probe posts to.
+    static let splitProbeMessageName = "readyRoomSlackProbe"
+
     /// Shifts Slack's top-right toolbar controls (? help, AI button) left of the frame's 44pt inner elbow curve.
     static let wrapScript = """
     (() => {
@@ -356,6 +394,62 @@ enum SlackWeb {
       style.id = 'ready-room-wrap';
       style.textContent = '.p-ia4_top_nav__right_container, .p-top_nav__right { padding-right: 28px !important; }';
       (document.head || document.documentElement).appendChild(style);
+    })();
+    """
+
+    /// Watches the Slack page for its Split view (two conversations side by side) and posts state
+    /// changes to `splitProbeMessageName`, so the dock can grow and shrink right away rather than on
+    /// the 10-second scrape tick. Several signals: a visible split_view/split-pane container or
+    /// split-view handle, a Close split view control, or two or more visible conversation panes
+    /// (message panes / channel headers in distinct columns). Small buttons and menu items are
+    /// ignored by the size check, so an "Open in split view" context-menu item is not a trigger.
+    static let splitProbeScript = """
+    (() => {
+      if (window.__readyRoomSplitProbe) return;
+      window.__readyRoomSplitProbe = true;
+      let last = null;
+      const visible = (el) => {
+        if (!el || !el.getBoundingClientRect) return false;
+        const r = el.getBoundingClientRect();
+        if (r.width < 60 || r.height < 60) return false;
+        const cs = getComputedStyle(el);
+        return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0';
+      };
+      const shown = (sel) => {
+        try { return Array.from(document.querySelectorAll(sel)).filter(visible); } catch (e) { return []; }
+      };
+      const columns = (els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().left / 40))).size;
+      const closersShown = () => {
+        try {
+          const sel = '[aria-label*="close split view" i], [aria-label*="exit split view" i], [title*="close split view" i], [title*="exit split view" i]';
+          return Array.from(document.querySelectorAll(sel)).filter((el) => {
+            const r = el.getBoundingClientRect();
+            const cs = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden';
+          }).length;
+        } catch (e) { return 0; }
+      };
+      const probe = () => {
+        try {
+          const panes = shown('.p-message_pane, [data-qa="message_pane"]');
+          const headers = shown('.p-message_pane__top_header, [data-qa="channel_header"]');
+          const markers = shown('[class*="split_view" i], [class*="split-view" i], [class*="splitView" i], [class*="split_pane" i], [class*="split-pane" i], [data-qa*="split_view" i], [data-qa*="split-view" i], [data-testid*="split_view" i], [data-testid*="split-view" i]');
+          const paneColumns = columns(panes);
+          const headerColumns = columns(headers);
+          const closers = closersShown();
+          const split = paneColumns >= 2 || headerColumns >= 2 || markers.length > 0 || closers > 0;
+          const detail = [split ? 1 : 0, panes.length, headers.length, markers.length, closers].join(',');
+          if (detail !== last) {
+            last = detail;
+            window.webkit.messageHandlers.\(splitProbeMessageName).postMessage({
+              splitView: split, panes: panes.length, paneColumns: paneColumns,
+              headers: headers.length, headerColumns: headerColumns, markers: markers.length, closers: closers
+            });
+          }
+        } catch (e) {}
+      };
+      probe();
+      setInterval(probe, 750);
     })();
     """
 

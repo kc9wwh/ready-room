@@ -6,12 +6,20 @@ import Foundation
 enum SlackDockMetrics {
     static let desiredWidth: CGFloat = 1214
     static let desiredHeight: CGFloat = 806
+    /// How much wider the Slack pane grows while Slack's own Split view is active: two conversations
+    /// side by side need more room. The TUI stacked above it keeps the normal width.
+    static let splitViewGrowth: CGFloat = 1.3
     /// Gap between a dock pane and the TUI pane stacked above it: two ordinary panel gaps.
     static let gap: CGFloat = 2 * LCARSSpec.panelGap
     static let connector = LCARSSpec.bridgeGap
     static let margin: CGFloat = 14
     static let backdropHex = "#12151C"
     static let backdropShade: Double = 0.88
+
+    /// The Slack pane's width: the normal desired width, or 30% more while Slack's Split view is on.
+    static func width(splitView: Bool) -> CGFloat {
+        splitView ? (desiredWidth * splitViewGrowth).rounded() : desiredWidth
+    }
 }
 
 /// Sizes for the TXT (Google Messages) pane, which shares the Slack pane's slot and R2 frame. It's
