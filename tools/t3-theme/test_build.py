@@ -128,6 +128,44 @@ class TitanLCARSThemeTests(unittest.TestCase):
             r"border-color\s*:\s*rgba\(255, 151, 123, 0\.55\)\s*!important",
         )
 
+    def test_thread_details_popover_uses_single_compact_frame(self):
+        css = self.theme["css"]
+
+        card = re.search(r"\.dark \[data-thread-details-card\]\s*\{([^}]*)\}", css)
+        self.assertIsNotNone(card)
+        self.assertRegex(card.group(1), r"/\s*calc\(100%\s*-\s*24px\)\s*3px")
+        self.assertRegex(
+            card.group(1), r"border-left\s*:\s*3px solid #2A7193\s*!important"
+        )
+        self.assertRegex(
+            card.group(1), r"border-radius\s*:\s*4px 12px 12px 4px\s*!important"
+        )
+        self.assertRegex(card.group(1), r"padding-top\s*:\s*6px\s*!important")
+
+        shell = re.search(
+            r'\.dark \[data-slot="popover-popup"\]:has\(\[data-thread-details-card\]\)\s*\{([^}]*)\}',
+            css,
+        )
+        self.assertIsNotNone(shell)
+        self.assertRegex(shell.group(1), r"background\s*:\s*transparent\s*!important")
+        self.assertRegex(shell.group(1), r"border\s*:\s*0\s*!important")
+        self.assertRegex(shell.group(1), r"box-shadow\s*:\s*none\s*!important")
+        self.assertRegex(shell.group(1), r"backdrop-filter\s*:\s*none\s*!important")
+
+        viewport = re.search(
+            r'\.dark \[data-slot="popover-popup"\]:has\(\[data-thread-details-card\]\) \[data-slot="popover-viewport"\]\s*\{([^}]*)\}',
+            css,
+        )
+        self.assertIsNotNone(viewport)
+        self.assertRegex(viewport.group(1), r"padding-block\s*:\s*4px\s*!important")
+
+        popover_card = re.search(
+            r'\.dark \[data-thread-details-panel="popover"\] \[data-thread-details-card\]\s*\{([^}]*)\}',
+            css,
+        )
+        self.assertIsNotNone(popover_card)
+        self.assertRegex(popover_card.group(1), r"box-shadow\s*:")
+
 
 if __name__ == "__main__":
     unittest.main()
