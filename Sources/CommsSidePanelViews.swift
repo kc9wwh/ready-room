@@ -110,8 +110,6 @@ struct CommsSidePanelRoot: View {
                                                webRunning: state.quickWebRunning,
                                                apps: cfg.quickApps, appRunning: state.quickAppRunning,
                                                panelWidth: panelWidth, railWidth: rail,
-                                               compact: !CommsSidePanelChrome.quickRowFits(panelWidth: panelWidth,
-                                                                                           railWidth: rail),
                                                onQuickTerminal: onQuickTerminal, onSlack: onSlackDock,
                                                onTxt: onTxtDock, onT3Code: onT3Code,
                                                onWeb: onWeb, onFiles: onFiles, onQuickApp: onQuickApp)
