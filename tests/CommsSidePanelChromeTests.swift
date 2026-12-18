@@ -18,6 +18,7 @@ let commsSidePanelChromeTests: [(String, () throws -> Void)] = [
     ("testQuickLauncherRoles", testQuickLauncherRoles),
     ("testQuickAppConfigLoading", testQuickAppConfigLoading),
     ("testQuickAppRowsWrapWithinThePanel", testQuickAppRowsWrapWithinThePanel),
+    ("testQuickAppRowsCenterWithinThePanel", testQuickAppRowsCenterWithinThePanel),
     ("testQuickBridgeWidthCoversGlassBeforeTUI", testQuickBridgeWidthCoversGlassBeforeTUI),
     ("testSysLines", testSysLines),
     ("testLogWhoLabelsMatchTheDebrief", testLogWhoLabelsMatchTheDebrief),
@@ -160,6 +161,25 @@ func testQuickAppRowsWrapWithinThePanel() {
     check(C.quickAppRows(apps, panelWidth: 480, railWidth: 72).map(\.count) == [4, 2],
           "a wide panel uses its extra room")
     check(C.quickAppRows([], panelWidth: 360, railWidth: 72).isEmpty, "no custom apps means no extra rows")
+}
+
+func testQuickAppRowsCenterWithinThePanel() {
+    // A 420 pt panel leaves 316 pt of content: a 3-pill row is 248 pt wide, so 34 pt sits on each side.
+    check(C.quickAppRowInset(count: 3, panelWidth: 420, railWidth: 72) == 34,
+          "three custom pills center in a wide panel")
+    check(C.quickAppRowInset(count: 2, panelWidth: 420, railWidth: 72) == 76,
+          "a shorter custom row gets the larger centered inset")
+    check(C.quickAppRowInset(count: 3, panelWidth: 360, railWidth: 72) == 4,
+          "the default panel leaves 4 pt on each side of three custom pills")
+    check(C.quickAppRowInset(count: 0, panelWidth: 420, railWidth: 72) == 0,
+          "an empty row has no inset")
+
+    check(C.quickRowInset(rowWidth: C.quickRowWidth, panelWidth: 420, railWidth: 72) == 14,
+          "the built-in six-pill row centers in a wide panel")
+    check(C.quickRowInset(rowWidth: C.quickCompactPaneRowWidth, panelWidth: 360, railWidth: 72) == 56,
+          "the compact TERM/SLACK/TXT row centers in the default panel")
+    check(C.quickRowInset(rowWidth: C.quickCompactLauncherRowWidth, panelWidth: 360, railWidth: 72) == 58,
+          "the compact CODE/WEB/FILES row centers in the default panel")
 }
 
 func testQuickBridgeWidthCoversGlassBeforeTUI() {

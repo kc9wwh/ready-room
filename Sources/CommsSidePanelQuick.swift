@@ -62,6 +62,7 @@ struct QuickAccessButtons: View {
                 .help(tooltip)
             Spacer(minLength: 0)
         }
+        .padding(.leading, paneInset)
     }
 
     private var launcherRow: some View {
@@ -70,9 +71,24 @@ struct QuickAccessButtons: View {
                 .fixedSize()
             Spacer(minLength: 0)
         }
+        .padding(.leading, launcherInset)
     }
 
     private var allItems: [LGroupItem] { [terminal, slack, t3Code, web, files, txt] }
+
+    private var builtInPaneRowWidth: CGFloat {
+        compact ? CommsSidePanelChrome.quickCompactPaneRowWidth : CommsSidePanelChrome.quickRowWidth
+    }
+
+    private var paneInset: CGFloat {
+        CommsSidePanelChrome.quickRowInset(rowWidth: builtInPaneRowWidth, panelWidth: panelWidth,
+                                            railWidth: railWidth)
+    }
+
+    private var launcherInset: CGFloat {
+        CommsSidePanelChrome.quickRowInset(rowWidth: CommsSidePanelChrome.quickCompactLauncherRowWidth,
+                                            panelWidth: panelWidth, railWidth: railWidth)
+    }
 
     /// Additional launchers stay below the built-ins so TXT's fixed bridge offset remains valid.
     @ViewBuilder
@@ -84,6 +100,8 @@ struct QuickAccessButtons: View {
                     .fixedSize()
                 Spacer(minLength: 0)
             }
+            .padding(.leading, CommsSidePanelChrome.quickAppRowInset(count: row.count, panelWidth: panelWidth,
+                                                                     railWidth: railWidth))
             .help("Launch or front an app; click its pill while the app is in front to minimize it")
         }
     }
@@ -127,14 +145,15 @@ struct QuickAccessButtons: View {
     /// The stub of the open pane(s)' bridge, from the panel's left edge in under the QUICK pills.
     /// When a dock is open, the bridge runs continuously across the glass, behind the pills, and 8pt
     /// into the dock's pill — SLACK near the row's start, TXT at its far end (or, compact, beside it).
+    /// The row's centered inset extends the stub leftward so it still starts at the panel's edge.
     @ViewBuilder
     private var bridge: some View {
         if let width = CommsSidePanelChrome.quickBridgeWidth(tui: status, slack: slackStatus, txt: txtStatus,
                                                              tuiWidth: CommsSidePanelChrome.quickTermWidth,
                                                              txtOffset: txtOffset) {
             Rectangle().fill(theme("pillNow"))
-                .frame(width: width, height: LCARSSpec.bridgeHeight)
-                .offset(x: -8)
+                .frame(width: width + paneInset, height: LCARSSpec.bridgeHeight)
+                .offset(x: -8 - paneInset)
         }
     }
 

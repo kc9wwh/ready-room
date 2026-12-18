@@ -142,11 +142,29 @@ enum CommsSidePanelChrome {
             + quickWebWidth + quickGap + quickFilesWidth + quickGap
     }
 
-    /// Whether the six QUICK pills fit one row at a panel's width: the panel minus its rail and the
-    /// section's 8pt leading and 24pt trailing insets, against the row's fixed width. Narrower panels
-    /// fall back to two rows of three (QuickAccessButtons.compact).
+    /// The width available to QUICK content: the panel minus its rail and the section's 8pt leading
+    /// and 24pt trailing insets.
+    static func quickContentWidth(panelWidth: CGFloat, railWidth: CGFloat) -> CGFloat {
+        max(0, panelWidth - railWidth - 8 - LCARSSpec.contentInset)
+    }
+
+    /// Whether the six QUICK pills fit one row at a panel's width, against the row's fixed width.
+    /// Narrower panels fall back to two rows of three (QuickAccessButtons.compact).
     static func quickRowFits(panelWidth: CGFloat, railWidth: CGFloat) -> Bool {
-        panelWidth - railWidth - 8 - LCARSSpec.contentInset >= quickRowWidth
+        quickContentWidth(panelWidth: panelWidth, railWidth: railWidth) >= quickRowWidth
+    }
+
+    /// The two built-in rows when the panel is compact: the panes' row and the launchers' row.
+    static var quickCompactPaneRowWidth: CGFloat {
+        quickTermWidth + quickGap + quickSlackWidth + quickGap + quickTxtWidth
+    }
+    static var quickCompactLauncherRowWidth: CGFloat {
+        quickCodeWidth + quickGap + quickWebWidth + quickGap + quickFilesWidth
+    }
+
+    /// Leading inset that centers a fixed-width QUICK row in the content width.
+    static func quickRowInset(rowWidth: CGFloat, panelWidth: CGFloat, railWidth: CGFloat) -> CGFloat {
+        max(0, (quickContentWidth(panelWidth: panelWidth, railWidth: railWidth) - rowWidth) / 2)
     }
 
     /// Custom apps use their own fixed-width rows, leaving the built-in row and its TXT bridge untouched.
@@ -156,11 +174,19 @@ enum CommsSidePanelChrome {
     static func quickAppRows(_ apps: [QuickAppConfig], panelWidth: CGFloat,
                              railWidth: CGFloat) -> [[QuickAppConfig]] {
         guard !apps.isEmpty else { return [] }
-        let available = max(0, panelWidth - railWidth - 8 - LCARSSpec.contentInset)
+        let available = quickContentWidth(panelWidth: panelWidth, railWidth: railWidth)
         let perRow = max(1, Int((available + quickGap) / (quickCustomAppWidth + quickGap)))
         return stride(from: 0, to: apps.count, by: perRow).map { start in
             Array(apps[start..<min(start + perRow, apps.count)])
         }
+    }
+
+    /// Leading inset that centers a custom app row in the QUICK content width. Shorter rows get a
+    /// larger inset, so every row is centered beneath the built-in pills.
+    static func quickAppRowInset(count: Int, panelWidth: CGFloat, railWidth: CGFloat) -> CGFloat {
+        guard count > 0 else { return 0 }
+        let rowWidth = CGFloat(count) * quickCustomAppWidth + CGFloat(count - 1) * quickGap
+        return quickRowInset(rowWidth: rowWidth, panelWidth: panelWidth, railWidth: railWidth)
     }
 
     /// Approvals and faults blink like the JOIN pill; running and completed stay steady.
