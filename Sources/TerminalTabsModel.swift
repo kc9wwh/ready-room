@@ -57,6 +57,13 @@ final class TerminalTabsModel: ObservableObject {
         session.start(home: home)
     }
 
+    /// Types a line into the active tab's shell and runs it, as if it were typed. The PTY buffers the
+    /// line until the shell's line editor is ready, so this is safe right after `openTab`.
+    func run(_ command: String) {
+        guard let tab = activeTab else { return }
+        tab.session.send(Data((command + "\n").utf8))
+    }
+
     /// Adds an already-prepared session as a tab without starting it, for offline renders.
     func adopt(_ session: TerminalSession) {
         add(session)

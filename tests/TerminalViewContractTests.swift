@@ -18,6 +18,7 @@ let terminalViewContractTests: [(String, () throws -> Void)] = [
     ("testMinimizeKeepsTheSession", testMinimizeKeepsTheSession),
     ("testTerminalKeysAndPasteAreWired", testTerminalKeysAndPasteAreWired),
     ("testTerminalSelectionIsWired", testTerminalSelectionIsWired),
+    ("testOpenConfigRunsAnEditorInTheTUI", testOpenConfigRunsAnEditorInTheTUI),
 ]
 func testTerminalViewObservesSession() throws {
     let source = try String(contentsOfFile: "Sources/TerminalView.swift", encoding: .utf8)
@@ -258,6 +259,34 @@ func testTerminalKeysAndPasteAreWired() throws {
     check(keyEquivalent?.contains("newTab?()") == true, "⌘T opens a tab")
     check(keyEquivalent?.contains("selectTab?(") == true, "⌘1-9 select tabs")
     check(keyEquivalent?.contains("cycleTab?(") == true, "⌘⇧[ and ⌘⇧] cycle tabs")
+}
+
+/// "Open Config…" types an editor command into the built-in TUI: the first of nvim, vim, nano a
+/// login shell finds, in its own tab. The TextEdit open survives only as the no-editor fallback.
+func testOpenConfigRunsAnEditorInTheTUI() throws {
+    let app = try String(contentsOfFile: "Sources/main.swift", encoding: .utf8)
+    check(!app.contains("com.apple.TextEdit"), "the menu bar no longer opens config.json in TextEdit")
+    let openConfig = app.slice(from: "@objc private func openConfig()", to: "@objc private func reload()")
+    check(openConfig?.contains("comms.openConfigInTerminal()") == true,
+          "the menu action hands off to the COMMS controller")
+
+    let controller = try String(contentsOfFile: "Sources/CommsController.swift", encoding: .utf8)
+    check(controller.contains("func openConfigInTerminal()"), "the controller opens the config in the TUI")
+    check(controller.contains("ConfigEditor.firstPath(in: ConfigEditor.loginShellLookup())"),
+          "the editor is the first of nvim, vim, nano a login shell finds, resolved once")
+    check(controller.contains("revealTerminal(command:"), "the editor command is typed into the revealed pane")
+    check(controller.contains("private func openConfigInTextEdit()") && controller.contains("com.apple.TextEdit"),
+          "TextEdit stays only as the fallback when no editor is installed")
+
+    let reveal = controller.slice(from: "private func revealTerminal(", to: "/// The pane is made once")
+    check(reveal?.contains("tabs.openTab()") == true && reveal?.contains("TerminalRail.canOpen") == true,
+          "a showing pane gets a fresh tab for the command while the rail has room")
+    check(reveal?.contains("tabs.run(command)") == true, "the command runs in that tab")
+
+    let tabsModel = try String(contentsOfFile: "Sources/TerminalTabsModel.swift", encoding: .utf8)
+    let run = tabsModel.slice(from: "func run(_ command: String)", to: "/// Adds an already-prepared session")
+    check(run?.contains("session.send(Data(") == true && run?.contains("\\n") == true,
+          "a tab runs a line by typing it, newline included, into its PTY")
 }
 
 /// Selection and copy live in the view, outside tests/run.sh, so assert the wiring.
