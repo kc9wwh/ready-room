@@ -14,6 +14,7 @@ let systemSpecsTests: [(String, () throws -> Void)] = [
     ("testKeychronHIDParseBatteryReport", testKeychronHIDParseBatteryReport),
     ("testKeychronHIDNamingAndMerge", testKeychronHIDNamingAndMerge),
     ("testKeychronHIDCacheAndIdlePolicy", testKeychronHIDCacheAndIdlePolicy),
+    ("testKeychronHIDBootstrapQueryWhenUncached", testKeychronHIDBootstrapQueryWhenUncached),
     ("testKeychronHIDWirelessCooldownAndBackoff", testKeychronHIDWirelessCooldownAndBackoff),
     ("testSystemSpecsPowerGate", testSystemSpecsPowerGate),
 ]
@@ -296,13 +297,14 @@ func testKeychronHIDCacheAndIdlePolicy() {
     check(KeychronHID.wirelessBatteryTimeoutSeconds >= 1.5, "timeout covers idle radio sniff latency")
     let now = Date(timeIntervalSince1970: 1_700_000_000)
 
-    // Active-only gate: never query while idle, even when uncached or idle time is non-finite.
+    // Once queried, only active typing after cooldown can query again.
+    let pastCooldown = now.addingTimeInterval(-1)
     check(KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 10, now: now, nextWirelessQueryAt: nil), "active keyboard queries")
-    check(KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 34.9, now: now, nextWirelessQueryAt: nil), "just inside active window")
-    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 35, now: now, nextWirelessQueryAt: nil), "at threshold skips")
-    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 300, now: now, nextWirelessQueryAt: nil), "idle uncached still skips")
-    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: .nan, now: now, nextWirelessQueryAt: nil), "NaN skips")
-    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: .infinity, now: now, nextWirelessQueryAt: nil), "infinite skips")
+    check(KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 34.9, now: now, nextWirelessQueryAt: pastCooldown), "just inside active window")
+    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 35, now: now, nextWirelessQueryAt: pastCooldown), "at threshold skips")
+    check(KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 300, now: now, nextWirelessQueryAt: nil), "fresh uncached idle bootstraps once")
+    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: .nan, now: now, nextWirelessQueryAt: pastCooldown), "NaN skips after first query")
+    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: .infinity, now: now, nextWirelessQueryAt: pastCooldown), "infinite skips after first query")
     check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 10, now: now, nextWirelessQueryAt: now.addingTimeInterval(1)), "cooldown blocks active query")
 
     let dongleRep = KeychronBatteryReport(percent: 96, voltageMv: 4050, chargingState: .notCharging, transport: .wireless24G, modelID: 0)
@@ -336,6 +338,22 @@ func testKeychronHIDCacheAndIdlePolicy() {
     _ = cache.apply([.reading(dongleDev)], now: now)
     let preferred = cache.apply([.connectedIdle(pid: 0x08A0), .reading(wiredDev)], now: now)
     check(preferred == [wiredDev], "prefers reading over connectedIdle")
+}
+
+func testKeychronHIDBootstrapQueryWhenUncached() {
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    // Fresh launch/reconnect has no cached reading and no cooldown: fetch once even if idle.
+    check(KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 300, now: now, nextWirelessQueryAt: nil), "fresh uncached idle bootstraps one reading")
+    check(KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: .infinity, now: now, nextWirelessQueryAt: nil), "fresh uncached non-finite bootstraps once")
+
+    // Once a reading or timeout has set a cooldown, idle/non-finite never bypasses it.
+    let future = now.addingTimeInterval(900)
+    let past = now.addingTimeInterval(-1)
+    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 300, now: now, nextWirelessQueryAt: past), "idle blocked once queried")
+    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: .nan, now: now, nextWirelessQueryAt: past), "NaN blocked once queried")
+    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: .infinity, now: now, nextWirelessQueryAt: past), "infinite blocked once queried")
+    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 10, now: now, nextWirelessQueryAt: future), "future cooldown blocks active")
+    check(KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 10, now: now, nextWirelessQueryAt: past), "active after cooldown queries")
 }
 
 func testKeychronHIDWirelessCooldownAndBackoff() {

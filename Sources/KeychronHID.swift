@@ -170,9 +170,11 @@ enum KeychronHID {
         now: Date,
         nextWirelessQueryAt: Date?
     ) -> Bool {
+        // No prior query or cooldown (fresh launch, reconnect, or post-eviction): bootstrap one reading
+        // even if the keyboard is idle so the device appears in DIAG immediately.
+        guard let next = nextWirelessQueryAt else { return true }
         guard keyboardIdleSeconds.isFinite, keyboardIdleSeconds < activeIdleThresholdSeconds else { return false }
-        if let next = nextWirelessQueryAt, now < next { return false }
-        return true
+        return now >= next
     }
 
     static let knownModelNames: [UInt16: String] = [
