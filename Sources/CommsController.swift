@@ -46,6 +46,9 @@ final class CommsController {
     private var terminalFlyout: TerminalFlyoutWindow?
     /// The pane's state, mirrored onto the QUICK pill.
     private var terminalSessions = QuickTerminalSessions()
+    /// The editor "Open Config…" types into the TUI, resolved once per launch.
+    private var configEditorPath: String?
+    private var configEditorTried = false
     /// The Slack pane's state watch (pill, boot surface, TUI clamp).
     private var slackWatch: AnyCancellable?
     /// The Messages (TXT) pane, in the Slack pane's slot: its state watch mirrors the pill and the TUI clamp.
@@ -525,6 +528,23 @@ final class CommsController {
 
     /// The QUICK TUI pill: opens the pane, restores it, or shrinks it. Its tabs keep running either way.
     private func openTerminal() {
+        guard terminalSessions.status != .open else {
+            // Showing already: this tap shrinks the panel back into the sidebar; every tab keeps running.
+            debrief.close()
+            daxPanel.close()
+            terminalFlyout?.minimize()
+            terminalSessions.minimized()
+            syncQuickTerminals()
+            return
+        }
+        revealTerminal()
+        syncQuickTerminals()
+    }
+
+    /// The pane showing, started or restored; a showing pane stays showing. With a `command`, a tab
+    /// runs it: a fresh pane spends its first tab on it, a showing one gets another, and a full rail
+    /// types into the active tab.
+    private func revealTerminal(command: String? = nil) {
         debrief.close()
         daxPanel.close()
         guard let screen = columnScreen,
@@ -534,22 +554,62 @@ final class CommsController {
         let screenY = panel.maxY - tuiCenter * scale
         // The pane is gone only when its last tab ended; never restore a dead one.
         if terminalFlyout == nil { terminalSessions.ended() }
-        switch terminalSessions.tap() {
-        case .minimize:
-            // Showing already: this tap shrinks the panel back into the sidebar; every tab keeps running.
-            terminalFlyout?.minimize()
-        case .restore:
-            terminalFlyout?.open(commsPanel: panel, tuiAnchorY: screenY, on: screen,
-                                 bottomLimit: dockPaneBottomLimit(screen: screen, scale: scale),
-                                 stackedWithDock: dockPaneOpen)
-        case .start:
-            let flyout = makeTerminalFlyout()
-            terminalFlyout = flyout
-            flyout.open(commsPanel: panel, tuiAnchorY: screenY, on: screen,
-                        bottomLimit: dockPaneBottomLimit(screen: screen, scale: scale),
-                        stackedWithDock: dockPaneOpen)
+        let fresh = terminalSessions.status == .idle
+        if terminalSessions.status == .open {
+            // Showing already: bring it back to front; its tabs keep running.
+            terminalFlyout?.focus()
+        } else {
+            switch terminalSessions.tap() {
+            case .minimize:
+                // Unreachable: tap() only minimizes a showing pane.
+                break
+            case .restore:
+                terminalFlyout?.open(commsPanel: panel, tuiAnchorY: screenY, on: screen,
+                                     bottomLimit: dockPaneBottomLimit(screen: screen, scale: scale),
+                                     stackedWithDock: dockPaneOpen)
+            case .start:
+                let flyout = makeTerminalFlyout()
+                terminalFlyout = flyout
+                flyout.open(commsPanel: panel, tuiAnchorY: screenY, on: screen,
+                            bottomLimit: dockPaneBottomLimit(screen: screen, scale: scale),
+                            stackedWithDock: dockPaneOpen)
+            }
         }
-        syncQuickTerminals()
+        if let command, let tabs = terminalFlyout?.tabs {
+            // A fresh pane already opened its first tab; a showing one gets another for the command.
+            if !fresh, TerminalRail.canOpen(count: tabs.tabs.count) { tabs.openTab() }
+            tabs.run(command)
+        }
+    }
+
+    /// "Open Config…" from the menu bar: config.json opens in the built-in TUI, in the first installed
+    /// editor — nvim, then vim, then nano — in its own tab. With no editor installed, the old TextEdit
+    /// open stays as the fallback.
+    func openConfigInTerminal() {
+        guard let editor = configEditor() else {
+            openConfigInTextEdit()
+            return
+        }
+        revealTerminal(command: ConfigEditor.command(editor: editor, file: AppConfig.url.path))
+    }
+
+    /// The fallback for a Mac with no editor installed: config.json in TextEdit, as before.
+    private func openConfigInTextEdit() {
+        let url = AppConfig.url
+        if let textEdit = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.TextEdit") {
+            NSWorkspace.shared.open([url], withApplicationAt: textEdit, configuration: NSWorkspace.OpenConfiguration())
+        } else {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// The editor for "Open Config…": the first of nvim, vim, nano a login shell finds. Resolved once
+    /// per launch; nil when none is installed.
+    private func configEditor() -> String? {
+        if configEditorTried { return configEditorPath }
+        configEditorTried = true
+        configEditorPath = ConfigEditor.firstPath(in: ConfigEditor.loginShellLookup())
+        return configEditorPath
     }
 
     /// The QUICK CODE pill: minimizes T3 Code when it's in front, otherwise opens or fronts it.

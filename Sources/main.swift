@@ -534,12 +534,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleWeatherBulletin() { weatherAlertFlyout.toggle() }
 
     @objc private func openConfig() {
-        let url = AppConfig.url
-        if let textEdit = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.TextEdit") {
-            NSWorkspace.shared.open([url], withApplicationAt: textEdit, configuration: NSWorkspace.OpenConfiguration())
-        } else {
-            NSWorkspace.shared.open(url)
-        }
+        comms.openConfigInTerminal()
     }
 
     @objc private func reload() {
