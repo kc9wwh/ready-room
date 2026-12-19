@@ -2,9 +2,13 @@ import Foundation
 
 /// Settings for the COMMS side panel's DIAG telemetry section (`"specs"` in config.json).
 struct SystemSpecsConfig: Equatable {
+    static let defaultKeychronRefreshMinutes = 15
+    static let keychronRefreshMinutesRange = 1...120
+
     var enabled = true
     var bluetooth = true
     var keychron = true
+    var keychronRefreshMinutes = defaultKeychronRefreshMinutes
     var wifiSSID = true
     var speedTest = true
 
@@ -14,9 +18,37 @@ struct SystemSpecsConfig: Equatable {
         enabled = (d["enabled"] as? Bool) ?? enabled
         bluetooth = (d["bluetooth"] as? Bool) ?? bluetooth
         keychron = (d["keychron"] as? Bool) ?? keychron
+        if let raw = num(d["keychronRefreshMinutes"]) {
+            keychronRefreshMinutes = Self.clampKeychronRefreshMinutes(Int(raw.rounded()))
+        }
         wifiSSID = (d["wifiSSID"] as? Bool) ?? wifiSSID
         speedTest = (d["speedTest"] as? Bool) ?? speedTest
     }
+
+    static func clampKeychronRefreshMinutes(_ value: Int) -> Int {
+        min(keychronRefreshMinutesRange.upperBound, max(keychronRefreshMinutesRange.lowerBound, value))
+    }
+}
+
+/// Tracks display, screen-lock, session, and system sleep state so DIAG telemetry stops polling while the Mac is asleep or locked.
+struct SystemSpecsPowerGate: Equatable {
+    private var displayAsleep = false
+    private var screenLocked = false
+    private var sessionInactive = false
+    private var systemAsleep = false
+
+    var shouldCollect: Bool {
+        !displayAsleep && !screenLocked && !sessionInactive && !systemAsleep
+    }
+
+    mutating func displayDidSleep() { displayAsleep = true }
+    mutating func displayDidWake() { displayAsleep = false }
+    mutating func screenDidLock() { screenLocked = true }
+    mutating func screenDidUnlock() { screenLocked = false }
+    mutating func sessionDidResignActive() { sessionInactive = true }
+    mutating func sessionDidBecomeActive() { sessionInactive = false }
+    mutating func systemWillSleep() { systemAsleep = true }
+    mutating func systemDidWake() { systemAsleep = false }
 }
 
 /// Raw Mach CPU tick totals across all cores.

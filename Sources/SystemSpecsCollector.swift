@@ -230,12 +230,17 @@ enum SystemSpecsCollector {
     static func readPeripherals(
         bluetooth: Bool,
         keychron: Bool,
-        cachedKeychronIDs: Set<String>,
-        keyboardIdleSeconds: Double
+        keychronNextQueryAtByID: [String: Date],
+        keyboardIdleSeconds: Double,
+        now: Date
     ) async -> (bluetooth: [BluetoothDevice], keychron: [KeychronPollOutcome]) {
         async let btDevices: [BluetoothDevice] = bluetooth ? readBluetooth() : []
         async let kcOutcomes: [KeychronPollOutcome] = keychron
-            ? KeychronHIDCollector.readOutcomes(cachedIDs: cachedKeychronIDs, keyboardIdleSeconds: keyboardIdleSeconds)
+            ? KeychronHIDCollector.readOutcomes(
+                nextQueryAtByID: keychronNextQueryAtByID,
+                keyboardIdleSeconds: keyboardIdleSeconds,
+                now: now
+            )
             : []
         return await (btDevices, kcOutcomes)
     }
