@@ -14,6 +14,8 @@ let systemSpecsTests: [(String, () throws -> Void)] = [
     ("testKeychronHIDParseBatteryReport", testKeychronHIDParseBatteryReport),
     ("testKeychronHIDNamingAndMerge", testKeychronHIDNamingAndMerge),
     ("testKeychronHIDCacheAndIdlePolicy", testKeychronHIDCacheAndIdlePolicy),
+    ("testKeychronHIDWirelessCooldownAndBackoff", testKeychronHIDWirelessCooldownAndBackoff),
+    ("testSystemSpecsPowerGate", testSystemSpecsPowerGate),
 ]
 
 private typealias S = SystemSpecsLogic
@@ -184,6 +186,7 @@ func testSystemSpecsParseNetworkQuality() {
 func testSystemSpecsConfigLoading() {
     let def = AppConfig.load(data: Data("{}".utf8))
     check(def.specs.enabled && def.specs.bluetooth && def.specs.keychron && def.specs.wifiSSID && def.specs.speedTest, "defaults enabled")
+    check(def.specs.keychronRefreshMinutes == 15, "default refresh 15 min")
 
     let custom = """
     {
@@ -198,6 +201,14 @@ func testSystemSpecsConfigLoading() {
     """.data(using: .utf8)!
     let cfg = AppConfig.load(data: custom)
     check(!cfg.specs.enabled && !cfg.specs.bluetooth && !cfg.specs.keychron && cfg.specs.wifiSSID && !cfg.specs.speedTest, "parsed overrides")
+    check(cfg.specs.keychronRefreshMinutes == 15, "refresh default preserved")
+
+    let refresh = AppConfig.load(data: Data("{\"specs\":{\"keychronRefreshMinutes\":30}}".utf8))
+    check(refresh.specs.keychronRefreshMinutes == 30, "parsed refresh 30")
+    let clampedLow = AppConfig.load(data: Data("{\"specs\":{\"keychronRefreshMinutes\":0}}".utf8))
+    check(clampedLow.specs.keychronRefreshMinutes == 1, "clamped low")
+    let clampedHigh = AppConfig.load(data: Data("{\"specs\":{\"keychronRefreshMinutes\":480}}".utf8))
+    check(clampedHigh.specs.keychronRefreshMinutes == 120, "clamped high")
 
     let charging = BluetoothDevice(
         id: "keychron:3434:08a0", name: "Q10 Max", kindLabel: "KBD",
@@ -283,9 +294,16 @@ func testKeychronHIDNamingAndMerge() {
 
 func testKeychronHIDCacheAndIdlePolicy() {
     check(KeychronHID.wirelessBatteryTimeoutSeconds >= 1.5, "timeout covers idle radio sniff latency")
-    check(KeychronHID.shouldQueryWirelessBattery(hasCachedReading: false, keyboardIdleSeconds: 300), "uncached always queries")
-    check(KeychronHID.shouldQueryWirelessBattery(hasCachedReading: true, keyboardIdleSeconds: 10), "active keyboard queries")
-    check(!KeychronHID.shouldQueryWirelessBattery(hasCachedReading: true, keyboardIdleSeconds: 120), "idle cached skips 0xA4")
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+    // Active-only gate: never query while idle, even when uncached or idle time is non-finite.
+    check(KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 10, now: now, nextWirelessQueryAt: nil), "active keyboard queries")
+    check(KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 34.9, now: now, nextWirelessQueryAt: nil), "just inside active window")
+    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 35, now: now, nextWirelessQueryAt: nil), "at threshold skips")
+    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 300, now: now, nextWirelessQueryAt: nil), "idle uncached still skips")
+    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: .nan, now: now, nextWirelessQueryAt: nil), "NaN skips")
+    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: .infinity, now: now, nextWirelessQueryAt: nil), "infinite skips")
+    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 10, now: now, nextWirelessQueryAt: now.addingTimeInterval(1)), "cooldown blocks active query")
 
     let dongleRep = KeychronBatteryReport(percent: 96, voltageMv: 4050, chargingState: .notCharging, transport: .wireless24G, modelID: 0)
     let wiredRep = KeychronBatteryReport(percent: 97, voltageMv: 4120, chargingState: .charging, transport: .usb, modelID: 0)
@@ -293,28 +311,126 @@ func testKeychronHIDCacheAndIdlePolicy() {
     let wiredDev = KeychronHID.makeDevice(pid: 0x08A0, productName: "Keychron Q10 Max", report: wiredRep)
 
     var cache = KeychronHIDCache()
-    check(cache.apply([.reading(dongleDev)]) == [dongleDev], "stores initial reading")
+    check(cache.apply([.reading(dongleDev)], now: now) == [dongleDev], "stores initial reading")
     check(cache.cachedIDs == [dongleDev.id], "tracks cached ID")
 
     // Indefinite retention across idle polls without resetting or expiring.
     for _ in 0..<5 {
-        check(cache.apply([.connectedIdle(pid: 0x08A0)]) == [dongleDev], "retains reading while connectedIdle")
+        check(cache.apply([.connectedIdle(pid: 0x08A0)], now: now) == [dongleDev], "retains reading while connectedIdle")
     }
 
     // Retains reading across maxTransientMisses (3) timeouts, then drops on the 4th.
-    check(cache.apply([.connectedTimedOut(pid: 0x08A0)]) == [dongleDev], "miss 1 retained")
-    check(cache.apply([.connectedTimedOut(pid: 0x08A0)]) == [dongleDev], "miss 2 retained")
-    check(cache.apply([.connectedTimedOut(pid: 0x08A0)]) == [dongleDev], "miss 3 retained")
-    check(cache.apply([.connectedTimedOut(pid: 0x08A0)]).isEmpty, "miss 4 evicts")
+    check(cache.apply([.connectedTimedOut(pid: 0x08A0)], now: now) == [dongleDev], "miss 1 retained")
+    check(cache.apply([.connectedTimedOut(pid: 0x08A0)], now: now) == [dongleDev], "miss 2 retained")
+    check(cache.apply([.connectedTimedOut(pid: 0x08A0)], now: now) == [dongleDev], "miss 3 retained")
+    check(cache.apply([.connectedTimedOut(pid: 0x08A0)], now: now).isEmpty, "miss 4 evicts")
     check(cache.cachedIDs.isEmpty, "cachedIDs cleared after eviction")
 
     // Immediately evicts when board disappears from receiver outcomes (sleep/unplug).
-    _ = cache.apply([.reading(dongleDev)])
-    check(cache.apply([]).isEmpty, "sleep/disconnect evicts immediately")
+    _ = cache.apply([.reading(dongleDev)], now: now)
+    check(cache.apply([], now: now).isEmpty, "sleep/disconnect evicts immediately")
     check(cache.cachedIDs.isEmpty, "cachedIDs empty after disconnect")
+    check(cache.nextWirelessQueryAtByID.isEmpty, "disconnect clears cooldown")
 
     // Prefers wired .reading over dongle .connectedIdle for the same PID in one poll.
-    _ = cache.apply([.reading(dongleDev)])
-    let preferred = cache.apply([.connectedIdle(pid: 0x08A0), .reading(wiredDev)])
+    _ = cache.apply([.reading(dongleDev)], now: now)
+    let preferred = cache.apply([.connectedIdle(pid: 0x08A0), .reading(wiredDev)], now: now)
     check(preferred == [wiredDev], "prefers reading over connectedIdle")
+}
+
+func testKeychronHIDWirelessCooldownAndBackoff() {
+    let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+    let rep = KeychronBatteryReport(percent: 90, voltageMv: 3980, chargingState: .notCharging, transport: .wireless24G, modelID: 0)
+    let dev = KeychronHID.makeDevice(pid: 0x08A0, productName: nil, report: rep)
+    let id = dev.id
+
+    var cache = KeychronHIDCache()
+    check(cache.apply([.reading(dev)], now: t0) == [dev], "reading stored")
+    check(cache.nextWirelessQueryAtByID[id] == t0.addingTimeInterval(900), "default 15-min cooldown")
+
+    // Active typing still respects cooldown until it expires.
+    let next = cache.nextWirelessQueryAtByID[id]
+    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 5, now: t0.addingTimeInterval(899), nextWirelessQueryAt: next), "inside cooldown")
+    check(KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 5, now: t0.addingTimeInterval(900), nextWirelessQueryAt: next), "cooldown elapsed")
+    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 40, now: t0.addingTimeInterval(900), nextWirelessQueryAt: next), "idle still blocks after cooldown")
+
+    // connectedIdle leaves cooldown untouched.
+    check(cache.apply([.connectedIdle(pid: 0x08A0)], now: t0.addingTimeInterval(100)) == [dev], "idle retains")
+    check(cache.nextWirelessQueryAtByID[id] == t0.addingTimeInterval(900), "idle keeps cooldown")
+
+    // Timeouts back off 5m -> 10m -> 15m while retaining the reading, then evict the reading but keep cooldown.
+    let t1 = t0.addingTimeInterval(900)
+    check(cache.apply([.connectedTimedOut(pid: 0x08A0)], now: t1) == [dev], "miss 1 retains")
+    check(cache.nextWirelessQueryAtByID[id] == t1.addingTimeInterval(300), "miss 1 backoff 5m")
+    let t2 = t1.addingTimeInterval(300)
+    check(cache.apply([.connectedTimedOut(pid: 0x08A0)], now: t2) == [dev], "miss 2 retains")
+    check(cache.nextWirelessQueryAtByID[id] == t2.addingTimeInterval(600), "miss 2 backoff 10m")
+    let t3 = t2.addingTimeInterval(600)
+    check(cache.apply([.connectedTimedOut(pid: 0x08A0)], now: t3) == [dev], "miss 3 retains")
+    check(cache.nextWirelessQueryAtByID[id] == t3.addingTimeInterval(900), "miss 3 backoff 15m")
+    let t4 = t3.addingTimeInterval(900)
+    check(cache.apply([.connectedTimedOut(pid: 0x08A0)], now: t4).isEmpty, "miss 4 evicts reading")
+    check(cache.cachedIDs.isEmpty, "reading cleared")
+    check(cache.nextWirelessQueryAtByID[id] == t4.addingTimeInterval(900), "post-eviction cooldown retained")
+    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 5, now: t4.addingTimeInterval(30), nextWirelessQueryAt: cache.nextWirelessQueryAtByID[id]), "no 30s retry loop while active")
+    check(KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 5, now: t4.addingTimeInterval(900), nextWirelessQueryAt: cache.nextWirelessQueryAtByID[id]), "retries after cooldown when active")
+
+    // Disconnect/sleep evicts everything, including the cooldown, so the next keypress wakes it once.
+    check(cache.apply([.reading(dev)], now: t0) == [dev], "restored reading")
+    check(cache.apply([], now: t0.addingTimeInterval(60)).isEmpty, "sleep evicts")
+    check(cache.nextWirelessQueryAtByID.isEmpty, "sleep clears cooldown")
+    check(KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 5, now: t0.addingTimeInterval(61), nextWirelessQueryAt: cache.nextWirelessQueryAtByID[id]), "first keypress after wake queries immediately")
+
+    // First poll timeout without a cached reading also backs off instead of retrying every 30 s.
+    var fresh = KeychronHIDCache()
+    check(fresh.apply([.connectedTimedOut(pid: 0x08A0)], now: t0).isEmpty, "no reading to show")
+    check(fresh.cachedIDs.isEmpty, "no cached reading")
+    let freshNext = fresh.nextWirelessQueryAtByID[id]
+    check(freshNext == t0.addingTimeInterval(300), "uncached timeout backs off 5m")
+    check(!KeychronHID.shouldQueryWirelessBattery(keyboardIdleSeconds: 5, now: t0.addingTimeInterval(30), nextWirelessQueryAt: freshNext), "does not retry every 30s")
+
+    // Custom shorter refresh interval caps backoff at the interval.
+    var fast = KeychronHIDCache()
+    fast.setRefreshInterval(300)
+    check(fast.apply([.reading(dev)], now: t0) == [dev], "reading with 5m interval")
+    check(fast.nextWirelessQueryAtByID[id] == t0.addingTimeInterval(300), "custom cooldown")
+    let backoffAt = t0.addingTimeInterval(300)
+    _ = fast.apply([.connectedTimedOut(pid: 0x08A0)], now: backoffAt)
+    check(fast.nextWirelessQueryAtByID[id] == backoffAt.addingTimeInterval(300), "miss 1 capped at 5m")
+    let backoffAt2 = backoffAt.addingTimeInterval(300)
+    _ = fast.apply([.connectedTimedOut(pid: 0x08A0)], now: backoffAt2)
+    check(fast.nextWirelessQueryAtByID[id] == backoffAt2.addingTimeInterval(300), "miss 2 capped at refresh interval")
+}
+
+func testSystemSpecsPowerGate() {
+    var gate = SystemSpecsPowerGate()
+    check(gate.shouldCollect, "collects when display awake and unlocked")
+
+    gate.displayDidSleep()
+    check(!gate.shouldCollect, "display sleep pauses")
+    gate.displayDidWake()
+    check(gate.shouldCollect, "display wake resumes")
+
+    gate.screenDidLock()
+    check(!gate.shouldCollect, "screen lock pauses")
+    gate.screenDidUnlock()
+    check(gate.shouldCollect, "screen unlock resumes")
+
+    gate.sessionDidResignActive()
+    check(!gate.shouldCollect, "inactive session pauses")
+    gate.sessionDidBecomeActive()
+    check(gate.shouldCollect, "active session resumes")
+
+    gate.systemWillSleep()
+    check(!gate.shouldCollect, "system sleep pauses")
+    gate.systemDidWake()
+    check(gate.shouldCollect, "system wake resumes")
+
+    // Overlapping conditions: resumes only when all are clear.
+    gate.displayDidSleep()
+    gate.screenDidLock()
+    gate.displayDidWake()
+    check(!gate.shouldCollect, "stays paused while locked after display wake")
+    gate.screenDidUnlock()
+    check(gate.shouldCollect, "resumes when lock clears")
 }

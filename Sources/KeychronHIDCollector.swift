@@ -27,15 +27,27 @@ enum KeychronHIDCollector {
         CFRunLoopStop(box.runLoop)
     }
 
-    static func readOutcomes(cachedIDs: Set<String>, keyboardIdleSeconds: Double) async -> [KeychronPollOutcome] {
+    static func readOutcomes(
+        nextQueryAtByID: [String: Date],
+        keyboardIdleSeconds: Double,
+        now: Date
+    ) async -> [KeychronPollOutcome] {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
-                continuation.resume(returning: readOutcomesSync(cachedIDs: cachedIDs, keyboardIdleSeconds: keyboardIdleSeconds))
+                continuation.resume(returning: readOutcomesSync(
+                    nextQueryAtByID: nextQueryAtByID,
+                    keyboardIdleSeconds: keyboardIdleSeconds,
+                    now: now
+                ))
             }
         }
     }
 
-    private static func readOutcomesSync(cachedIDs: Set<String>, keyboardIdleSeconds: Double) -> [KeychronPollOutcome] {
+    private static func readOutcomesSync(
+        nextQueryAtByID: [String: Date],
+        keyboardIdleSeconds: Double,
+        now: Date
+    ) -> [KeychronPollOutcome] {
         let matching: [String: Any] = [
             kIOHIDVendorIDKey: Int(KeychronHID.vendorID),
             kIOHIDDeviceUsagePageKey: KeychronHID.rawHIDUsagePage,
@@ -66,15 +78,21 @@ enum KeychronHIDCollector {
         }
 
         var results: [KeychronPollOutcome] = []
+        var wiredAnsweredPIDs = Set<UInt16>()
         for entry in candidates {
             if let outcome = queryDevice(
                 entry.device,
                 pid: entry.pid,
                 productName: entry.product,
-                cachedIDs: cachedIDs,
-                keyboardIdleSeconds: keyboardIdleSeconds
+                nextQueryAtByID: nextQueryAtByID,
+                keyboardIdleSeconds: keyboardIdleSeconds,
+                now: now,
+                wiredAnsweredPIDs: wiredAnsweredPIDs
             ) {
                 results.append(outcome)
+                if entry.pid != KeychronHID.linkReceiverPID, case .reading = outcome {
+                    wiredAnsweredPIDs.insert(entry.pid)
+                }
             }
         }
         return results
@@ -84,8 +102,10 @@ enum KeychronHIDCollector {
         _ device: IOHIDDevice,
         pid: UInt16,
         productName: String?,
-        cachedIDs: Set<String>,
-        keyboardIdleSeconds: Double
+        nextQueryAtByID: [String: Date],
+        keyboardIdleSeconds: Double,
+        now: Date,
+        wiredAnsweredPIDs: Set<UInt16>
     ) -> KeychronPollOutcome? {
         guard IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else {
             return nil
@@ -117,10 +137,14 @@ enum KeychronHIDCollector {
                 // Only query the keyboard if the dongle says it is awake/connected.
                 return nil
             }
+            if wiredAnsweredPIDs.contains(connectedSlot.pid) {
+                return .connectedIdle(pid: connectedSlot.pid)
+            }
             let id = KeychronHID.deviceID(pid: connectedSlot.pid)
             guard KeychronHID.shouldQueryWirelessBattery(
-                hasCachedReading: cachedIDs.contains(id),
-                keyboardIdleSeconds: keyboardIdleSeconds
+                keyboardIdleSeconds: keyboardIdleSeconds,
+                now: now,
+                nextWirelessQueryAt: nextQueryAtByID[id]
             ) else {
                 return .connectedIdle(pid: connectedSlot.pid)
             }
