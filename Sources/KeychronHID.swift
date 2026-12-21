@@ -43,16 +43,38 @@ enum KeychronPollOutcome: Equatable {
 }
 
 /// Retains last-known wireless Keychron readings across idle polls and brief RF misses while evicting sleeping/unplugged boards immediately.
+/// Also tracks per-device wireless query cooldowns so timeouts never trigger a 30-second wake loop.
 struct KeychronHIDCache {
-    private var entries: [String: (device: BluetoothDevice, missedPolls: Int)] = [:]
+    private struct Entry {
+        var device: BluetoothDevice?
+        var missedPolls: Int
+        var nextWirelessQueryAt: Date?
+    }
 
-    var cachedIDs: Set<String> { Set(entries.keys) }
+    private var entries: [String: Entry] = [:]
+    private var refreshInterval: TimeInterval = KeychronHID.defaultWirelessRefreshInterval
+
+    var cachedIDs: Set<String> {
+        Set(entries.compactMap { $0.value.device != nil ? $0.key : nil })
+    }
+
+    var nextWirelessQueryAtByID: [String: Date] {
+        var out: [String: Date] = [:]
+        for (id, entry) in entries {
+            if let next = entry.nextWirelessQueryAt { out[id] = next }
+        }
+        return out
+    }
 
     mutating func reset() {
         entries.removeAll()
     }
 
-    mutating func apply(_ outcomes: [KeychronPollOutcome]) -> [BluetoothDevice] {
+    mutating func setRefreshInterval(_ interval: TimeInterval) {
+        refreshInterval = max(60, interval)
+    }
+
+    mutating func apply(_ outcomes: [KeychronPollOutcome], now: Date = Date()) -> [BluetoothDevice] {
         var order: [String] = []
         var bestByID: [String: KeychronPollOutcome] = [:]
         for outcome in outcomes {
@@ -74,23 +96,34 @@ struct KeychronHIDCache {
             guard let outcome = bestByID[id] else { continue }
             switch outcome {
             case .reading(let dev):
-                entries[id] = (dev, missedPolls: 0)
+                entries[id] = Entry(device: dev, missedPolls: 0, nextWirelessQueryAt: now.addingTimeInterval(refreshInterval))
                 resolved.append(dev)
             case .connectedIdle:
-                if let cached = entries[id] {
-                    resolved.append(cached.device)
+                if let cached = entries[id]?.device {
+                    resolved.append(cached)
                 }
             case .connectedTimedOut:
-                if var cached = entries[id], cached.missedPolls < KeychronHID.maxTransientMisses {
-                    cached.missedPolls += 1
-                    entries[id] = cached
-                    resolved.append(cached.device)
+                var entry = entries[id] ?? Entry(device: nil, missedPolls: 0, nextWirelessQueryAt: nil)
+                entry.missedPolls += 1
+                if let dev = entry.device, entry.missedPolls <= KeychronHID.maxTransientMisses {
+                    entry.nextWirelessQueryAt = now.addingTimeInterval(backoffDelay(forMissCount: entry.missedPolls))
+                    entries[id] = entry
+                    resolved.append(dev)
                 } else {
-                    entries.removeValue(forKey: id)
+                    // Drop the stale reading but retain the cooldown so active typing doesn't retry every 30 s.
+                    entry.device = nil
+                    entry.nextWirelessQueryAt = now.addingTimeInterval(backoffDelay(forMissCount: entry.missedPolls))
+                    entries[id] = entry
                 }
             }
         }
         return resolved
+    }
+
+    private func backoffDelay(forMissCount count: Int) -> TimeInterval {
+        let schedule = KeychronHID.wirelessTimeoutBackoffSeconds
+        let index = min(max(count - 1, 0), schedule.count - 1)
+        return min(refreshInterval, schedule[index])
     }
 
     private func preferredOutcome(_ lhs: KeychronPollOutcome, _ rhs: KeychronPollOutcome) -> KeychronPollOutcome {
@@ -123,15 +156,25 @@ enum KeychronHID {
     static let cmdGetBattery: UInt8 = 0xA4
     static let wirelessBatteryTimeoutSeconds: TimeInterval = 2.0
     static let wiredBatteryTimeoutSeconds: TimeInterval = 0.5
-    static let idleSkipThresholdSeconds: TimeInterval = 90
+    static let activeIdleThresholdSeconds: TimeInterval = 35
     static let maxTransientMisses = 3
+    static let defaultWirelessRefreshInterval: TimeInterval = 15 * 60
+    static let wirelessTimeoutBackoffSeconds: [TimeInterval] = [5 * 60, 10 * 60, 15 * 60]
 
     static func deviceID(pid: UInt16) -> String {
         String(format: "keychron:%04x:%04x", vendorID, pid)
     }
 
-    static func shouldQueryWirelessBattery(hasCachedReading: Bool, keyboardIdleSeconds: Double) -> Bool {
-        !hasCachedReading || !keyboardIdleSeconds.isFinite || keyboardIdleSeconds < idleSkipThresholdSeconds
+    static func shouldQueryWirelessBattery(
+        keyboardIdleSeconds: Double,
+        now: Date,
+        nextWirelessQueryAt: Date?
+    ) -> Bool {
+        // No prior query or cooldown (fresh launch, reconnect, or post-eviction): bootstrap one reading
+        // even if the keyboard is idle so the device appears in DIAG immediately.
+        guard let next = nextWirelessQueryAt else { return true }
+        guard keyboardIdleSeconds.isFinite, keyboardIdleSeconds < activeIdleThresholdSeconds else { return false }
+        return now >= next
     }
 
     static let knownModelNames: [UInt16: String] = [

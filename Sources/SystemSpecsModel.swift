@@ -12,6 +12,10 @@ final class SystemSpecsModel: NSObject, ObservableObject, CLLocationManagerDeleg
 
     private let isPreview: Bool
     private var active = false
+    private var collecting = false
+    private var powerGate = SystemSpecsPowerGate()
+    private var powerGateWorkspaceTokens: [NSObjectProtocol] = []
+    private var powerGateDistributedTokens: [NSObjectProtocol] = []
     private var config = SystemSpecsConfig()
     private var fastTimer: Timer?
     private var mediumTimer: Timer?
@@ -38,6 +42,7 @@ final class SystemSpecsModel: NSObject, ObservableObject, CLLocationManagerDeleg
         self.isPreview = false
         self.snapshot = .empty
         super.init()
+        installPowerGateObservers()
     }
 
     /// Fixed snapshot for offline renders (tools/comms); never starts timers or prompts.
@@ -52,6 +57,7 @@ final class SystemSpecsModel: NSObject, ObservableObject, CLLocationManagerDeleg
         let want = on && config.enabled
         let configChanged = self.config != config
         self.config = config
+        keychronCache.setRefreshInterval(TimeInterval(config.keychronRefreshMinutes) * 60)
 
         if !want {
             guard active else { return }
@@ -62,13 +68,15 @@ final class SystemSpecsModel: NSObject, ObservableObject, CLLocationManagerDeleg
 
         if !active {
             active = true
+            guard powerGate.shouldCollect else { return }
             startCollectors()
             refreshAll()
         } else if configChanged {
-            refreshNetwork(sampleRates: false)
             if !config.keychron {
                 keychronCache.reset()
             }
+            guard powerGate.shouldCollect else { return }
+            refreshNetwork(sampleRates: false)
             if config.bluetooth || config.keychron {
                 refreshBluetooth()
             } else {
@@ -132,6 +140,15 @@ final class SystemSpecsModel: NSObject, ObservableObject, CLLocationManagerDeleg
     func shutdown() {
         active = false
         stopCollectors()
+        keychronCache.reset()
+        for token in powerGateWorkspaceTokens {
+            NSWorkspace.shared.notificationCenter.removeObserver(token)
+        }
+        powerGateWorkspaceTokens.removeAll()
+        for token in powerGateDistributedTokens {
+            DistributedNotificationCenter.default().removeObserver(token)
+        }
+        powerGateDistributedTokens.removeAll()
         speedTestGeneration += 1
         speedTestProcess?.terminate()
         speedTestProcess = nil
@@ -141,6 +158,7 @@ final class SystemSpecsModel: NSObject, ObservableObject, CLLocationManagerDeleg
 
     private func startCollectors() {
         stopCollectors()
+        collecting = true
         prevCPU = SystemSpecsCollector.readCPUTicks()
         sampleNetworkRates(updateSnapshot: false)
 
@@ -157,7 +175,7 @@ final class SystemSpecsModel: NSObject, ObservableObject, CLLocationManagerDeleg
         // First delta after 0.4 s so CPU and network rates settle immediately when the panel opens.
         let warmup = DispatchWorkItem { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self, self.active else { return }
+                guard let self, self.active, self.powerGate.shouldCollect else { return }
                 self.tickFast()
             }
         }
@@ -167,7 +185,9 @@ final class SystemSpecsModel: NSObject, ObservableObject, CLLocationManagerDeleg
         installPowerSourceObserver()
     }
 
+    /// Stops timers without discarding cached Keychron readings or query cooldowns.
     private func stopCollectors() {
+        collecting = false
         warmupWork?.cancel()
         warmupWork = nil
         fastTimer?.invalidate()
@@ -181,7 +201,52 @@ final class SystemSpecsModel: NSObject, ObservableObject, CLLocationManagerDeleg
             powerSourceRunLoopSource = nil
         }
         powerBox = nil
-        keychronCache.reset()
+    }
+
+    private func installPowerGateObservers() {
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        func observeWorkspace(_ name: Notification.Name, _ mutate: @escaping (inout SystemSpecsPowerGate) -> Void) {
+            let token = wsCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    mutate(&self.powerGate)
+                    self.handlePowerGateChange()
+                }
+            }
+            powerGateWorkspaceTokens.append(token)
+        }
+        observeWorkspace(NSWorkspace.screensDidSleepNotification) { $0.displayDidSleep() }
+        observeWorkspace(NSWorkspace.screensDidWakeNotification) { $0.displayDidWake() }
+        observeWorkspace(NSWorkspace.willSleepNotification) { $0.systemWillSleep() }
+        observeWorkspace(NSWorkspace.didWakeNotification) { $0.systemDidWake() }
+        observeWorkspace(NSWorkspace.sessionDidResignActiveNotification) { $0.sessionDidResignActive() }
+        observeWorkspace(NSWorkspace.sessionDidBecomeActiveNotification) { $0.sessionDidBecomeActive() }
+
+        let distCenter = DistributedNotificationCenter.default()
+        func observeDistributed(_ name: String, _ mutate: @escaping (inout SystemSpecsPowerGate) -> Void) {
+            let token = distCenter.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    mutate(&self.powerGate)
+                    self.handlePowerGateChange()
+                }
+            }
+            powerGateDistributedTokens.append(token)
+        }
+        observeDistributed("com.apple.screenIsLocked") { $0.screenDidLock() }
+        observeDistributed("com.apple.screenIsUnlocked") { $0.screenDidUnlock() }
+    }
+
+    private func handlePowerGateChange() {
+        guard !isPreview else { return }
+        let shouldCollect = active && powerGate.shouldCollect
+        if shouldCollect {
+            guard !collecting else { return }
+            startCollectors()
+            refreshAll()
+        } else if collecting {
+            stopCollectors()
+        }
     }
 
     private func installPowerSourceObserver() {
@@ -287,23 +352,25 @@ final class SystemSpecsModel: NSObject, ObservableObject, CLLocationManagerDeleg
     }
 
     private func refreshBluetooth() {
-        guard !bluetoothInFlight else { return }
+        guard !bluetoothInFlight, powerGate.shouldCollect else { return }
         bluetoothInFlight = true
         let wantBT = config.bluetooth
         let wantKC = config.keychron
-        let cachedIDs = wantKC ? keychronCache.cachedIDs : []
+        let now = Date()
+        let nextQueryAtByID = wantKC ? keychronCache.nextWirelessQueryAtByID : [:]
         let idle = wantKC ? SystemSpecsCollector.keyboardIdleSeconds() : 0
         Task { [weak self] in
             let result = await SystemSpecsCollector.readPeripherals(
                 bluetooth: wantBT,
                 keychron: wantKC,
-                cachedKeychronIDs: cachedIDs,
-                keyboardIdleSeconds: idle
+                keychronNextQueryAtByID: nextQueryAtByID,
+                keyboardIdleSeconds: idle,
+                now: now
             )
             guard let self else { return }
             self.bluetoothInFlight = false
-            guard self.active else { return }
-            let kcDevices = self.config.keychron ? self.keychronCache.apply(result.keychron) : []
+            guard self.active, self.powerGate.shouldCollect else { return }
+            let kcDevices = self.config.keychron ? self.keychronCache.apply(result.keychron, now: Date()) : []
             if !self.config.keychron {
                 self.keychronCache.reset()
             }
