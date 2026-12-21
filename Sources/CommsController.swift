@@ -51,9 +51,13 @@ final class CommsController {
     private var configEditorTried = false
     /// The Slack pane's state watch (pill, boot surface, TUI clamp).
     private var slackWatch: AnyCancellable?
+    /// Slack's unread counts watch, updating only the pill's unread state (never dock layout).
+    private var slackUnreadWatch: AnyCancellable?
     /// The Messages (TXT) pane, in the Slack pane's slot: its state watch mirrors the pill and the TUI clamp.
     let messages = MessagesModel()
     private var messagesWatch: AnyCancellable?
+    /// Messages' unread state watch, updating only the pill's unread state (never dock layout).
+    private var messagesUnreadWatch: AnyCancellable?
     /// T3 Code's running and database state, for the T3 CODE QUICK pill.
     private var t3CodeMonitor: T3CodeStatusMonitor?
     /// The default browser's running state, for the WEB QUICK pill.
@@ -436,6 +440,13 @@ final class CommsController {
                 if self.app.slack.booting, !self.app.slack.dockOpen { self.openSlackBootDock() }
             }
         }
+        slackUnreadWatch = Publishers.Merge3(
+            app.slack.$unread.removeDuplicates().map { _ in () },
+            app.slack.$mentions.removeDuplicates().map { _ in () },
+            app.slack.$needsSignIn.removeDuplicates().map { _ in () }
+        ).sink { [weak self] in
+            DispatchQueue.main.async { self?.syncQuickSlack() }
+        }
         tuiAnchorWatch = sidePanelState.$tuiAnchorY.removeDuplicates().sink { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -454,6 +465,9 @@ final class CommsController {
                 self.syncQuickTxt()
                 self.relayoutTerminal()
             }
+        }
+        messagesUnreadWatch = messages.$hasUnread.removeDuplicates().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.syncQuickTxt() }
         }
         if app.slack.booting, !app.slack.dockOpen { openSlackBootDock() }
         daxOpenWatch = daxPanel.$isOpen.removeDuplicates().sink { [weak self] _ in
@@ -736,6 +750,9 @@ final class CommsController {
     /// Mirrors the pane's state onto the SLACK pill: open, loaded minimized, or never opened.
     private func syncQuickSlack() {
         sidePanelState.quickSlack = app.slack.dockOpen ? .open : app.slack.loaded ? .minimized : .idle
+        sidePanelState.quickSlackUnread = CommsSidePanelChrome.slackHasUnread(
+            enabled: app.slack.enabled, needsSignIn: app.slack.needsSignIn,
+            unread: app.slack.unread, mentions: app.slack.mentions)
     }
 
     /// The QUICK TXT pill: toggles the Google Messages pane in the Slack pane's slot — the two share
@@ -771,6 +788,7 @@ final class CommsController {
     /// Mirrors the pane's state onto the TXT pill: open, loaded minimized, or never opened.
     private func syncQuickTxt() {
         sidePanelState.quickTxt = messages.dockOpen ? .open : messages.loaded ? .minimized : .idle
+        sidePanelState.quickTxtUnread = messages.hasUnread
     }
 
     /// Whatever takes the left slot puts both dock panes away.

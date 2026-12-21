@@ -401,6 +401,9 @@ struct PanelScene {
     var quickApps: [QuickAppConfig] = []
     var quickAppRunning: [String: Bool] = [:]
     var panelWidth: Double? = nil
+    var theme = "titan"
+    var quickSlackUnread = false
+    var quickTxtUnread = false
 }
 
 let calendarDone = CommsExchange(id: 0, you: "What's next on my calendar?",
@@ -520,6 +523,10 @@ MainActor.assumeIsolated {
                    ],
                    quickAppRunning: ["com.apple.Notes": true, "com.apple.Music": true],
                    panelWidth: 400),
+        PanelScene(name: "quick-unread-titan", state: .standby, exchanges: [calendarDone, ciDone],
+                   quickSlackUnread: true, quickTxtUnread: true),
+        PanelScene(name: "quick-unread-outline", state: .standby, exchanges: [calendarDone, ciDone],
+                   theme: "outline", quickSlackUnread: true, quickTxtUnread: true),
     ] + [DaxVisualizerKind.bloom, .mesh, .scope].map { kind in
         PanelScene(name: "speaking-\(kind.rawValue)", state: .speaking, exchanges: speakingRows, kind: kind)
     }
@@ -527,6 +534,7 @@ MainActor.assumeIsolated {
     for scene in panelScenes {
         model.cfg.width = scene.panelWidth ?? Double(CommsSidePanelMetrics.width)
         model.cfg.quickApps = scene.quickApps
+        model.cfg.theme = scene.theme
         let comms = demoComms()
         comms.config.visualizer = scene.kind
         comms.stage(scene.state, exchanges: scene.exchanges, level: scene.level, workingSince: Date().addingTimeInterval(-12),
@@ -543,11 +551,16 @@ MainActor.assumeIsolated {
         state.phase = .open
         state.onScreen = true
         state.quickAppRunning = scene.quickAppRunning
+        state.quickSlack = .minimized
+        state.quickTxt = .idle
+        state.quickSlackUnread = scene.quickSlackUnread
+        state.quickTxtUnread = scene.quickTxtUnread
         render(SidePanelScene(model: model, comms: comms, state: state, viz: viz), width: SidePanelScene.width,
                height: SidePanelScene.height, crop: SidePanelScene.height, scale: 2, to: "\(out)/comms-panel-\(scene.name).png")
     }
     model.cfg.quickApps = []
     model.cfg.width = Double(CommsSidePanelMetrics.width)
+    model.cfg.theme = "titan"
     renderMissionScenes(model: model, spectrum: spectrum, opened: opened, out: out)
     renderMissionLogScenes(model: model, out: out)
     renderOpsScenes(model: model, spectrum: spectrum, opened: opened, out: out)

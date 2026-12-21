@@ -34,8 +34,12 @@ final class CommsSidePanelState: ObservableObject {
     @Published var quickTerminalTabs = 0
     /// Where the Slack pane stands, for its QUICK pill: open, loaded minimized, or never opened.
     @Published var quickSlack: QuickTerminalStatus = .idle
+    /// Whether Slack has unreads or mentions, so its QUICK pill blinks while the pane is not open.
+    @Published var quickSlackUnread = false
     /// Where the Messages (TXT) pane stands, for its QUICK pill, on the same terms as Slack's.
     @Published var quickTxt: QuickTerminalStatus = .idle
+    /// Whether Messages has unread conversations, so its QUICK pill blinks while the pane is not open.
+    @Published var quickTxtUnread = false
     /// Whether the default browser is running, for the WEB pill (BrowserStatusMonitor).
     @Published var quickWebRunning = false
     /// T3 Code's running/attention state, for its QUICK pill.

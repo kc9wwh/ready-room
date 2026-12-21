@@ -99,6 +99,25 @@ enum CommsSidePanelChrome {
         }
     }
 
+    /// A dock pane pill's color with unread attention: an open pane stays pillNow so it matches its
+    /// bridge; any other unread pane blinks warn; otherwise it follows the pane's state.
+    static func dockRole(_ status: QuickTerminalStatus, unread: Bool) -> String {
+        if status == .open { return "pillNow" }
+        return unread ? "warn" : quickRole(status)
+    }
+
+    /// Unread only blinks while the pane is not open on screen; an open pane stays steady.
+    static func dockPulses(_ status: QuickTerminalStatus, unread: Bool) -> Bool {
+        status != .open && unread
+    }
+
+    /// Whether Slack's counts call for the SLACK pill to blink: unreads or mentions, once the
+    /// client is enabled and signed in. Unknown counts never blink.
+    static func slackHasUnread(enabled: Bool, needsSignIn: Bool, unread: Int?, mentions: Int?) -> Bool {
+        guard enabled, !needsSignIn else { return false }
+        return (unread ?? 0) > 0 || (mentions ?? 0) > 0
+    }
+
     /// The FILES pill is always lit like a running app: Finder is always running.
     static let filesRole = "pillNext"
 
