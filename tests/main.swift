@@ -38,6 +38,7 @@ let allTests: [(String, () throws -> Void)] = modelTests + geometryTests + fileT
     + slackDockGeometryTests
     + slackCountsTests
     + slackPageCacheTests
+    + slackActivityFilterTests
     + t3CodeStatusTests
     + slackDockFocusTests
     + webOpenPanelTests
