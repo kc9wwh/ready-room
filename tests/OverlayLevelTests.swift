@@ -5,9 +5,21 @@ let overlayLevelTests: [(String, () throws -> Void)] = [
     ("testOverlayLevelDropsOnceHidden", testOverlayLevelDropsOnceHidden),
     ("testPinnedTerminalFloatsWhileUnfocused", testPinnedTerminalFloatsWhileUnfocused),
     ("testSharedSlotLeavesOtherPanesOpen", testSharedSlotLeavesOtherPanesOpen),
+    ("testOverlayLevelFocusHoldsWhilePresentingModal", testOverlayLevelFocusHoldsWhilePresentingModal),
 ]
 
 private typealias D = OverlayLevel.Decision
+
+func testOverlayLevelFocusHoldsWhilePresentingModal() {
+    check(OverlayLevel.isFocused(appActive: true, isKeyWindow: true, presentingModal: false),
+          "active and key: focused")
+    check(OverlayLevel.isFocused(appActive: true, isKeyWindow: false, presentingModal: true),
+          "active while its modal panel has the keyboard: still focused")
+    check(!OverlayLevel.isFocused(appActive: true, isKeyWindow: false, presentingModal: false),
+          "active, neither key nor presenting: not focused")
+    check(!OverlayLevel.isFocused(appActive: false, isKeyWindow: true, presentingModal: true),
+          "another app active: not focused even with a modal panel")
+}
 
 func testSharedSlotLeavesOtherPanesOpen() {
     check(FlyoutSlot.displacesCurrent(exclusive: true), "ordinary flyouts still replace one another")

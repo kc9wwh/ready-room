@@ -38,6 +38,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     private var window: NSWindow?
     private var dockPane: SlackDockWindow?
     private var webView: WKWebView?
+    private let openPanel = WebOpenPanelPresenter()
     /// The one page, hosted by the dock's NSViewRepresentable while it is open.
     var pageForDock: WKWebView? { webView }
     private var splitProbe: SlackProbeHandler?
@@ -84,6 +85,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     }
 
     private func stop() {
+        openPanel.cancel()
         if dockOpen { closeDock() }
         scrapeTimer?.invalidate()
         scrapeTimer = nil
@@ -143,6 +145,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     /// Closes the dock with the shared shrink animation, then returns the page to the hidden probe.
     /// The probe then re-reads the page: closing the dock usually follows reading something.
     func closeDock() {
+        openPanel.cancel()
         bootDockAuto = false
         guard dockOpen else { return }
         dockOpen = false
@@ -318,6 +321,19 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         case .ignore:
             decisionHandler(.cancel)
         }
+    }
+
+    /// WebKit has no default file dialog: without this hook, `<input type="file">` (Slack's Add emoji
+    /// Upload Image) cancels silently and Finder never opens.
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        if bootDockAuto { markDockUserOpened() }
+        openPanel.present(parameters: parameters,
+                          onStart: { [weak self] in self?.dockPane?.beginModal() },
+                          onEnd: { [weak self] restoreFocus in
+                              self?.dockPane?.endModal(restoreFocus: restoreFocus)
+                          },
+                          completionHandler: completionHandler)
     }
 
     /// A pop-up request is a link meant for a new window (Slack's web links carry

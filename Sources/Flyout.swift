@@ -121,6 +121,14 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
     var floatsUnfocused = false {
         didSet { if floatsUnfocused != oldValue { updateLevel() } }
     }
+    /// An open/save dialog presented by this pane holds its focus: it keeps floating without the keyboard.
+    var presentingModal = false {
+        didSet { if presentingModal != oldValue { updateLevel() } }
+    }
+    /// Whether Ready Room is active and the flyout holds focus (including while presenting a modal panel).
+    var isFocused: Bool { state.focused }
+    /// Focus gained or lost (`isFocused` changed): the owner re-checks its side panels.
+    var onFocusChange: ((Bool) -> Void)?
     var onResignKey: (() -> Void)?
     var onBecomeKey: (() -> Void)?
 
@@ -229,8 +237,11 @@ final class FlyoutWindow: NSObject, NSWindowDelegate {
     /// the desktop, still open, until clicked again. It holds its level while it shrinks away, and orders front
     /// when it starts floating while open (`OverlayLevel.decide`).
     private func updateLevel() {
-        let focused = NSApp.isActive && panel.isKeyWindow
+        let focused = OverlayLevel.isFocused(appActive: NSApp.isActive, isKeyWindow: panel.isKeyWindow,
+                                             presentingModal: presentingModal)
+        let wasFocused = state.focused
         state.focused = focused
+        if focused != wasFocused { onFocusChange?(focused) }
         let next = OverlayLevel.decide(focused: focused, floats: floatsUnfocused, shown: isOpen, visible: panel.isVisible,
                                        current: OverlayLevel(panel.level))
         if panel.level != next.level.windowLevel { panel.level = next.level.windowLevel }

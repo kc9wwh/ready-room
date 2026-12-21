@@ -28,6 +28,12 @@ enum OverlayLevel: Equatable {
     ///   - shown: it's out (open, or revealed and on screen), as opposed to closing or hidden.
     ///   - visible: it's ordered in, a close in progress included.
     ///   - current: the level it's at now.
+    /// Whether an overlay holds the focus: Ready Room is active and the window has the keyboard or is
+    /// presenting a modal panel (an open/save dialog) that temporarily took it.
+    static func isFocused(appActive: Bool, isKeyWindow: Bool, presentingModal: Bool) -> Bool {
+        appActive && (isKeyWindow || presentingModal)
+    }
+
     static func decide(focused: Bool, floats: Bool, shown: Bool, visible: Bool, current: OverlayLevel) -> Decision {
         let wanted: OverlayLevel = focused || floats ? .floating : .desktop
         // While it shrinks or clips away it stays where it is, so the close isn't hidden behind other windows.
