@@ -38,7 +38,7 @@ A Ready Room-owned user script (`Sources/SlackActivityFilter.swift`, injected at
 - **Activity only.** It acts only on `/client/<T…|E…>/activity-inbox` routes and only on `.p-activity_ia4_page__filter_bar--quick_filter` (or `[aria-label="Filter unreads"][aria-pressed]`). It never targets `.p-unreads_toggle`, and it skips anything inside the Activity peek.
 - **One decision per view.** A view is the route, the active tab (`data-qa="activity-saved-view-tab-<id>"`, defaulting to `all`) and the pill element. When one first appears, it is restored if it disagrees with the saved choice, and otherwise its state is noted. After that, a change seen in the same view is the user's choice and is saved. A state from another view is never saved.
 - **Ready Room owns the preference.** `localStorage["readyRoom.activityUnreads.v2"]` holds `{ "<tab>": true|false }`. The `all` tab seeds from Slack's `activity_unreads_filter_all` the first time. The v1 key (wrongly set to All by the old script) is ignored.
-- **Restores and saves are logged** as `slack activity filter …` through a `readyRoomActivityFilter` message handler, so the next live problem doesn't need a diagnostic build.
+- **Restores and saves are logged** as `slack activity restore|save …` through a `readyRoomActivityFilter` message handler, so the next live problem doesn't need a diagnostic build.
 - **It fails open.** No pill, no route match, or a click Slack doesn't honor (it gives up after 5 ticks) all leave the page alone.
 
 ### Tests
@@ -55,8 +55,8 @@ A Ready Room-owned user script (`Sources/SlackActivityFilter.swift`, injected at
 
 - [x] `bash tests/run.sh` → `all 822 tests passed`.
 - [x] CI compile command.
-- [ ] Live: turn Unreads on in Activity once (the old script saved All), switch workspace, open Activity, switch back. Activity shows Unreads each time, and the log shows one `restore` per Activity visit.
-- [ ] Home's Unread Messages filter is no longer changed.
+- [x] Live: turn Unreads on in Activity once (the old script saved All), switch workspace, open Activity, switch back. Activity shows Unreads each time, and the log shows one `restore` per Activity visit. (Confirmed 2026-12-21: restores in Fleet and MacAdmins, then Fleet again.)
+- [x] Home's Unread Messages filter is no longer changed.
 - [ ] Choose All in Activity, switch away and back: All stays.
 - [ ] Relaunch Ready Room: the choice survives.
 
