@@ -169,6 +169,8 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
+        let cache = WKUserScript(source: SlackPageCache.script, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        config.userContentController.addUserScript(cache)
         let wrap = WKUserScript(source: SlackWeb.wrapScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         config.userContentController.addUserScript(wrap)
         let probe = WKUserScript(source: SlackWeb.splitProbeScript, injectionTime: .atDocumentEnd,
