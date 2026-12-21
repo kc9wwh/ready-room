@@ -29,7 +29,7 @@ func testSlackPageTakesKeyboardWhenDockOpens() throws {
     check(focusPage?.contains("pageForDock") == true && focusPage?.contains("makeFirstResponder") == true
           && focusPage?.contains("initialFirstResponder") == true,
           "focusPage makes the hosted page the panel's first responder")
-    let becomeKey = dock.slice(from: "window.onBecomeKey", to: "window.onResignKey")
+    let becomeKey = dock.slice(from: "window.onBecomeKey", to: "var isOpen")
     check(becomeKey?.contains("focusPage()") == true,
           "becoming key again restores the page's focus")
     let open = dock.slice(from: "func open(frame:", to: "func relayout(")

@@ -102,15 +102,27 @@ final class MessagesDockWindow {
                               glass: MessagesDockRoot(model: model, messages: messages, state: state, layer: .underlay))
         window.exclusive = false
         window.onCancel = { [weak messages] in messages?.closeDock() }
-        window.onBecomeKey = { [weak self] in
-            self?.onFocusChange?(true)
-            self?.focusPage()
-        }
-        window.onResignKey = { [weak self] in self?.onFocusChange?(false) }
+        window.onFocusChange = { [weak self] focused in self?.onFocusChange?(focused) }
+        window.onBecomeKey = { [weak self] in self?.focusPage() }
     }
 
     var isOpen: Bool { window.isOpen }
-    var isFocused: Bool { window.panel?.isKeyWindow == true }
+    var isFocused: Bool { window.isFocused }
+
+    /// An open/save dialog is up from this pane: keep the pane floating while Finder has the keyboard.
+    func beginModal() {
+        window.presentingModal = true
+    }
+
+    /// The dialog closed. Restore the pane's keyboard focus while it still counts as focused, so it never
+    /// drops to the desktop for a frame.
+    func endModal(restoreFocus: Bool) {
+        if restoreFocus && window.isOpen && NSApp.isActive {
+            window.takeFocus()
+            focusPage()
+        }
+        window.presentingModal = false
+    }
 
     func open(frame: CGRect, anchorY: CGFloat, commsPanel: CGRect, on screen: NSScreen) {
         layout(frame: frame, anchorY: anchorY, commsPanel: commsPanel, on: screen)

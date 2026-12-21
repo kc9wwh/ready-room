@@ -24,6 +24,7 @@ final class MessagesModel: NSObject, ObservableObject, WKNavigationDelegate, WKU
     private var dockPane: MessagesDockWindow?
     private var webView: WKWebView?
     private var titleWatch: NSKeyValueObservation?
+    private let openPanel = WebOpenPanelPresenter()
     /// The one page, hosted by the dock's NSViewRepresentable from its first open on.
     var pageForDock: WKWebView? { webView }
     private let log = Logger(subsystem: "com.github.kc9wwh.ready-room", category: "messages")
@@ -52,6 +53,7 @@ final class MessagesModel: NSObject, ObservableObject, WKNavigationDelegate, WKU
 
     /// Closes the pane with the shared shrink animation; the page stays hosted in its window.
     func closeDock() {
+        openPanel.cancel()
         guard dockOpen else { return }
         dockOpen = false
         dockPane?.close { [weak self] in self?.log.debug("messages pane closed") }
@@ -59,6 +61,7 @@ final class MessagesModel: NSObject, ObservableObject, WKNavigationDelegate, WKU
     }
 
     func shutdown() {
+        openPanel.cancel()
         closeDock()
         titleWatch = nil
         webView?.removeFromSuperview()
@@ -114,6 +117,18 @@ final class MessagesModel: NSObject, ObservableObject, WKNavigationDelegate, WKU
         case .ignore:
             decisionHandler(.cancel)
         }
+    }
+
+    /// WebKit has no default file dialog: without this hook, file attachments cancel silently and Finder
+    /// never opens.
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        openPanel.present(parameters: parameters,
+                          onStart: { [weak self] in self?.dockPane?.beginModal() },
+                          onEnd: { [weak self] restoreFocus in
+                              self?.dockPane?.endModal(restoreFocus: restoreFocus)
+                          },
+                          completionHandler: completionHandler)
     }
 
     /// A pop-up request is a link meant for a new window: send it where `MessagesPane.linkDestination`
