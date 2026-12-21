@@ -15,6 +15,7 @@ let commsSidePanelChromeTests: [(String, () throws -> Void)] = [
     ("testWaitLineShowsTheToolAndFile", testWaitLineShowsTheToolAndFile),
     ("testLinkLabelsAreFirstWordsWithoutArrows", testLinkLabelsAreFirstWordsWithoutArrows),
     ("testQuickPillsFollowTheirSession", testQuickPillsFollowTheirSession),
+    ("testDockPillsBlinkWarnForUnread", testDockPillsBlinkWarnForUnread),
     ("testQuickLauncherRoles", testQuickLauncherRoles),
     ("testQuickAppConfigLoading", testQuickAppConfigLoading),
     ("testQuickRowsBalanceItemsWithinColumns", testQuickRowsBalanceItemsWithinColumns),
@@ -124,6 +125,27 @@ func testQuickPillsFollowTheirSession() {
     check(C.quickRole(.open) == "pillNow", C.quickRole(.open))
     check(C.quickRole(.minimized) == "pillNext", C.quickRole(.minimized))
     check(C.quickRole(.idle) == "pillAllDay", C.quickRole(.idle))
+}
+
+/// A dock pill blinks amber for unread messages while its pane is not open; an open pane stays pillNow.
+func testDockPillsBlinkWarnForUnread() {
+    check(C.dockRole(.open, unread: true) == "pillNow", "an open pane stays pillNow")
+    check(!C.dockPulses(.open, unread: true), "an open pane never pulses")
+    check(C.dockRole(.minimized, unread: true) == "warn", "a minimized pane with unread blinks warn")
+    check(C.dockRole(.idle, unread: true) == "warn", "an idle pane with unread blinks warn")
+    check(C.dockRole(.minimized, unread: false) == "pillNext", "no unread stays pillNext")
+    check(C.dockRole(.idle, unread: false) == "pillAllDay", "no unread stays pillAllDay")
+    check(C.dockPulses(.minimized, unread: true), "minimized unread pulses")
+    check(C.dockPulses(.idle, unread: true), "idle unread pulses")
+    check(!C.dockPulses(.minimized, unread: false), "no unread does not pulse")
+    check(!C.dockPulses(.idle, unread: false), "idle without unread does not pulse")
+    check(C.slackHasUnread(enabled: true, needsSignIn: false, unread: 2, mentions: 0), "unreads blink")
+    check(C.slackHasUnread(enabled: true, needsSignIn: false, unread: 0, mentions: 1), "a mention alone blinks")
+    check(C.slackHasUnread(enabled: true, needsSignIn: false, unread: nil, mentions: 1), "a mention with unknown unreads blinks")
+    check(!C.slackHasUnread(enabled: true, needsSignIn: false, unread: 0, mentions: 0), "caught up stays steady")
+    check(!C.slackHasUnread(enabled: true, needsSignIn: false, unread: nil, mentions: nil), "unknown counts stay steady")
+    check(!C.slackHasUnread(enabled: false, needsSignIn: false, unread: 2, mentions: 1), "disabled never blinks")
+    check(!C.slackHasUnread(enabled: true, needsSignIn: true, unread: 2, mentions: 1), "a sign-in wall never blinks")
 }
 
 /// FILES is always lit, since Finder is always running; WEB and custom apps light only while they are up.

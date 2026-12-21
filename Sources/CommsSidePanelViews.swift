@@ -106,10 +106,13 @@ struct CommsSidePanelRoot: View {
                         RSection(theme: t, railWidth: rail, railHex: t.hexValue("pillNow"), code: "QUICK") {
                             QuickAccessButtons(theme: t, status: state.quickTerminal,
                                                slackStatus: state.quickSlack, txtStatus: state.quickTxt,
+                                               slackUnread: state.quickSlackUnread,
+                                               txtUnread: state.quickTxtUnread,
                                                t3Status: state.quickT3Code,
                                                webRunning: state.quickWebRunning,
                                                apps: cfg.quickApps, appRunning: state.quickAppRunning,
                                                panelWidth: panelWidth, railWidth: rail,
+                                               onScreen: state.onScreen,
                                                onQuickTerminal: onQuickTerminal, onSlack: onSlackDock,
                                                onTxt: onTxtDock, onT3Code: onT3Code,
                                                onWeb: onWeb, onFiles: onFiles, onQuickApp: onQuickApp)

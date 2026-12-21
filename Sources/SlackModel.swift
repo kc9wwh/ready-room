@@ -44,6 +44,9 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     private var splitProbe: SlackProbeHandler?
     private var titleWatch: NSKeyValueObservation?
     private var scrapeTimer: Timer?
+    /// A title change usually means a new notification: re-read counts shortly after, not on the next tick.
+    private var titleRefreshWork: DispatchWorkItem?
+    private var titleRefreshGeneration = 0
     private var running = false
     private var zoom: CGFloat = 1.0
     private let log = Logger(subsystem: "com.github.kc9wwh.ready-room", category: "slack")
@@ -89,6 +92,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         if dockOpen { closeDock() }
         scrapeTimer?.invalidate()
         scrapeTimer = nil
+        cancelTitleRefresh()
         running = false
         booting = false
         bootDockAuto = false
@@ -189,7 +193,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         web.navigationDelegate = self
         web.uiDelegate = self
         titleWatch = web.observe(\.title, options: [.new]) { [weak self] webView, _ in
-            DispatchQueue.main.async { self?.updateFromPage(webView) }
+            DispatchQueue.main.async { self?.pageTitleChanged(webView) }
         }
         webView = web
         return web
@@ -199,15 +203,28 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         updateFromPage(title: web.title ?? "", url: web.url?.absoluteString ?? "")
     }
 
+    private func pageTitleChanged(_ web: WKWebView) {
+        updateFromPage(web)
+        scheduleTitleRefresh()
+    }
+
     private func updateFromPage(title: String, url: String) {
         if !title.isEmpty || !url.isEmpty { loaded = true }
-        needsSignIn = CommsSidePanelChrome.slackNeedsSignIn(url: url, title: title)
+        let signIn = CommsSidePanelChrome.slackNeedsSignIn(url: url, title: title)
+        needsSignIn = signIn
+        if signIn {
+            // An expired session must not leave a stale blink behind.
+            unread = nil
+            mentions = nil
+            activity = nil
+            cancelTitleRefresh()
+        }
         // The title's "(N)" is Slack's aggregate (it adds thread unreads to the conversations
         // the Unreads view lists), so it never sets `unread`: the counts API is the one source.
         let state = "\(title)|\(url)"
         if state != lastLoggedState {
             lastLoggedState = state
-            let signIn = needsSignIn, count = unread
+            let count = unread
             log.notice("slack page title=\(title, privacy: .public) url=\(url, privacy: .public) needsSignIn=\(signIn) unread=\(String(describing: count))")
         }
         // Only terminal states end boot. A merely changed title is mid-boot: hiding then re-stalls
@@ -224,6 +241,30 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         }
     }
 
+    /// Schedules a counts refresh soon after the page title changes, so new Slack notifications
+    /// blink promptly instead of waiting up to the scrape timer's 10 seconds.
+    private func scheduleTitleRefresh() {
+        guard running, !booting, !needsSignIn else { return }
+        cancelTitleRefresh()
+        let generation = titleRefreshGeneration
+        let work = DispatchWorkItem { [weak self] in
+            DispatchQueue.main.async {
+                guard let self, self.titleRefreshGeneration == generation else { return }
+                self.titleRefreshWork = nil
+                guard self.running, !self.booting, !self.needsSignIn else { return }
+                self.fetchCounts()
+            }
+        }
+        titleRefreshWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+    }
+
+    private func cancelTitleRefresh() {
+        titleRefreshGeneration += 1
+        titleRefreshWork?.cancel()
+        titleRefreshWork = nil
+    }
+
     /// The page probe's report: whether Slack's Split view is showing, with the counts behind the
     /// call for diagnostics (the first time it flips, or when the evidence changes while open).
     private func applySplitProbe(_ body: [String: Any]) {
@@ -235,6 +276,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     }
 
     private func scrape() {
+        cancelTitleRefresh()
         guard running, let webView, !needsSignIn else { return }
         webView.evaluateJavaScript(SlackWeb.scrapeScript) { [weak self] result, _ in
             guard let self, let text = result as? String, let data = text.data(using: .utf8),
@@ -259,6 +301,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
 
     /// Asks Slack's counts API, from inside the page with its own session; the token never leaves it.
     private func fetchCounts() {
+        cancelTitleRefresh()
         guard let webView, !countsInFlight else { return }
         countsInFlight = true
         webView.callAsyncJavaScript(SlackWeb.countsScript, arguments: [:], in: nil, in: .page) { [weak self] result in
@@ -274,6 +317,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
                 activity = nil
                 return
             }
+            guard !needsSignIn else { return }
             unread = counts.unread
             mentions = counts.mentions
             activity = counts.activity

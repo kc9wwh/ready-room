@@ -13,6 +13,9 @@ struct QuickAccessButtons: View {
     var status: QuickTerminalStatus = .idle
     var slackStatus: QuickTerminalStatus = .idle
     var txtStatus: QuickTerminalStatus = .idle
+    /// Unread states for the dock pane pills: blink warn while the pane is not open.
+    var slackUnread = false
+    var txtUnread = false
     var t3Status: T3CodeQuickState = .notRunning
     /// Whether the default browser is running: the WEB pill lights while it is.
     var webRunning = false
@@ -22,6 +25,8 @@ struct QuickAccessButtons: View {
     /// Available geometry for sizing and wrapping the pill grid.
     var panelWidth: CGFloat = 360
     var railWidth: CGFloat = 72
+    /// While the side panel window is ordered out, stop the pulse timeline so hidden pills don't redraw.
+    var onScreen = true
     var onQuickTerminal: () -> Void = {}
     var onSlack: () -> Void = {}
     var onTxt: () -> Void = {}
@@ -108,12 +113,14 @@ struct QuickAccessButtons: View {
     }
 
     private var slack: LGroupItem {
-        item("SLACK", role: CommsSidePanelChrome.quickRole(slackStatus)) { onSlack() }
+        item("SLACK",
+             role: CommsSidePanelChrome.dockRole(slackStatus, unread: slackUnread),
+             pulse: onScreen && CommsSidePanelChrome.dockPulses(slackStatus, unread: slackUnread)) { onSlack() }
     }
 
     private var t3Code: LGroupItem {
         item("CODE", role: CommsSidePanelChrome.t3CodeRole(t3Status),
-             pulse: CommsSidePanelChrome.t3CodePulses(t3Status)) { onT3Code() }
+             pulse: onScreen && CommsSidePanelChrome.t3CodePulses(t3Status)) { onT3Code() }
     }
 
     private var web: LGroupItem {
@@ -125,7 +132,9 @@ struct QuickAccessButtons: View {
     }
 
     private var txt: LGroupItem {
-        item("TXT", role: CommsSidePanelChrome.quickRole(txtStatus)) { onTxt() }
+        item("TXT",
+             role: CommsSidePanelChrome.dockRole(txtStatus, unread: txtUnread),
+             pulse: onScreen && CommsSidePanelChrome.dockPulses(txtStatus, unread: txtUnread)) { onTxt() }
     }
 
     /// The stub of the open pane(s)' bridge, from the panel's left edge in under the QUICK pills.
