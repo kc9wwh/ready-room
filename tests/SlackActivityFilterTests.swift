@@ -10,6 +10,7 @@ let slackActivityFilterTests: [(String, () throws -> Void)] = [
     ("testSlackActivityFilterRestoresOnce", testSlackActivityFilterRestoresOnce),
     ("testSlackActivityFilterAcceptsEnterpriseTeam", testSlackActivityFilterAcceptsEnterpriseTeam),
     ("testSlackActivityFilterSeedsFromSlackKey", testSlackActivityFilterSeedsFromSlackKey),
+    ("testSlackActivityFilterFallsBackToLegacyToggle", testSlackActivityFilterFallsBackToLegacyToggle),
     ("testSlackModelInjectsActivityFilter", testSlackModelInjectsActivityFilter),
 ]
 
@@ -40,7 +41,10 @@ private func activityContext() -> JSContext {
         peek: !!(opts && opts.peek),
         getAttribute: (k) => { return Object.prototype.hasOwnProperty.call(el.attrs, k) ? el.attrs[k] : null; },
         setAttribute: (k, v) => { el.attrs[k] = String(v); },
-        classList: { contains: (c) => c === 'p-unreads_toggle--selected' && el.attrs['aria-pressed'] === 'true' },
+        classList: {
+          contains: (c) => (c === 'p-unreads_toggle--selected' || c === 'p-activity_ia4_page__filter_bar--active')
+            && el.attrs['aria-pressed'] === 'true'
+        },
         getBoundingClientRect: () => el.visible === false ? { width: 0, height: 0 } : { width: 90, height: 26 },
         closest: (sel) => (el.peek && sel.indexOf('activityPeek') >= 0) ? window.peek : null,
         click: () => {
@@ -52,11 +56,9 @@ private func activityContext() -> JSContext {
     };
     window.toggles = [];
     window.setToggles = (arr) => { window.toggles = arr; };
+    window.toggleSelector = '.p-activity_ia4_page__filter_bar--quick_filter';
     document = {
-      querySelectorAll: (sel) => {
-        if (sel === '.p-unreads_toggle' || sel.indexOf('aria-label') >= 0) return window.toggles;
-        return [];
-      }
+      querySelectorAll: (sel) => (sel === window.toggleSelector ? window.toggles : [])
     };
     """)
     return ctx
@@ -162,13 +164,27 @@ func testSlackActivityFilterSeedsFromSlackKey() {
     js(ctx, "window.setToggles([window.makeToggle(false)])")
     install(ctx)
     check(clicks(ctx) == 1 && pressed(ctx), "an existing Slack Unreads choice carries over on first run")
+    check(js(ctx, "window.localStorage.getItem('\(prefKey)')").toString() == "true",
+          "the carried-over choice is saved under Ready Room's own key")
+}
+
+func testSlackActivityFilterFallsBackToLegacyToggle() {
+    let ctx = activityContext()
+    js(ctx, "window.toggleSelector = '.p-unreads_toggle'")
+    js(ctx, "window.localStorage.setItem('\(prefKey)', 'true')")
+    js(ctx, "window.setToggles([window.makeToggle(false)])")
+    install(ctx)
+    check(clicks(ctx) == 1 && pressed(ctx), "the older .p-unreads_toggle still restores Unreads")
 }
 
 func testSlackModelInjectsActivityFilter() throws {
     let model = try String(contentsOfFile: "Sources/SlackModel.swift", encoding: .utf8)
     let script = try String(contentsOfFile: "Sources/SlackActivityFilter.swift", encoding: .utf8)
-    check(script.contains(".p-unreads_toggle") && script.contains("aria-pressed"),
-          "the script keys off Slack's Unreads toggle and its pressed state")
+    check(script.contains(".p-activity_ia4_page__filter_bar--quick_filter"),
+          "the script targets the new Activity inbox quick filter")
+    check(script.contains(".p-unreads_toggle"),
+          "the script keeps the older Activity toggle as a fallback")
+    check(script.contains("aria-pressed"), "the script reads the toggle's pressed state")
     guard let start = model.range(of: "private func makeWebView()")?.lowerBound,
           let end = model.range(of: "private func updateFromPage", range: start..<model.endIndex)?.lowerBound else {
         check(false, "makeWebView is still in SlackModel.swift")

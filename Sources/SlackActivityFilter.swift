@@ -5,10 +5,11 @@ import Foundation
 ///
 /// Slack stores the choice globally in `activity_unreads_filter_all` but only applies it on the
 /// first mount of its Activity page; after a workspace switch the per-workspace view state wins
-/// and shows All. This script watches the Unreads toggle (`.p-unreads_toggle`, with the selected
-/// state in `aria-pressed`) and clicks it once when the view disagrees with the remembered choice.
-/// The preference lives in its own `localStorage` key, so Slack never overwrites it, and falls
-/// back to Slack's key on first run so an existing choice carries over.
+/// and shows All. This script watches the Unreads filter button (the new Activity inbox filter
+/// bar's quick filter, or the older `.p-unreads_toggle`, both with `aria-pressed`) and clicks it
+/// once when the view disagrees with the remembered choice. The preference lives in its own
+/// `localStorage` key, so Slack never overwrites it, and falls back to Slack's key on first run so
+/// an existing choice carries over.
 enum SlackActivityFilter {
     static let script = """
     (() => {
@@ -45,11 +46,17 @@ enum SlackActivityFilter {
           return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0';
         } catch (e) { return true; }
       };
+      const SELECTORS = [
+        '.p-activity_ia4_page__filter_bar--quick_filter',
+        '[aria-label="Filter unreads"][aria-pressed]',
+        '.p-unreads_toggle',
+        '[aria-label="Unreads"][aria-pressed]'
+      ];
       const candidates = () => {
         let els = [];
-        try { els = Array.from(document.querySelectorAll('.p-unreads_toggle')); } catch (e) {}
-        if (!els.length) {
-          try { els = Array.from(document.querySelectorAll('[aria-label="Unreads"][aria-pressed]')); } catch (e) {}
+        for (const sel of SELECTORS) {
+          try { els = Array.from(document.querySelectorAll(sel)); } catch (e) { els = []; }
+          if (els.length) break;
         }
         return els.filter((el) => visible(el) && !(el.closest && el.closest('[class*="activityPeek"]')));
       };
@@ -58,10 +65,12 @@ enum SlackActivityFilter {
         if (pressed === 'true') return true;
         if (pressed === 'false') return false;
         const cls = el.classList;
-        return !!(cls && cls.contains && cls.contains('p-unreads_toggle--selected'));
+        return !!(cls && cls.contains && (cls.contains('p-activity_ia4_page__filter_bar--active')
+          || cls.contains('p-unreads_toggle--selected')));
       };
-      let saved = readBool(KEY);
-      if (saved === null) saved = readBool(SLACK_KEY);
+      let own = readBool(KEY);
+      let saved = own !== null ? own : readBool(SLACK_KEY);
+      if (own === null && saved !== null) write(saved);
       let currentTeam = null;
       let lastSeen = null;
       let restoredTeam = null;

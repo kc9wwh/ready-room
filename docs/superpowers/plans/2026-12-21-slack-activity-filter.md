@@ -16,7 +16,7 @@ Checked against the code, the page's `localStorage` on disk (`~/Library/WebKit/c
 
 - **Slack saves the filter globally in `localStorage`** as `activity_unreads_filter_all` (`true`/`false`), alongside `activity_unreads_filter_peek` for the peek view. Neither key has a team ID; every workspace shares one value.
 - **The bundle explains the reset.** Slack's Activity page reads `activity_unreads_filter_all` only on its first mount (a `useRef` guard), gated on the `activity_unreads_filter_persistence` experiment. On a workspace switch the page stays mounted, so the guard blocks re-applying the stored value and the new workspace's per-view `filterUnreadsSelected` state shows All. Restoring the storage key before boot would not fix this, because Slack already has the right value and does not re-read it.
-- **The Unreads toggle has a stable selector.** Slack's `UnreadsToggleButton` renders `.p-unreads_toggle` with `aria-pressed="true|false"` (plus `p-unreads_toggle--selected`). Clicking it runs Slack's own handler, which updates its view state and writes `activity_unreads_filter_all`.
+- **The Unreads filter button has a stable selector.** The new Activity inbox filter bar renders `ActivityFilterUnreadsButton` as `.p-activity_ia4_page__filter_bar--quick_filter` with `aria-label="Filter unreads"`, `aria-pressed="true|false"` and `p-activity_ia4_page__filter_bar--active` when selected. The older `.p-unreads_toggle` button (also with `aria-pressed`) is still used in other Activity surfaces; the script tries the new filter bar first and falls back to it. Clicking either runs Slack's own handler.
 - **One workspace is an Enterprise Grid org, with an `E…` ID.** Team detection must match `/client/([TE][A-Z0-9]+)/`; `SlackWeb.countsScript` only matches `T…` (a pre-existing gap, not changed here).
 
 ## Approach: restore through Slack's own Unreads toggle
@@ -36,7 +36,7 @@ Why this shape:
 
 - [x] `SlackActivityFilter.script`, injected at document end in `makeWebView()` (`Sources/SlackModel.swift`), `forMainFrameOnly: true`.
 - [x] Preference key `readyRoom.activityUnreads.v1`; seeds from `activity_unreads_filter_all` when absent.
-- [x] Find visible `.p-unreads_toggle` (fallback `[aria-label="Unreads"][aria-pressed]`), excluding elements inside the Activity peek view.
+- [x] Find the visible Activity Unreads button: `.p-activity_ia4_page__filter_bar--quick_filter` (new inbox filter bar), then `[aria-label="Filter unreads"][aria-pressed]`, then `.p-unreads_toggle`, then `[aria-label="Unreads"][aria-pressed]`; exclude elements inside the Activity peek view.
 - [x] Save any observed change that is not the script's own restore; restore when current state differs from the saved choice, once per team/visit.
 - [x] Handle `T…` and `E…` team IDs; clear state when the toggle unmounts or the team changes.
 
@@ -61,7 +61,7 @@ Why this shape:
 
 ### Task 4: Verify
 
-- [x] `bash tests/run.sh` → `all 818 tests passed`.
+- [x] `bash tests/run.sh` → `all 819 tests passed`.
 - [x] `swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name ReadyRoom Sources/*.swift -o build/ReadyRoom`.
 - [ ] Live, with two workspaces: set Unreads in A, switch to B, switch back to A. Activity is on Unreads, with no flicker or repeated clicks.
 - [ ] Choose All in one workspace, switch away and back: All stays.
