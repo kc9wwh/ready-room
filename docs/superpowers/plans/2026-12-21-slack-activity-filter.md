@@ -16,57 +16,49 @@ Checked against the code, the page's `localStorage` on disk (`~/Library/WebKit/c
 
 - **Slack saves the filter globally in `localStorage`** as `activity_unreads_filter_all` (`true`/`false`), alongside `activity_unreads_filter_peek` for the peek view. Neither key has a team ID; every workspace shares one value.
 - **The bundle explains the reset.** Slack's Activity page reads `activity_unreads_filter_all` only on its first mount (a `useRef` guard), gated on the `activity_unreads_filter_persistence` experiment. On a workspace switch the page stays mounted, so the guard blocks re-applying the stored value and the new workspace's per-view `filterUnreadsSelected` state shows All. Restoring the storage key before boot would not fix this, because Slack already has the right value and does not re-read it.
-- **The Unreads filter button has a stable selector.** The new Activity inbox filter bar renders `ActivityFilterUnreadsButton` as `.p-activity_ia4_page__filter_bar--quick_filter` with `aria-label="Filter unreads"`, `aria-pressed="true|false"` and `p-activity_ia4_page__filter_bar--active` when selected. The older `.p-unreads_toggle` button (also with `aria-pressed`) is still used in other Activity surfaces; the script tries the new filter bar first and falls back to it. Clicking either runs Slack's own handler.
+- **The Unreads filter button has a stable selector.** The Activity inbox filter bar renders `ActivityFilterUnreadsButton` as `.p-activity_ia4_page__filter_bar--quick_filter` with `aria-label="Filter unreads"`, `aria-pressed="true|false"` and `p-activity_ia4_page__filter_bar--active` when selected. Clicking it runs Slack's own handler, and the change sticks (seen live).
+- **`.p-unreads_toggle` is Home's switch, not Activity's.** It sits in Home's Unread Messages view (`/client/<team>`, no `activity-inbox`). The first two versions of the script treated it as a fallback for Activity and clicked it on Home.
+
+## Live diagnosis (2026-12-21, second round)
+
+The first two versions passed their tests and did nothing live. A temporary diagnostic posted what the script saw to the app log during one A → B → A switch. It showed three bugs in the script, not in Slack:
+
+1. **Wrong control.** On Home, the script found `.p-unreads_toggle` and clicked it, changing Home's Unread Messages filter.
+2. **State carried across views.** After that click, the script carried Home's "on" state into Activity, saw Activity's pill on All, and saved All as the user's choice.
+3. **Fighting the user.** Holding that All, it restored whenever the pill disagreed, so when the user turned Unreads on, it clicked it back off within 400 ms.
+
+It also confirmed that Slack opens Activity on All each time the Activity view mounts, in every workspace.
+
 - **One workspace is an Enterprise Grid org, with an `E…` ID.** Team detection must match `/client/([TE][A-Z0-9]+)/`; `SlackWeb.countsScript` only matches `T…` (a pre-existing gap, not changed here).
 
-## Approach: restore through Slack's own Unreads toggle
+## Approach: restore through Activity's own Unreads pill
 
-A Ready Room-owned user script, injected into Slack's page like `SlackWeb.splitProbeScript` and `SlackPageCache.script` are, remembers the user's filter choice and clicks Slack's Unreads toggle once when the Activity view disagrees with it.
+A Ready Room-owned user script (`Sources/SlackActivityFilter.swift`, injected at document end) remembers the Unreads choice per Activity tab and clicks Activity's pill once when a view first appears showing something else.
 
-Why this shape:
+- **Activity only.** It acts only on `/client/<T…|E…>/activity-inbox` routes and only on `.p-activity_ia4_page__filter_bar--quick_filter` (or `[aria-label="Filter unreads"][aria-pressed]`). It never targets `.p-unreads_toggle`, and it skips anything inside the Activity peek.
+- **One decision per view.** A view is the route, the active tab (`data-qa="activity-saved-view-tab-<id>"`, defaulting to `all`) and the pill element. When one first appears, it is restored if it disagrees with the saved choice, and otherwise its state is noted. After that, a change seen in the same view is the user's choice and is saved. A state from another view is never saved.
+- **Ready Room owns the preference.** `localStorage["readyRoom.activityUnreads.v2"]` holds `{ "<tab>": true|false }`. The `all` tab seeds from Slack's `activity_unreads_filter_all` the first time. The v1 key (wrongly set to All by the old script) is ignored.
+- **Restores and saves are logged** as `slack activity filter …` through a `readyRoomActivityFilter` message handler, so the next live problem doesn't need a diagnostic build.
+- **It fails open.** No pill, no route match, or a click Slack doesn't honor (it gives up after 5 ticks) all leave the page alone.
 
-- **Ready Room owns the preference.** `localStorage["readyRoom.activityUnreads.v1"]` holds `true`/`false`, never message content or tokens, and Slack never overwrites it. On first run, with no Ready Room key, it seeds from Slack's existing `activity_unreads_filter_all` value so an existing choice carries over.
-- **Restoring is a click on Slack's own control**, so Slack's view state, counts and read markers stay in charge. No Slack-owned storage is written.
-- **It watches state instead of click events.** Polling the toggle every 400 ms (and on load) lets the script notice both the toggle button and other Slack paths like "Show all activity". A change not caused by its own restore is saved as the user's choice, so choosing All is remembered too.
-- **It does not fight the user.** It restores once per workspace view, remembers which team it restored for, and resets when the toggle disappears or the team in the URL changes (covers `T…` and `E…` IDs). If Slack does not honor a click, it stops after a few ticks rather than retrying forever.
-- **The Activity peek toggle is ignored**, since Slack keeps that as its own preference (`activity_unreads_filter_peek`).
-- **It fails open.** If Slack renames or restructures the toggle, the script does nothing and throws nothing.
+### Tests
 
-### Task 1: The script (`Sources/SlackActivityFilter.swift`) — done
+`tests/SlackActivityFilterTests.swift`, with JavaScriptCore stubs. New tests reproduce the three live bugs:
 
-- [x] `SlackActivityFilter.script`, injected at document end in `makeWebView()` (`Sources/SlackModel.swift`), `forMainFrameOnly: true`.
-- [x] Preference key `readyRoom.activityUnreads.v1`; seeds from `activity_unreads_filter_all` when absent.
-- [x] Find the visible Activity Unreads button: `.p-activity_ia4_page__filter_bar--quick_filter` (new inbox filter bar), then `[aria-label="Filter unreads"][aria-pressed]`, then `.p-unreads_toggle`, then `[aria-label="Unreads"][aria-pressed]`; exclude elements inside the Activity peek view.
-- [x] Save any observed change that is not the script's own restore; restore when current state differs from the saved choice, once per team/visit.
-- [x] Handle `T…` and `E…` team IDs; clear state when the toggle unmounts or the team changes.
+- [x] `testSlackActivityFilterLeavesHomeUnreadsToggleAlone`
+- [x] `testSlackActivityFilterHomeStateIsNotAChoice`
+- [x] `testSlackActivityFilterNeverUndoesUserClick`
+- [x] `testSlackActivityFilterKeepsTabsSeparate`
+- [x] The earlier tests, moved to the v2 format. The `.p-unreads_toggle` fallback test is gone; the static check now asserts the script never names it.
 
-### Task 2: Wire into the page — done
+### Verify
 
-- [x] Add `SlackActivityFilter.script` as a `WKUserScript` at `.atDocumentEnd`, next to `SlackWeb.splitProbeScript`.
-- [x] No config key and no new UI.
-
-### Task 3: Tests — done
-
-`tests/SlackActivityFilterTests.swift` runs the script in `JavaScriptCore` with a stubbed Slack page, as `SlackPageCacheTests` does. Registered in `tests/main.swift`; source listed in `tests/run.sh`.
-
-- [x] `testSlackActivityFilterSavesUserChoice`
-- [x] `testSlackActivityFilterRestoresAfterWorkspaceSwitch`
-- [x] `testSlackActivityFilterKeepsAllChoice`
-- [x] `testSlackActivityFilterIgnoresPeekToggle`
-- [x] `testSlackActivityFilterFailsOpen`
-- [x] `testSlackActivityFilterRestoresOnce`
-- [x] `testSlackActivityFilterAcceptsEnterpriseTeam`
-- [x] `testSlackActivityFilterSeedsFromSlackKey`
-- [x] `testSlackModelInjectsActivityFilter`
-
-### Task 4: Verify
-
-- [x] `bash tests/run.sh` → `all 819 tests passed`.
-- [x] `swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name ReadyRoom Sources/*.swift -o build/ReadyRoom`.
-- [ ] Live, with two workspaces: set Unreads in A, switch to B, switch back to A. Activity is on Unreads, with no flicker or repeated clicks.
-- [ ] Choose All in one workspace, switch away and back: All stays.
-- [ ] Close and reopen the dock, and relaunch Ready Room: the choice survives.
-- [ ] Slack still updates its counts and read state after a restore (Activity badge and SLACK pill behave as before).
+- [x] `bash tests/run.sh` → `all 822 tests passed`.
+- [x] CI compile command.
+- [ ] Live: turn Unreads on in Activity once (the old script saved All), switch workspace, open Activity, switch back. Activity shows Unreads each time, and the log shows one `restore` per Activity visit.
+- [ ] Home's Unread Messages filter is no longer changed.
+- [ ] Choose All in Activity, switch away and back: All stays.
+- [ ] Relaunch Ready Room: the choice survives.
 
 ## Alternatives considered
 

@@ -42,6 +42,7 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     /// The one page, hosted by the dock's NSViewRepresentable while it is open.
     var pageForDock: WKWebView? { webView }
     private var splitProbe: SlackProbeHandler?
+    private var activityFilterLog: SlackActivityLogHandler?
     private var titleWatch: NSKeyValueObservation?
     private var scrapeTimer: Timer?
     /// A title change usually means a new notification: re-read counts shortly after, not on the next tick.
@@ -189,6 +190,10 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         }
         config.userContentController.add(handler, name: SlackWeb.splitProbeMessageName)
         splitProbe = handler
+        let activityLog = SlackActivityLogHandler()
+        activityLog.log = log
+        config.userContentController.add(activityLog, name: SlackActivityFilter.messageName)
+        activityFilterLog = activityLog
         let web = SlackPageView(frame: NSRect(x: 0, y: 0, width: 1100, height: 750), configuration: config)
         web.pageZoom = zoom
         web.underPageBackgroundColor = NSColor(Color(hex: "#12151C"))
@@ -412,6 +417,16 @@ private final class SlackProbeHandler: NSObject, WKScriptMessageHandler {
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any] else { return }
         onMessage?(body)
+    }
+}
+
+/// Logs the Activity filter script's restores and saved choices.
+private final class SlackActivityLogHandler: NSObject, WKScriptMessageHandler {
+    var log: Logger?
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let line = message.body as? String else { return }
+        log?.notice("slack activity \(line, privacy: .public)")
     }
 }
 
