@@ -184,6 +184,9 @@ final class SlackModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         let activity = WKUserScript(source: SlackActivityFilter.script, injectionTime: .atDocumentEnd,
                                     forMainFrameOnly: true)
         config.userContentController.addUserScript(activity)
+        let membersList = WKUserScript(source: SlackMembersList.script, injectionTime: .atDocumentEnd,
+                                       forMainFrameOnly: true)
+        config.userContentController.addUserScript(membersList)
         let handler = SlackProbeHandler()
         handler.onMessage = { [weak self] body in
             DispatchQueue.main.async { self?.applySplitProbe(body) }
