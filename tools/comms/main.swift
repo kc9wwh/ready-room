@@ -341,8 +341,6 @@ func panelFrame(_ mode: VizMode) -> VizFrame {
 /// A staged Mini-Elbow hover card for the offline ops renders.
 struct OpsHoverRender {
     let item: DaxHoverItem
-    /// Unscaled top-down frame of the overflowing row inside the ops panel window.
-    let anchorInPanel: CGRect
 }
 
 /// The side panel where CommsSidePanelWindow puts it on a 1728 × 1117 pt screen whose 37 pt menu bar is left
@@ -387,32 +385,36 @@ struct SidePanelScene: View {
                 DaxPanelRoot(model: model, daxPanel: daxPanel, missions: missions, state: state, sidePanelState: state)
                     .frame(width: of.width, height: of.height)
                     .offset(x: of.minX, y: Self.height - of.maxY)
-                if let hover {
-                    let layout = DaxPanelTextMeasure.hoverLayout(for: hover.item)
-                    let inset = PanelBackdrop.inset(model.cfg)
-                    let connector = min(DaxPanelMetrics.connector, max(1, opsPanelWidth))
-                    let panelContent = CGRect(x: of.minX + inset, y: of.minY,
-                                              width: max(0, of.width - connector - 2 * inset), height: of.height)
-                    let sceneTop = Self.height - of.maxY
-                    let anchorTopDown = CGRect(x: of.minX + hover.anchorInPanel.minX,
-                                               y: sceneTop + hover.anchorInPanel.minY,
-                                               width: hover.anchorInPanel.width,
-                                               height: hover.anchorInPanel.height)
-                    let anchorAppKit = CGRect(x: anchorTopDown.minX, y: Self.height - anchorTopDown.maxY,
-                                              width: anchorTopDown.width, height: anchorTopDown.height)
-                    let cardRect = DaxHoverCardGeometry.frame(anchorRow: anchorAppKit,
-                                                              panelContent: panelContent,
-                                                              cardSize: layout.size, visible: visible, scale: 1)
-                    DaxPanelHoverCardView(theme: model.theme, item: hover.item)
-                        .frame(width: layout.size.width, height: layout.size.height)
-                        .offset(x: cardRect.minX, y: Self.height - cardRect.maxY)
-                }
             }
             if activeDebrief.openID != nil {
                 DebriefDisplayRoot(model: model, comms: comms, debrief: activeDebrief, state: state,
                                    sidePanelState: state, missions: missions, viz: debriefViz ?? viz)
                     .frame(width: df.width, height: df.height)
                     .offset(x: df.minX, y: Self.height - df.maxY)
+            }
+        }
+        .overlayPreferenceValue(DaxHoverRowFrames.self) { frames in
+            if let daxPanel, daxPanel.isOpen, let hover, let rowInPanel = frames[hover.item.id] {
+                let panelContent = DaxHoverCardGeometry.panelContentColumn(
+                    windowFrame: of, railWidth: CGFloat(model.cfg.railWidth),
+                    backdropInset: PanelBackdrop.inset(model.cfg), scale: 1)
+                let maxCardW = min(DaxHoverCardMetrics.maxWidth,
+                                   max(DaxHoverCardMetrics.minWidth, panelContent.width))
+                let layout = DaxPanelTextMeasure.hoverLayout(for: hover.item, maxWidth: maxCardW)
+                let sceneTop = Self.height - of.maxY
+                let anchorTopDown = CGRect(x: of.minX + rowInPanel.minX,
+                                           y: sceneTop + rowInPanel.minY,
+                                           width: rowInPanel.width, height: rowInPanel.height)
+                let anchorAppKit = CGRect(x: anchorTopDown.minX, y: Self.height - anchorTopDown.maxY,
+                                          width: anchorTopDown.width, height: anchorTopDown.height)
+                let cardRect = DaxHoverCardGeometry.frame(anchorRow: anchorAppKit, panelContent: panelContent,
+                                                          cardSize: layout.size, visible: visible, scale: 1)
+                ZStack(alignment: .topLeading) {
+                    Color.clear
+                    DaxPanelHoverCardView(theme: model.theme, item: hover.item, maxWidth: maxCardW)
+                        .offset(x: cardRect.minX, y: Self.height - cardRect.maxY)
+                }
+                .frame(width: Self.width, height: Self.height, alignment: .topLeading)
             }
         }
         .frame(width: Self.width, height: Self.height)
@@ -972,8 +974,7 @@ func renderOpsScenes(model: Model, spectrum: SpectrumMonitor, opened: Date, out:
 
     let hoverItem = DaxHoverItem(id: "info-o1-text", readout: "INFO · 01 · FULL READOUT",
                                  elbowLabel: "CONFLICT", text: overflowText, tone: .alert)
-    let hover = OpsHoverRender(item: hoverItem,
-                               anchorInPanel: CGRect(x: 8, y: 195, width: 900, height: 20))
+    let hover = OpsHoverRender(item: hoverItem)
     renderOps("ops-overflow-hover", model: model, spectrum: spectrum, opened: opened, missions: missions,
               state: .speaking, dax: overflow, hover: hover, theme: "titan", out: out)
     renderOps("ops-overflow-hover-outline", model: model, spectrum: spectrum, opened: opened, missions: missions,

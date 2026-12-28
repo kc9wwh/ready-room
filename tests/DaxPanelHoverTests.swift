@@ -13,6 +13,8 @@ let daxPanelHoverTests: [(String, () throws -> Void)] = [
     ("testHoverCardGeometryClampsHorizontally", testHoverCardGeometryClampsHorizontally),
     ("testHoverCardGeometryClampsWithinVisible", testHoverCardGeometryClampsWithinVisible),
     ("testHoverCardGeometryScalesGapAndMargin", testHoverCardGeometryScalesGapAndMargin),
+    ("testMiniElbowPathIsConcave", testMiniElbowPathIsConcave),
+    ("testHoverPanelContentColumnAlignment", testHoverPanelContentColumnAlignment),
 ]
 
 private let hoverA = DaxHoverItem(id: "a", readout: "INFO · 01 · FULL READOUT", elbowLabel: "FYI",
@@ -205,4 +207,34 @@ func testHoverCardGeometryScalesGapAndMargin() {
     let g = DaxHoverCardGeometry.frame(anchorRow: edgeRow, panelContent: edgePanel, cardSize: card,
                                        visible: visible, scale: 1.25)
     check(g.maxX <= visible.maxX - DaxHoverCardGeometry.screenMargin * 1.25, "margin scales: \(g)")
+}
+
+func testMiniElbowPathIsConcave() {
+    let spine = DaxHoverCardMetrics.spine
+    let bar = DaxHoverCardMetrics.bar
+    let inner = DaxHoverCardMetrics.innerRadius
+    let path = DaxMiniElbowPath.cgPath(width: 90, height: 100)
+    // Inside the concave inner fillet material just inside the corner.
+    check(path.contains(CGPoint(x: spine + 2, y: bar + 2)), "concave fillet contains corner pixel")
+    // In the open body region where an inverted convex bulge would protrude.
+    check(!path.contains(CGPoint(x: spine + inner - 1, y: bar + inner - 1)), "open body stays outside fillet")
+    // Outside the rounded top-left outer corner and bottom-left spine corner.
+    check(!path.contains(CGPoint(x: 1, y: 1)), "outer top-left corner is rounded")
+    check(!path.contains(CGPoint(x: 1, y: 99)), "bottom-left spine corner is rounded")
+}
+
+func testHoverPanelContentColumnAlignment() {
+    let win = CGRect(x: 400, y: 50, width: 546, height: 900)
+    let col0 = DaxHoverCardGeometry.panelContentColumn(windowFrame: win, railWidth: 72, backdropInset: 0, scale: 1)
+    check(col0.minX == 408 && col0.width == 416 && col0.minY == 50 && col0.height == 900,
+          "scale 1 no inset: \(col0)")
+
+    let colInset = DaxHoverCardGeometry.panelContentColumn(windowFrame: win, railWidth: 72, backdropInset: 10, scale: 1)
+    check(colInset.minX == 418 && colInset.width == 396, "scale 1 inset 10: \(colInset)")
+
+    let scaledWin = CGRect(x: 200, y: 100, width: 546 * 1.25, height: 900 * 1.25)
+    let colScaled = DaxHoverCardGeometry.panelContentColumn(windowFrame: scaledWin, railWidth: 72,
+                                                            backdropInset: 10, scale: 1.25)
+    check(abs(colScaled.minX - (200 + 18 * 1.25)) < 1e-6, "scaled minX: \(colScaled)")
+    check(abs(colScaled.width - 396 * 1.25) < 1e-6, "scaled width: \(colScaled)")
 }

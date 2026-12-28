@@ -328,7 +328,7 @@ final class CommsController {
         let daxPanelWindow = CommsSidePanelWindow(
             state: daxPanelState,
             content: daxPanelRoot(.content, hover: daxHover),
-            glass: daxPanelRoot(.underlay, hover: daxHover),
+            glass: daxPanelRoot(.underlay, hover: nil),
             width: DaxPanelMetrics.windowWidth,
             frame: { [weak self] screen, visible, scale in
                 let panel = self?.sidePanelFrame(screen: screen, visible: visible, scale: scale)
@@ -340,6 +340,10 @@ final class CommsController {
         daxPanelWindow.growPhases = true
         daxPanelWindow.onCancel = { [weak daxPanel] in daxPanel?.close() }
         daxHover.attach(to: daxPanelWindow.panel)
+        daxHover.canShow = { [weak self] in
+            guard let self else { return false }
+            return self.sidePanelShown && self.daxPanel.isOpen && self.daxPanelState.revealed
+        }
         self.daxPanelWindow = daxPanelWindow
         self.daxHover = daxHover
         // Opening the ops panel clears the other surfaces that share the left slot; a new approval counts as opening.
@@ -950,12 +954,9 @@ final class CommsController {
     private func updateDaxHoverLayout() {
         guard let hover = daxHover, let panel = daxPanelWindow?.panel else { return }
         let scale = CGFloat(app.cfg.scale)
-        let frame = panel.frame
-        let inset = PanelBackdrop.inset(app.cfg) * scale
-        let unscaledWidth = max(1, frame.width / scale)
-        let connector = min(DaxPanelMetrics.connector, unscaledWidth) * scale
-        let content = CGRect(x: frame.minX + inset, y: frame.minY,
-                             width: max(0, frame.width - connector - 2 * inset), height: frame.height)
+        let content = DaxHoverCardGeometry.panelContentColumn(
+            windowFrame: panel.frame, railWidth: CGFloat(app.cfg.railWidth),
+            backdropInset: PanelBackdrop.inset(app.cfg), scale: scale)
         hover.updateLayout(panelContent: content, scale: scale)
     }
 

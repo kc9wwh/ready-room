@@ -7,6 +7,7 @@ import SwiftUI
 final class DaxPanelHoverState: ObservableObject {
     @Published var item: DaxHoverItem?
     @Published var cardSize: CGSize = .zero
+    @Published var maxWidth: CGFloat = DaxHoverCardMetrics.maxWidth
     @Published var scale: CGFloat = 1
 }
 
@@ -15,13 +16,13 @@ final class DaxPanelHoverState: ObservableObject {
 @MainActor
 final class DaxPanelHoverController: NSObject {
     let state = DaxPanelHoverState()
+    var canShow: (() -> Bool)?
     private let model: Model
     private var machine = DaxHoverStateMachine()
     private var showWork: DispatchWorkItem?
     private var hideWork: DispatchWorkItem?
     private var window: DaxHoverPanel?
     private weak var hostPanel: NSWindow?
-    private var rowFrames: [String: CGRect] = [:]
     private var panelContent: CGRect = .zero
     private var scale: CGFloat = 1
     private var anchorRow: CGRect = .zero
@@ -57,19 +58,18 @@ final class DaxPanelHoverController: NSObject {
         window = nil
     }
 
-    /// Unscaled top-down frames of overflowing rows, keyed by hover item id.
-    func updateRowFrames(_ frames: [String: CGRect]) {
-        rowFrames = frames
-    }
-
     /// The ops panel's OPS content column in screen coordinates (bottom-left origin), and the current scale.
     func updateLayout(panelContent: CGRect, scale: CGFloat) {
         self.panelContent = panelContent
         self.scale = scale
     }
 
-    func pointerEntered(item: DaxHoverItem) {
-        anchorRow = screenRowFrame(for: item)
+    func pointerEntered(item: DaxHoverItem, rowFrame: CGRect?) {
+        guard canShow?() ?? true else {
+            dismiss()
+            return
+        }
+        anchorRow = rowFrame ?? fallbackRowFrame()
         let transition = machine.enter(item)
         handle(transition, animatedHide: false)
     }
@@ -169,26 +169,16 @@ final class DaxPanelHoverController: NSObject {
     private func contentColumn() -> CGRect {
         if panelContent.width > 0 { return panelContent }
         guard let hostPanel else { return .zero }
-        let s = max(scale, 0.0001)
-        let inset = PanelBackdrop.inset(model.cfg) * s
-        let connector = min(DaxPanelMetrics.connector, hostPanel.frame.width / s) * s
-        return CGRect(x: hostPanel.frame.minX + inset, y: hostPanel.frame.minY,
-                      width: max(0, hostPanel.frame.width - connector - 2 * inset),
-                      height: hostPanel.frame.height)
+        return DaxHoverCardGeometry.panelContentColumn(
+            windowFrame: hostPanel.frame, railWidth: CGFloat(model.cfg.railWidth),
+            backdropInset: PanelBackdrop.inset(model.cfg), scale: scale)
     }
 
-    private func screenRowFrame(for item: DaxHoverItem) -> CGRect {
+    private func fallbackRowFrame() -> CGRect {
         guard let hostPanel else { return .zero }
-        let s = scale
-        let frame = hostPanel.frame
-        if let row = rowFrames[item.id] {
-            return CGRect(x: frame.minX + row.minX * s,
-                          y: frame.maxY - (row.minY + row.height) * s,
-                          width: row.width * s,
-                          height: max(row.height, 1) * s)
-        }
         let content = contentColumn()
-        return CGRect(x: content.minX, y: frame.midY, width: max(40, content.width), height: 20 * s)
+        return CGRect(x: content.minX, y: hostPanel.frame.midY,
+                      width: max(40, content.width), height: 20 * scale)
     }
 
     private func ensureWindow() {
@@ -208,19 +198,31 @@ final class DaxPanelHoverController: NSObject {
     }
 
     private func present(_ item: DaxHoverItem) {
-        guard let hostPanel else { return }
+        guard canShow?() ?? true, let hostPanel, hostPanel.isVisible else {
+            hideNow()
+            return
+        }
         let s = max(scale, 0.0001)
-        let layout = DaxPanelTextMeasure.hoverLayout(for: item)
-        let size = layout.size
+        let content = contentColumn()
+        let maxCardW = min(DaxHoverCardMetrics.maxWidth,
+                           max(DaxHoverCardMetrics.minWidth, content.width / s))
+        let layout = DaxPanelTextMeasure.hoverLayout(for: item, maxWidth: maxCardW)
+        let measureHost = NSHostingView(rootView: DaxPanelHoverCardView(theme: model.theme, item: item,
+                                                                        maxWidth: maxCardW))
+        let natural = measureHost.fittingSize
+        let cardW = natural.width > 0 ? max(layout.size.width, ceil(natural.width)) : layout.size.width
+        let cardH = natural.height >= DaxHoverCardMetrics.bar + 20 ? ceil(natural.height) : layout.size.height
+        let size = CGSize(width: cardW, height: cardH)
         let cardSize = CGSize(width: size.width * s, height: size.height * s)
         let visible = hostPanel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? hostPanel.frame
-        let cardRect = DaxHoverCardGeometry.frame(anchorRow: anchorRow, panelContent: contentColumn(),
+        let cardRect = DaxHoverCardGeometry.frame(anchorRow: anchorRow, panelContent: content,
                                                   cardSize: cardSize, visible: visible, scale: s)
         let room = DaxHoverCardMetrics.shadowRoom * s
         let windowFrame = cardRect.insetBy(dx: -room, dy: -room)
         ensureWindow()
         guard let win = window else { return }
         state.scale = s
+        state.maxWidth = maxCardW
         state.cardSize = size
         if state.item != item { state.item = item }
         win.level = hostPanel.level
@@ -287,7 +289,7 @@ struct DaxPanelHoverRoot: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             if let item = state.item {
-                DaxPanelHoverCardView(theme: t, item: item)
+                DaxPanelHoverCardView(theme: t, item: item, maxWidth: state.maxWidth)
                     .padding(room)
                     .scaleEffect(s, anchor: .topLeading)
             }
@@ -311,8 +313,11 @@ struct DaxHoverTracker: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: HoverTrackingNSView, context: Context) {
-        nsView.item = item
-        nsView.controller = controller
+        if nsView.item != item {
+            nsView.replaceItem(item, controller: controller)
+        } else {
+            nsView.controller = controller
+        }
     }
 
     static func dismantleNSView(_ nsView: HoverTrackingNSView, coordinator: ()) {
@@ -364,9 +369,21 @@ final class HoverTrackingNSView: NSView {
         }
     }
 
+    func replaceItem(_ newItem: DaxHoverItem, controller: DaxPanelHoverController) {
+        if inside {
+            inside = false
+            announceExit()
+        }
+        item = newItem
+        self.controller = controller
+    }
+
     private func announceEnter() {
         guard let item, let controller else { return }
-        controller.pointerEntered(item: item)
+        let screenRect: CGRect? = window.map { win in
+            win.convertToScreen(convert(bounds, to: nil))
+        }
+        controller.pointerEntered(item: item, rowFrame: screenRect)
     }
 
     private func announceExit() {

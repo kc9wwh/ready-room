@@ -35,19 +35,22 @@ private func daxHoverReadout(_ section: String, _ index: Int, _ tail: String) ->
 private struct DaxHoverRowModifier: ViewModifier {
     let item: DaxHoverItem
     let controller: DaxPanelHoverController?
+    @Environment(\.glassLayer) private var glassLayer
 
     func body(content: Content) -> some View {
         content
             .background {
-                GeometryReader { g in
-                    Color.clear
-                        .allowsHitTesting(false)
-                        .preference(key: DaxHoverRowFrames.self,
-                                    value: [item.id: g.frame(in: .named(DaxPanelRoot.space))])
+                if glassLayer == .inline {
+                    GeometryReader { g in
+                        Color.clear
+                            .allowsHitTesting(false)
+                            .preference(key: DaxHoverRowFrames.self,
+                                        value: [item.id: g.frame(in: .named(DaxPanelRoot.space))])
+                    }
                 }
             }
             .background {
-                if let controller {
+                if glassLayer != .underlay, let controller {
                     DaxHoverTracker(item: item, controller: controller)
                 }
             }
@@ -134,6 +137,7 @@ struct DaxPanelRoot: View {
 
     var body: some View {
         let cfg = model.cfg
+        let activeHover = layer == .underlay ? nil : hover
         GeometryReader { geo in
             let s = state.scale
             let totalW = geo.size.width / s
@@ -151,14 +155,10 @@ struct DaxPanelRoot: View {
                                onCancelMission: onCancelMission, onOpenDebrief: onOpenDebrief,
                                onOpenMissionLog: onOpenMissionLog,
                                panelWidth: panelW, connector: connector,
-                               anchorY: anchorY, boundsHeight: totalH, inset: inset, hover: hover)
+                               anchorY: anchorY, boundsHeight: totalH, inset: inset, hover: activeHover)
             }
             .frame(width: totalW, height: totalH, alignment: .topLeading)
             .coordinateSpace(name: Self.space)
-            .onPreferenceChange(DaxHoverRowFrames.self) { frames in hover?.updateRowFrames(frames) }
-            .background {
-                if let hover { DaxPanelExitTracker(controller: hover) }
-            }
             .scaleEffect(s, anchor: .topLeading)
         }
         .environment(\.colorScheme, .dark)
@@ -249,6 +249,9 @@ private struct DaxPanelPopout: View {
                                     onOpenDebrief: onOpenDebrief, onOpenMissionLog: onOpenMissionLog)
                     .opacity(contentOpacity)
             }
+        }
+        .background {
+            if let hover { DaxPanelExitTracker(controller: hover) }
         }
         .modifier(DaxPanelGrow(phase: state.phase, connector: connector))
     }

@@ -110,6 +110,20 @@ enum DaxHoverCardGeometry {
     static let gapAboveRow: CGFloat = 6
     static let screenMargin: CGFloat = 6
 
+    /// The ops panel's body content column in screen coordinates (bottom-left origin), matching
+    /// `RSection.bodyContent`'s 8 pt leading padding and excluding the right rail, `contentInset`, and connector.
+    static func panelContentColumn(windowFrame: CGRect, railWidth: CGFloat, backdropInset: CGFloat,
+                                   scale: CGFloat) -> CGRect {
+        let s = max(scale, 0.0001)
+        let totalW = windowFrame.width / s
+        let connector = min(DaxPanelMetrics.connector, totalW)
+        let panelW = max(0, totalW - connector)
+        let bodyW = DaxPanelSizing.bodyContentWidth(panelWidth: panelW, railWidth: railWidth,
+                                                    backdropInset: backdropInset)
+        return CGRect(x: windowFrame.minX + (backdropInset + 8) * s, y: windowFrame.minY,
+                      width: bodyW * s, height: windowFrame.height)
+    }
+
     static func frame(anchorRow: CGRect, panelContent: CGRect, cardSize: CGSize, visible: CGRect,
                       scale: CGFloat) -> CGRect {
         let margin = screenMargin * scale
@@ -135,13 +149,15 @@ enum DaxHoverCardMetrics {
     static let bar: CGFloat = 20
     static let outerRadius: CGFloat = 18
     static let innerRadius: CGFloat = 12
+    static let bottomSpineCorner: CGFloat = 10
     static let elbowBarGap: CGFloat = 5
-    static let elbowHorizontalPadding: CGFloat = 10
+    static let elbowLeadingPadding: CGFloat = 16
+    static let elbowTrailingPadding: CGFloat = 10
     static let readoutHorizontalPadding: CGFloat = 10
     static let minElbowWidth: CGFloat = 64
     static let maxElbowWidth: CGFloat = 160
     static let minWidth: CGFloat = 300
-    static let maxWidth: CGFloat = 460
+    static let maxWidth: CGFloat = 620
     static let bodyTop: CGFloat = 10
     static let bodyLeading: CGFloat = 12
     static let bodyTrailing: CGFloat = 14
@@ -151,6 +167,33 @@ enum DaxHoverCardMetrics {
     static let bodyCorner: CGFloat = 12
     static let shadowRoom: CGFloat = 14
     static let textChrome: CGFloat = spine + bodyLeading + bodyTrailing
+}
+
+/// Pure CoreGraphics builder for the Mini-Elbow's single closed path with a concave LCARS inner fillet.
+enum DaxMiniElbowPath {
+    static func cgPath(width: CGFloat, height: CGFloat,
+                       spine: CGFloat = DaxHoverCardMetrics.spine,
+                       bar: CGFloat = DaxHoverCardMetrics.bar,
+                       outer: CGFloat = DaxHoverCardMetrics.outerRadius,
+                       inner: CGFloat = DaxHoverCardMetrics.innerRadius,
+                       bottomCorner: CGFloat = DaxHoverCardMetrics.bottomSpineCorner) -> CGPath {
+        let w = max(spine, width)
+        let h = max(bar, height)
+        let topR = min(outer, w, h)
+        let innerR = min(inner, max(0, w - spine), max(0, h - bar))
+        let botR = min(bottomCorner, spine, max(0, h - topR), max(0, h - bar - innerR))
+        let startY = (topR + (h - botR)) / 2
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: 0, y: startY))
+        p.addArc(tangent1End: .zero, tangent2End: CGPoint(x: w, y: 0), radius: topR)
+        p.addLine(to: CGPoint(x: w, y: 0))
+        p.addLine(to: CGPoint(x: w, y: bar))
+        p.addArc(tangent1End: CGPoint(x: spine, y: bar), tangent2End: CGPoint(x: spine, y: h), radius: innerR)
+        p.addLine(to: CGPoint(x: spine, y: h))
+        p.addArc(tangent1End: CGPoint(x: 0, y: h), tangent2End: .zero, radius: botR)
+        p.closeSubpath()
+        return p
+    }
 }
 
 /// Resolved sizes of one hover card.

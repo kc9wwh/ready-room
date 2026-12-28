@@ -11,6 +11,10 @@ enum DaxPanelTextMeasure {
         .font: font("Antonio-Bold", size: 13, weight: .bold),
         .kern: 0.78,
     ]
+    private static let readoutAttrs: [NSAttributedString.Key: Any] = [
+        .font: font("Antonio-Bold", size: 12, weight: .bold),
+        .kern: 0.78,
+    ]
     private static let missionTitleAttrs: [NSAttributedString.Key: Any] = [
         .font: font("Antonio-Regular", size: 14, weight: .regular),
         .kern: 0.7,
@@ -31,28 +35,32 @@ enum DaxPanelTextMeasure {
         return ceil(rect.height)
     }
 
-    static func hoverLayout(for item: DaxHoverItem) -> DaxHoverCardLayout {
+    static func hoverLayout(for item: DaxHoverItem,
+                            maxWidth: CGFloat = DaxHoverCardMetrics.maxWidth) -> DaxHoverCardLayout {
         let M = DaxHoverCardMetrics.self
         let label = item.elbowLabel.uppercased()
         let elbowWidth = min(M.maxElbowWidth,
                              max(M.minElbowWidth,
-                                 ceil(measure(label, style: .tagPill)) + 2 * M.elbowHorizontalPadding))
-        let readoutWidth = ceil(measure(item.readout.uppercased(), style: .tagPill))
+                                 ceil(measure(label, style: .tagPill))
+                                     + M.elbowLeadingPadding + M.elbowTrailingPadding))
+        let readoutWidth = ceil((item.readout.uppercased() as NSString).size(withAttributes: readoutAttrs).width)
             + 2 * M.readoutHorizontalPadding
         let topRowWidth = elbowWidth + M.elbowBarGap + readoutWidth
         let naturalTextWidth = ceil(measure(item.text, style: .hoverBody))
         let naturalWidth = max(topRowWidth, naturalTextWidth + M.textChrome)
-        let width = min(M.maxWidth, max(M.minWidth, naturalWidth))
+        let capWidth = max(M.minWidth, maxWidth)
+        let width = min(capWidth, max(M.minWidth, naturalWidth))
         let textWidth = max(0, width - M.textChrome)
-        let textHeight = wrappedHeight(item.text, style: .hoverBody, width: textWidth) + 2
+        let textHeight = wrappedHeight(item.text, style: .hoverBody, width: textWidth) + 4
         let height = M.bar + M.bodyTop + textHeight + M.footerTop + M.footerHeight + M.footerBottom
         return DaxHoverCardLayout(size: CGSize(width: ceil(width), height: ceil(height)),
                                   elbowWidth: elbowWidth, readoutWidth: readoutWidth,
                                   textWidth: textWidth, textHeight: textHeight)
     }
 
-    static func hoverCardSize(for item: DaxHoverItem) -> CGSize {
-        hoverLayout(for: item).size
+    static func hoverCardSize(for item: DaxHoverItem,
+                              maxWidth: CGFloat = DaxHoverCardMetrics.maxWidth) -> CGSize {
+        hoverLayout(for: item, maxWidth: maxWidth).size
     }
 
     private static func attributes(_ style: DaxPanelTextStyle) -> [NSAttributedString.Key: Any] {
