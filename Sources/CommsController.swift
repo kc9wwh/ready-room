@@ -42,6 +42,8 @@ final class CommsController {
     private var debriefWindow: CommsSidePanelWindow?
     private let daxPanelState = CommsSidePanelState()
     private var daxPanelWindow: CommsSidePanelWindow?
+    private var daxHover: DaxPanelHoverController?
+    private var daxPairFloats = false
     /// The one TUI pane: every shell tab lives in this flyout, sharing its window and pin.
     private var terminalFlyout: TerminalFlyoutWindow?
     /// The pane's state, mirrored onto the QUICK pill.
@@ -235,6 +237,7 @@ final class CommsController {
         closeMissionLogs()
         missions.shutdown()
         missionServer.stop()
+        daxHover?.shutdown()
     }
 
     /// The panel as it is now, for the top of her message. A section that's off, or a calendar Ready Room
@@ -321,20 +324,24 @@ final class CommsController {
         debriefWindow.onCancel = { [weak debrief] in debrief?.close() }
         debriefWindow.onHidden = { [weak debrief] in debrief?.didHide() }
         self.debriefWindow = debriefWindow
+        let daxHover = DaxPanelHoverController(model: app)
         let daxPanelWindow = CommsSidePanelWindow(
             state: daxPanelState,
-            content: daxPanelRoot(.content),
-            glass: daxPanelRoot(.underlay),
+            content: daxPanelRoot(.content, hover: daxHover),
+            glass: daxPanelRoot(.underlay, hover: daxHover),
             width: DaxPanelMetrics.windowWidth,
             frame: { [weak self] screen, visible, scale in
                 let panel = self?.sidePanelFrame(screen: screen, visible: visible, scale: scale)
                     ?? CommsSidePanelMetrics.frame(in: visible, scale: scale)
-                return DaxPanelMetrics.frame(panel: panel, visible: visible, scale: scale)
+                let desired = self?.daxPanelDesiredWidth() ?? DaxPanelMetrics.width
+                return DaxPanelMetrics.frame(panel: panel, visible: visible, scale: scale, panelWidth: desired)
             }
         )
         daxPanelWindow.growPhases = true
         daxPanelWindow.onCancel = { [weak daxPanel] in daxPanel?.close() }
+        daxHover.attach(to: daxPanelWindow.panel)
         self.daxPanelWindow = daxPanelWindow
+        self.daxHover = daxHover
         // Opening the ops panel clears the other surfaces that share the left slot; a new approval counts as opening.
         daxPanel.onOpened = { [weak self] in
             self?.debrief.close()
@@ -470,7 +477,11 @@ final class CommsController {
             DispatchQueue.main.async { self?.syncQuickTxt() }
         }
         if app.slack.booting, !app.slack.dockOpen { openSlackBootDock() }
-        daxOpenWatch = daxPanel.$isOpen.removeDuplicates().sink { [weak self] _ in
+        daxOpenWatch = Publishers.Merge3(
+            daxPanel.$isOpen.removeDuplicates().map { _ in () },
+            daxPanel.$payload.removeDuplicates().map { _ in () },
+            daxPanel.$pendingApprovals.removeDuplicates().map { _ in () }
+        ).sink { [weak self] in
             DispatchQueue.main.async { self?.syncDaxPanel() }
         }
         // A new or resolved approval, from Dax or a mission: rebuild the queue once the value is stored.
@@ -908,7 +919,7 @@ final class CommsController {
     }
 
     /// The ops sub-panel's view tree, drawn once for glass and once for content.
-    private func daxPanelRoot(_ layer: GlassLayer) -> DaxPanelRoot {
+    private func daxPanelRoot(_ layer: GlassLayer, hover: DaxPanelHoverController? = nil) -> DaxPanelRoot {
         DaxPanelRoot(
             model: app, daxPanel: daxPanel, missions: missions, state: daxPanelState, sidePanelState: sidePanelState,
             onApproveDax: { [weak self] in self?.comms.approve() },
@@ -920,8 +931,32 @@ final class CommsController {
             onCancelMission: { [weak self] id in _ = self?.missions.cancel(id: id) },
             onOpenDebrief: { [weak self] id in self?.debrief.open(id: id) },
             onOpenMissionLog: { [weak self] path in self?.openMissionLog(path) },
-            layer: layer
+            layer: layer, hover: hover
         )
+    }
+
+    /// The ops panel's auto-width for the current payload and mission titles.
+    private func daxPanelDesiredWidth() -> CGFloat {
+        var titles: [String: String] = [:]
+        for mission in missions.missions { titles[mission.id] = mission.title }
+        let cfg = app.cfg
+        return DaxPanelSizing.panelWidth(payload: daxPanel.payload, missionTitles: titles,
+                                         railWidth: CGFloat(cfg.railWidth),
+                                         backdropInset: PanelBackdrop.inset(cfg),
+                                         measure: DaxPanelTextMeasure.measure)
+    }
+
+    /// The hover card aligns with the ops panel's content column; keep its screen geometry current.
+    private func updateDaxHoverLayout() {
+        guard let hover = daxHover, let panel = daxPanelWindow?.panel else { return }
+        let scale = CGFloat(app.cfg.scale)
+        let frame = panel.frame
+        let inset = PanelBackdrop.inset(app.cfg) * scale
+        let unscaledWidth = max(1, frame.width / scale)
+        let connector = min(DaxPanelMetrics.connector, unscaledWidth) * scale
+        let content = CGRect(x: frame.minX + inset, y: frame.minY,
+                             width: max(0, frame.width - connector - 2 * inset), height: frame.height)
+        hover.updateLayout(panelContent: content, scale: scale)
     }
 
     /// ALWAYS ALLOW on Dax's own question: approve it, then save its rule.
@@ -997,9 +1032,11 @@ final class CommsController {
     /// Shows or hides the ops sub-panel with its model's open state, beside the side panel.
     private func syncDaxPanel() {
         guard let daxPanelWindow else { return }
+        daxHover?.dismiss()
         let shown = sidePanelShown && daxPanel.isOpen
         if shown, let screen = columnScreen {
             daxPanelWindow.show(on: screen, scale: CGFloat(app.cfg.scale))
+            updateDaxHoverLayout()
         } else {
             daxPanelWindow.hide()
         }
@@ -1079,6 +1116,9 @@ final class CommsController {
         sidePanel?.floatsUnfocused = pairFloats
         debriefWindow?.floatsUnfocused = pairFloats
         daxPanelWindow?.floatsUnfocused = pairFloats
+        // Dropping back to the desktop while unfocused must not leave a hover card floating over the app in front.
+        if daxPairFloats && !pairFloats { daxHover?.dismiss() }
+        daxPairFloats = pairFloats
     }
 
     private func startDebriefLinger() {

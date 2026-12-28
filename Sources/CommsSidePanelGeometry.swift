@@ -129,14 +129,24 @@ enum DebriefMetrics {
 /// Sizes and placement of the Dax ops sub-panel, which pops out to the left of the COMMS side panel.
 enum DaxPanelMetrics {
     static let width: CGFloat = 520, connector = LCARSSpec.bridgeGap, barHeight = LCARSSpec.bridgeHeight, gap: CGFloat = 0
+    /// The widest the panel may auto-expand: no more than double its baseline width.
+    static let maxWidth: CGFloat = width * 2
+    static let minTagWidth: CGFloat = 64, maxTagWidth: CGFloat = 140
+    static let tagSpacing: CGFloat = 8, tagHorizontalPadding: CGFloat = 16
+    /// Horizontal body padding on top of the rail: 8 leading + LCARSSpec.contentInset trailing.
+    static let contentHorizontalPadding: CGFloat = 8 + LCARSSpec.contentInset
+    /// Mission title row pieces shared with `MissionCard`.
+    static let missionCodeWidth: CGFloat = 56, missionGap: CGFloat = 8
     static var windowWidth: CGFloat { width + connector }
 
-    /// The window frame flush against the side panel's left edge, clamped to the visible screen.
-    static func frame(panel: CGRect, visible: CGRect, scale: CGFloat) -> CGRect {
+    /// The window frame flush against the side panel's left edge, clamped to the visible screen. `panelWidth` is
+    /// the unscaled panel body width (clamped to `width...maxWidth`) before the connector bar.
+    static func frame(panel: CGRect, visible: CGRect, scale: CGFloat, panelWidth: CGFloat = width) -> CGRect {
         let right = panel.minX - gap * scale
         let minLeft = visible.minX + CommsSidePanelMetrics.right * scale
         let room = max(0, right - minLeft)
-        let w = min(windowWidth * scale, room)
+        let clampedPanel = min(max(panelWidth, width), maxWidth)
+        let w = min((clampedPanel + connector) * scale, room)
         let minY = max(panel.minY, visible.minY)
         let h = max(0, panel.maxY - minY)
         return CGRect(x: right - w, y: minY, width: w, height: h)

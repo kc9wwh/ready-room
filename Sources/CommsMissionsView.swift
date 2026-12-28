@@ -60,8 +60,8 @@ struct MissionCard: View {
     let debrief: DebriefModel
     let onOpenMissionLog: (String) -> Void
 
-    static let codeWidth: CGFloat = 56
-    static let gap: CGFloat = 8
+    static let codeWidth: CGFloat = DaxPanelMetrics.missionCodeWidth
+    static let gap: CGFloat = DaxPanelMetrics.missionGap
     static let blinkPeriod = 0.6
     static let rowHeight: CGFloat = 22
 

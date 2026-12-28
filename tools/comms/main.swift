@@ -338,6 +338,13 @@ func panelFrame(_ mode: VizMode) -> VizFrame {
     }
 }
 
+/// A staged Mini-Elbow hover card for the offline ops renders.
+struct OpsHoverRender {
+    let item: DaxHoverItem
+    /// Unscaled top-down frame of the overflowing row inside the ops panel window.
+    let anchorInPanel: CGRect
+}
+
 /// The side panel where CommsSidePanelWindow puts it on a 1728 × 1117 pt screen whose 37 pt menu bar is left
 /// out of the visible frame, over the stand-in wallpaper.
 struct SidePanelScene: View {
@@ -350,6 +357,7 @@ struct SidePanelScene: View {
     var debriefViz: VizDriver? = nil
     /// The Dax ops sub-panel, drawn to the side panel's left when it's open.
     var daxPanel: DaxPanelModel? = nil
+    var hover: OpsHoverRender? = nil
 
     static let width: CGFloat = 1728, height: CGFloat = 1117, menuBar: CGFloat = 37
     @MainActor static let demoSpecs = SystemSpecsModel(preview: .demo)
@@ -361,7 +369,12 @@ struct SidePanelScene: View {
                                             margin: CGFloat(model.cfg.left), top: CGFloat(model.cfg.top),
                                             bottom: CGFloat(model.cfg.bottom), scale: 1)
         let df = DebriefMetrics.frame(panel: f, visible: visible, scale: 1)
-        let of = DaxPanelMetrics.frame(panel: f, visible: visible, scale: 1)
+        let titles = Dictionary(missions.missions.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        let opsPanelWidth = DaxPanelSizing.panelWidth(payload: daxPanel?.payload, missionTitles: titles,
+                                                      railWidth: CGFloat(model.cfg.railWidth),
+                                                      backdropInset: PanelBackdrop.inset(model.cfg),
+                                                      measure: DaxPanelTextMeasure.measure)
+        let of = DaxPanelMetrics.frame(panel: f, visible: visible, scale: 1, panelWidth: opsPanelWidth)
         let activeDebrief = debrief ?? DebriefModel(missions: missions, speech: SilentSpeech(), voiceFor: { _ in SilentSpeech() }, recorder: SilentRecorder(), player: SilentPlayer(), otherVoiceBusy: { false })
         ZStack(alignment: .topLeading) {
             LinearGradient(colors: [Color(hex: "#101828"), Color(hex: "#1E3A4C")], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -374,6 +387,26 @@ struct SidePanelScene: View {
                 DaxPanelRoot(model: model, daxPanel: daxPanel, missions: missions, state: state, sidePanelState: state)
                     .frame(width: of.width, height: of.height)
                     .offset(x: of.minX, y: Self.height - of.maxY)
+                if let hover {
+                    let layout = DaxPanelTextMeasure.hoverLayout(for: hover.item)
+                    let inset = PanelBackdrop.inset(model.cfg)
+                    let connector = min(DaxPanelMetrics.connector, max(1, opsPanelWidth))
+                    let panelContent = CGRect(x: of.minX + inset, y: of.minY,
+                                              width: max(0, of.width - connector - 2 * inset), height: of.height)
+                    let sceneTop = Self.height - of.maxY
+                    let anchorTopDown = CGRect(x: of.minX + hover.anchorInPanel.minX,
+                                               y: sceneTop + hover.anchorInPanel.minY,
+                                               width: hover.anchorInPanel.width,
+                                               height: hover.anchorInPanel.height)
+                    let anchorAppKit = CGRect(x: anchorTopDown.minX, y: Self.height - anchorTopDown.maxY,
+                                              width: anchorTopDown.width, height: anchorTopDown.height)
+                    let cardRect = DaxHoverCardGeometry.frame(anchorRow: anchorAppKit,
+                                                              panelContent: panelContent,
+                                                              cardSize: layout.size, visible: visible, scale: 1)
+                    DaxPanelHoverCardView(theme: model.theme, item: hover.item)
+                        .frame(width: layout.size.width, height: layout.size.height)
+                        .offset(x: cardRect.minX, y: Self.height - cardRect.maxY)
+                }
             }
             if activeDebrief.openID != nil {
                 DebriefDisplayRoot(model: model, comms: comms, debrief: activeDebrief, state: state,
@@ -906,6 +939,45 @@ func renderOpsScenes(model: Model, spectrum: SpectrumMonitor, opened: Date, out:
         code: DaxPanelCodeBlock(label: "DRAFT", text: draftText)))
     renderOps("ops-draft", model: model, spectrum: spectrum, opened: opened, missions: missions,
               state: .speaking, dax: draft, out: out)
+
+    let wideItems = [
+        DaxPanelListItem(id: "w1", tag: "CONFLICT",
+                         text: "Intro and Fleet 5 demo: Mike Oeschger, Huy, Alex with Manny and James walking through Fleet 5 MDM and GitOps workflows",
+                         tone: .alert),
+        DaxPanelListItem(id: "w2", tag: "KEEP OUT",
+                         text: "Why now: new CIO, Jamf cost increases, pressure to cut platform spend before renewal",
+                         tone: .warn),
+        DaxPanelListItem(id: "w3", tag: "FOLLOW-UP",
+                         text: "Manny told Mike that Andreas would be the CSM for this. You’re introducing James today instead — align before 1pm.",
+                         tone: .info),
+    ]
+    let wide = DaxPanelModel()
+    wide.stage(payload: DaxPanelPayload.sanitized(
+        id: "brief-wide", kind: .brief, title: "Netflix renewal · status",
+        subtitle: "Long tagged rows widen the panel within 2×",
+        missionIDs: ["M13"], fields: Array(fields.prefix(4)), checklist: Array(briefChecks.prefix(2)),
+        items: wideItems, links: briefLinks), pinned: true)
+    renderOps("ops-wide", model: model, spectrum: spectrum, opened: opened, missions: missions,
+              state: .speaking, dax: wide, out: out)
+
+    let overflowText = "Intro and Fleet 5 demo: Mike Oeschger, Huy, Alex with Manny and James walking through Fleet 5 MDM and GitOps workflows, including the declarative device management migration plan, the Okta SCIM cutover, the Jamf retirement timeline, and what every team owner needs to confirm before Thursday’s call with procurement."
+    let overflow = DaxPanelModel()
+    overflow.stage(payload: DaxPanelPayload.sanitized(
+        id: "brief-overflow", kind: .brief, title: "Netflix renewal · status",
+        subtitle: "Hover readout on a row past the 2× cap",
+        missionIDs: [], fields: Array(fields.prefix(2)),
+        items: [DaxPanelListItem(id: "o1", tag: "CONFLICT", text: overflowText, tone: .alert)]), pinned: true)
+    renderOps("ops-overflow", model: model, spectrum: spectrum, opened: opened, missions: missions,
+              state: .speaking, dax: overflow, out: out)
+
+    let hoverItem = DaxHoverItem(id: "info-o1-text", readout: "INFO · 01 · FULL READOUT",
+                                 elbowLabel: "CONFLICT", text: overflowText, tone: .alert)
+    let hover = OpsHoverRender(item: hoverItem,
+                               anchorInPanel: CGRect(x: 8, y: 195, width: 900, height: 20))
+    renderOps("ops-overflow-hover", model: model, spectrum: spectrum, opened: opened, missions: missions,
+              state: .speaking, dax: overflow, hover: hover, theme: "titan", out: out)
+    renderOps("ops-overflow-hover-outline", model: model, spectrum: spectrum, opened: opened, missions: missions,
+              state: .speaking, dax: overflow, hover: hover, theme: "outline", out: out)
 }
 
 /// Full-desktop stacked (TUI + a dock pane + DAX side panel) and dock-only scenes for verifying the
@@ -1064,7 +1136,11 @@ func renderQuickStackScenes(model: Model, spectrum: SpectrumMonitor, opened: Dat
 /// One ops render: side panel and ops sub-panel over the stand-in wallpaper.
 @MainActor
 func renderOps(_ name: String, model: Model, spectrum: SpectrumMonitor, opened: Date, missions: MissionControl,
-               state commsState: CommsState, dax: DaxPanelModel, out: String) {
+               state commsState: CommsState, dax: DaxPanelModel, hover: OpsHoverRender? = nil,
+               theme: String? = nil, out: String) {
+    let previousTheme = model.cfg.theme
+    if let theme { model.cfg.theme = theme }
+    defer { if theme != nil { model.cfg.theme = previousTheme } }
     let comms = demoComms()
     comms.config.display = .panel
     comms.stage(commsState, exchanges: [calendarDone, ciDone], channelOpened: opened)
@@ -1075,7 +1151,8 @@ func renderOps(_ name: String, model: Model, spectrum: SpectrumMonitor, opened: 
     state.revealed = true
     state.phase = .open
     state.onScreen = true
-    render(SidePanelScene(model: model, comms: comms, state: state, viz: viz, missions: missions, daxPanel: dax),
+    render(SidePanelScene(model: model, comms: comms, state: state, viz: viz, missions: missions,
+                          daxPanel: dax, hover: hover),
            width: SidePanelScene.width, height: SidePanelScene.height, crop: SidePanelScene.height, scale: 2,
            to: "\(out)/\(name).png")
 }
