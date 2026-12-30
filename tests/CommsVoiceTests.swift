@@ -15,11 +15,11 @@ let commsVoiceTests: [(String, () throws -> Void)] = [
     private var gates: [CheckedContinuation<Void, Never>] = []
     var waiting: Int { gates.count }
     func transcribe(_ wav: Data) async throws -> String { "" }
-    func speak(_ text: String) async throws -> Data {
+    func speak(_ text: String, play: @escaping @MainActor (Data) throws -> Void) async throws {
         asked.append(text)
         await withCheckedContinuation { gates.append($0) }
         if text == failOn { throw MLXAudioError.offline }
-        return WAV.encode(pcm16: [0, 0, 0], sampleRate: 24_000)
+        try play(WAV.encode(pcm16: [0, 0, 0], sampleRate: 24_000))
     }
     func release() {
         guard !gates.isEmpty else { return }

@@ -111,10 +111,10 @@ func testSendTextCutsInAndRejectsBlank() {
         if let e = transcribeError { throw e }
         return transcript
     }
-    func speak(_ text: String) async throws -> Data {
+    func speak(_ text: String, play: @escaping @MainActor (Data) throws -> Void) async throws {
         if let e = speakError { throw e }
         spoken.append(text)
-        return WAV.encode(pcm16: [0, 0, 0], sampleRate: 24_000)
+        try play(WAV.encode(pcm16: [0, 0, 0], sampleRate: 24_000))
     }
 }
 
@@ -131,6 +131,9 @@ func testSendTextCutsInAndRejectsBlank() {
     /// Asked all at once at the start of the next `send`, which then waits until each is answered or withdrawn.
     var asks: [PermissionRequest] = []
     private(set) var answers: [(id: String, allow: Bool)] = []
+    /// The conversation each early start was for.
+    private(set) var prepared: [String?] = []
+    private(set) var discarded = 0
     private var outstanding: Set<String> = []
     private var emit: ((PermissionEvent) -> Void)?
     private var progress: ((TurnProgress) -> Void)?
@@ -182,6 +185,8 @@ func testSendTextCutsInAndRejectsBlank() {
         emit?(.withdrawn(requestID: id))
         wake()
     }
+    func prepare(resume: String?) { prepared.append(resume) }
+    func discardPrepared() { discarded += 1 }
     func cancel() {
         cancelled = true
         wake()
@@ -210,7 +215,8 @@ func ask(_ id: String, _ tool: String = "Write", _ detail: String? = "/tmp/probe
         started += 1
         level(0.5)
     }
-    func stop() -> Data? { WAV.encode(pcm16: [Int16](repeating: 100, count: 16_000), sampleRate: 16_000) }
+    var tooShort = false
+    func stop() -> Data? { tooShort ? nil : WAV.encode(pcm16: [Int16](repeating: 100, count: 16_000), sampleRate: 16_000) }
     func cancel() { cancelled += 1 }
 }
 

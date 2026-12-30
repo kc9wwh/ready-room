@@ -29,19 +29,38 @@ final class MLXAudio: CommsSpeech {
         return try Self.transcript(from: try await send(req))
     }
 
-    func speak(_ text: String) async throws -> Data {
+    func speak(_ text: String, play: @escaping @MainActor (Data) throws -> Void) async throws {
         guard let voice = VoiceProfile.load(directory: URL(fileURLWithPath: config.voice, isDirectory: true)) else {
             throw MLXAudioError.noVoice(config.voice)
         }
-        return try await speak(text, voice: voice)
+        try await speak(text, voice: voice, play: play)
     }
 
-    func speak(_ text: String, voice: VoiceProfile) async throws -> Data {
+    /// Hands over each piece of audio as mlx-audio makes it.
+    func speak(_ text: String, voice: VoiceProfile, play: @MainActor (Data) throws -> Void) async throws {
         var req = try Self.speechRequest(text: text, config: config, voice: voice)
         req.timeoutInterval = 120
-        let data = try await send(req)
-        guard WAV.decode(data) != nil else { throw MLXAudioError.badReply }
-        return data
+        var pieces = WAVStream()
+        var played = false
+        func hand(_ wav: Data) throws {
+            guard WAV.decode(wav) != nil else { throw MLXAudioError.badReply }
+            try play(wav)
+            played = true
+        }
+        do {
+            for try await event in StreamedDownload.events(for: req, session: session) {
+                switch event {
+                case .response(let response): try Self.checkStatus(response)
+                case .data(let data): try pieces.append(data).forEach(hand)
+                }
+            }
+        } catch let e as URLError {
+            throw Self.failure(e)
+        }
+        // A cancelled stream just ends.
+        try Task.checkCancellation()
+        if let rest = pieces.finish() { try hand(rest) }
+        guard played else { throw MLXAudioError.badReply }
     }
 
     /// The models mlx-audio has loaded, or nil if it doesn't answer (SpeechWarmup).
@@ -61,15 +80,23 @@ final class MLXAudio: CommsSpeech {
         do {
             (data, response) = try await session.data(for: req)
         } catch let e as URLError {
-            switch e.code {
-            case .timedOut: throw MLXAudioError.timedOut
-            case .cancelled: throw CancellationError()
-            default: throw MLXAudioError.offline
-            }
+            throw Self.failure(e)
         }
+        try Self.checkStatus(response)
+        return data
+    }
+
+    nonisolated private static func failure(_ e: URLError) -> Error {
+        switch e.code {
+        case .timedOut: return MLXAudioError.timedOut
+        case .cancelled: return CancellationError()
+        default: return MLXAudioError.offline
+        }
+    }
+
+    nonisolated private static func checkStatus(_ response: URLResponse) throws {
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else { throw MLXAudioError.http(code) }
-        return data
     }
 
     // MARK: Requests (pure, tested)
@@ -92,7 +119,11 @@ final class MLXAudio: CommsSpeech {
         return req
     }
 
-    /// `POST /audio/speech`, JSON, cloning her voice from the profile's clip.
+    /// Seconds of audio in each streamed piece: the first is ready in about a third of a second, and each is
+    /// long enough to cover making the next.
+    nonisolated static let streamingInterval = 1.0
+
+    /// `POST /audio/speech`, JSON, cloning her voice from the profile's clip. The reply is one WAV per piece.
     nonisolated static func speechRequest(text: String, config: DaxConfig, voice: VoiceProfile) throws -> URLRequest {
         var req = URLRequest(url: url(config, "/audio/speech"))
         req.httpMethod = "POST"
@@ -103,6 +134,8 @@ final class MLXAudio: CommsSpeech {
             "ref_audio": voice.refAudio,
             "ref_text": voice.refText,
             "response_format": "wav",
+            "stream": true,
+            "streaming_interval": streamingInterval,
         ])
         return req
     }

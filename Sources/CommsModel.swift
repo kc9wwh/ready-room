@@ -11,8 +11,8 @@ enum MicAccess { case granted, undetermined, denied }
 
 @MainActor protocol CommsSpeech: AnyObject {
     func transcribe(_ wav: Data) async throws -> String
-    /// One chunk of her reply, as WAV.
-    func speak(_ text: String) async throws -> Data
+    /// One chunk of her reply: `play` gets each piece of it, as WAV, as soon as it's made. Returns after the last.
+    func speak(_ text: String, play: @escaping @MainActor (Data) throws -> Void) async throws
 }
 
 @MainActor protocol CommsAgent: AnyObject {
@@ -22,6 +22,11 @@ enum MicAccess { case granted, undetermined, denied }
     func send(_ prompt: String, resume: String?, permissions: @escaping @MainActor (PermissionEvent) -> Void,
               progress: @escaping @MainActor (TurnProgress) -> Void) async throws -> ClaudeTurn
     func answer(_ request: PermissionRequest, allow: Bool)
+    /// You're talking: get ready for a `send` with this `resume`, so it doesn't wait for a start-up.
+    func prepare(resume: String?)
+    /// Nothing will be sent after all.
+    func discardPrepared()
+    /// Stops the turn running now, and anything prepared.
     func cancel()
 }
 
@@ -411,9 +416,16 @@ final class CommsModel: ObservableObject {
         }
     }
 
+    /// The hold counts: show the panel, and start `claude` while you talk (a stray tap never gets here).
     private func reveal() {
         open()
         syncFocus()
+        agent.prepare(resume: resumable)
+    }
+
+    /// The conversation the next turn carries on, if there's one.
+    private var resumable: String? {
+        sessions.current(now: now(), daily: config.newSessionDaily, workdir: config.workdir)
     }
 
     /// A stray tap: drop the recording as if nothing happened.
@@ -421,6 +433,7 @@ final class CommsModel: ObservableObject {
         guard state == .listening else { return }
         revealWork?.cancel()
         recorder.cancel()
+        agent.discardPrepared()
         level = 0
         state = .standby
         if isOpen { scheduleAutoClose() }
@@ -433,6 +446,7 @@ final class CommsModel: ObservableObject {
         let wav = recorder.stop()
         level = 0
         guard let wav else {
+            agent.discardPrepared()
             notice = "TOO SHORT · HOLD TO TALK"
             state = .standby
             setFocus(false)
@@ -583,7 +597,7 @@ final class CommsModel: ObservableObject {
     /// Resumes today's conversation; if Claude Code no longer has it, starts a new one.
     private func ask(_ said: String, _ id: Int) async throws -> ClaudeTurn {
         let cfg = config
-        let resume = sessions.current(now: now(), daily: cfg.newSessionDaily, workdir: cfg.workdir)
+        let resume = resumable
         let asked: @MainActor (PermissionEvent) -> Void = { [weak self] event in self?.permission(event, turn: id) }
         let streamed: @MainActor (TurnProgress) -> Void = { [weak self] event in self?.progress(event, turn: id) }
         var turn = try await agent.send(said, resume: resume, permissions: asked, progress: streamed)
@@ -695,6 +709,7 @@ final class CommsModel: ObservableObject {
     private func fail(_ problem: CommsProblem) {
         if problem.title == Self.offlineNote { standbyNote = Self.offlineNote }
         denyPending()
+        agent.discardPrepared()
         voice?.stop()
         voice = nil
         agentRunning = false

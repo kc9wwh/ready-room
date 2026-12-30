@@ -1,7 +1,7 @@
 import Foundation
 
-/// Her voice for one turn. Chunks are synthesized one at a time, in the order she said them, and each is queued
-/// to play as soon as it's ready, so the next one is made while the one before plays. One request at a time
+/// Her voice for one turn. Chunks are synthesized one at a time, in the order she said them, and each piece of
+/// audio is queued to play as it's made, so the next is made while the one before plays. One request at a time
 /// keeps ahead of playback (Qwen3-TTS runs about 2x realtime) without two requests sharing the GPU.
 @MainActor
 final class CommsVoice {
@@ -63,17 +63,23 @@ final class CommsVoice {
     private func work(_ gen: Int) async {
         while gen == generation, error == nil, !queue.isEmpty {
             let chunk = queue.removeFirst()
+            var failure: Error?
             do {
-                let audio = try await speech.speak(chunk)
-                guard gen == generation else { return }
-                try player.enqueue(audio)
-                playing(true)
-                player.finish { [weak self] in self?.ranOut(gen) }
+                try await speech.speak(chunk) { [weak self] audio in
+                    guard let self, gen == self.generation else { return }
+                    try self.player.enqueue(audio)
+                    self.playing(true)
+                }
             } catch {
-                guard gen == generation else { return }
-                self.error = error
+                failure = error
+            }
+            guard gen == generation else { return }
+            if let failure {
+                error = failure
                 queue = []
             }
+            // After an error too: what was queued before it still plays out.
+            if isPlaying { player.finish { [weak self] in self?.ranOut(gen) } }
         }
         // A newer worker owns the queue after a hush.
         guard gen == generation else { return }

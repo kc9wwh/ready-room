@@ -22,7 +22,7 @@ let allTests: [(String, () throws -> Void)] = modelTests + geometryTests + fileT
     + claudeUsageTests + claudeStreamTests + claudeControlTests + claudeProcessTests + audioResampleTests + outputLatencyTests + voiceProfileTests + holdToTalkTests + daxSessionTests + daxBriefingTests + calendarDedupeTests + agendaJoinTests + speechTextTests + commsSupportTests
     + commsModelTests + daxDisplayTests + vizSignalTests + overlayLevelTests
     + awayMissionTests + leaderVoicesTests + talkTextTests + missionRunTests + missionPathsTests + missionControlTests + missionTalkTests + debriefModelTests + mcpHTTPTests + missionToolsTests + missionLogTests
-    + speechWarmupTests + sentenceStreamTests + toolStatusTests + commsVoiceTests + commsStreamingTests + mediaAndPlexTests + daxPanelTests
+    + speechWarmupTests + sentenceStreamTests + toolStatusTests + commsVoiceTests + fastReplyTests + commsStreamingTests + mediaAndPlexTests + daxPanelTests
     + missionLogsGeometryTests
     + lcarsSpecTests
     + lcarsElbowTests
