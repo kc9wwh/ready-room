@@ -28,6 +28,7 @@ let commsSidePanelTests: [(String, () throws -> Void)] = [
     ("testDaxPanelSitsLeftOfSidePanel", testDaxPanelSitsLeftOfSidePanel),
     ("testDaxPanelNeverCoversSidePanel", testDaxPanelNeverCoversSidePanel),
     ("testDaxPanelScales", testDaxPanelScales),
+    ("testDaxPanelDynamicWidth", testDaxPanelDynamicWidth),
 ]
 
 private let idleStates: [CommsState] = [.standby, .needsApproval([]), .error(CommsProblem(title: "FAULT", fix: nil))]
@@ -347,4 +348,32 @@ func testDaxPanelScales() {
     let panel = CommsSidePanelMetrics.frame(in: visible, scale: 1.25)
     check(DaxPanelMetrics.frame(panel: panel, visible: visible, scale: 1.25).width == DaxPanelMetrics.windowWidth * 1.25,
           "scaled")
+}
+
+func testDaxPanelDynamicWidth() {
+    check(DaxPanelMetrics.maxWidth == 1040, "max width is double 520: \(DaxPanelMetrics.maxWidth)")
+    let visible = CGRect(x: 0, y: 0, width: 1728, height: 1080)
+    let panel = CommsSidePanelMetrics.frame(in: visible, scale: 1)
+
+    let wider = DaxPanelMetrics.frame(panel: panel, visible: visible, scale: 1, panelWidth: 700)
+    check(wider.maxX == panel.minX && wider.width == 700 + DaxPanelMetrics.connector, "custom width: \(wider)")
+    check(wider.minY == panel.minY && wider.height == panel.height, "vertical frame unchanged")
+
+    let minimum = DaxPanelMetrics.frame(panel: panel, visible: visible, scale: 1, panelWidth: 100)
+    check(minimum.width == DaxPanelMetrics.windowWidth, "clamped to 520 minimum: \(minimum)")
+
+    let maximum = DaxPanelMetrics.frame(panel: panel, visible: visible, scale: 1, panelWidth: 2000)
+    check(maximum.width == DaxPanelMetrics.maxWidth + DaxPanelMetrics.connector, "clamped to 1040 maximum: \(maximum)")
+
+    // Narrow screens clamp the window as before, even at max width.
+    let narrow = CGRect(x: 0, y: 0, width: 800, height: 900)
+    let narrowPanel = CommsSidePanelMetrics.frame(in: narrow, scale: 1)
+    let clamped = DaxPanelMetrics.frame(panel: narrowPanel, visible: narrow, scale: 1, panelWidth: 1040)
+    check(clamped.maxX == narrowPanel.minX && clamped.minX >= narrow.minX + CommsSidePanelMetrics.right,
+          "narrow screen clamp: \(clamped)")
+
+    let big = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+    let bigPanel = CommsSidePanelMetrics.frame(in: big, scale: 1.25)
+    let scaled = DaxPanelMetrics.frame(panel: bigPanel, visible: big, scale: 1.25, panelWidth: 700)
+    check(scaled.width == (700 + DaxPanelMetrics.connector) * 1.25, "custom width scales: \(scaled)")
 }

@@ -15,7 +15,7 @@ func run(_ name: String, _ body: () throws -> Void) {
 }
 
 let mediaAndPlexTests: [(String, () throws -> Void)] = glassStyleTests + logTextTests + denyRulesTests + mediaTests + mediaDuckTests + plexClientTests
-let daxPanelTests: [(String, () throws -> Void)] = daxPanelModelsTests + daxPanelModelTests
+let daxPanelTests: [(String, () throws -> Void)] = daxPanelModelsTests + daxPanelModelTests + daxPanelSizingTests + daxPanelHoverTests
 let miscFeatureTests: [(String, () throws -> Void)] = allowRulesTests + systemSpecsTests
 
 let allTests: [(String, () throws -> Void)] = modelTests + geometryTests + fileTests + editorTests + commsSidePanelTests + terminalPTYTests + terminalScreenTests + terminalParserTests + terminalKeysTests + terminalSelectionTests + terminalGeometryTests + terminalDemoTests + terminalSessionStateTests + terminalEmulatorTests + terminalViewContractTests

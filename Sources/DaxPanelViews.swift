@@ -20,6 +20,90 @@ func daxPanelRole(_ tone: DaxPanelTone) -> String {
 
 func daxPanelHex(_ tone: DaxPanelTone, _ t: Theme) -> String { t.hexValue(daxPanelRole(tone)) }
 
+/// Unscaled top-down frames of rows that still overflow after auto-widening, for placing the hover card.
+struct DaxHoverRowFrames: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+private func daxHoverReadout(_ section: String, _ index: Int, _ tail: String) -> String {
+    "\(section) · \(String(format: "%02d", index)) · \(tail)"
+}
+
+private struct DaxHoverRowModifier: ViewModifier {
+    let item: DaxHoverItem
+    let controller: DaxPanelHoverController?
+    @Environment(\.glassLayer) private var glassLayer
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                if glassLayer == .inline {
+                    GeometryReader { g in
+                        Color.clear
+                            .allowsHitTesting(false)
+                            .preference(key: DaxHoverRowFrames.self,
+                                        value: [item.id: g.frame(in: .named(DaxPanelRoot.space))])
+                    }
+                }
+            }
+            .background {
+                if glassLayer != .underlay, let controller {
+                    DaxHoverTracker(item: item, controller: controller)
+                }
+            }
+    }
+}
+
+private extension View {
+    func daxHoverRow(_ item: DaxHoverItem, controller: DaxPanelHoverController?) -> some View {
+        modifier(DaxHoverRowModifier(item: item, controller: controller))
+    }
+}
+
+/// The trailing-edge fade mask for a horizontally scrollable overflowing row.
+private struct TrailingFadeMask: View {
+    var width: CGFloat = 20
+
+    var body: some View {
+        GeometryReader { g in
+            let fade = min(width, g.size.width)
+            let stop = g.size.width > 0 ? max(0, (g.size.width - fade) / g.size.width) : 0
+            LinearGradient(stops: [.init(color: .black, location: 0),
+                                   .init(color: .black, location: stop),
+                                   .init(color: .clear, location: 1)],
+                           startPoint: .leading, endPoint: .trailing)
+        }
+    }
+}
+
+private struct ConditionalHoverRow: ViewModifier {
+    let item: DaxHoverItem
+    let overflows: Bool
+    let controller: DaxPanelHoverController?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if overflows {
+            content.daxHoverRow(item, controller: controller)
+        } else {
+            content
+        }
+    }
+}
+
+private func daxHoverTone(_ status: AwayStatus) -> DaxPanelTone {
+    switch status {
+    case .running: return .info
+    case .waiting: return .warn
+    case .fault: return .alert
+    case .done, .ended: return .dim
+    case .queued, .interrupted: return .normal
+    }
+}
+
 /// A compact LCARS telemetry chip: a mission and its status, a leader, a count.
 struct DaxChip: View {
     let theme: Theme
@@ -32,6 +116,8 @@ struct DaxChip: View {
 }
 
 struct DaxPanelRoot: View {
+    static let space = "daxOpsPanel"
+
     @ObservedObject var model: Model
     @ObservedObject var daxPanel: DaxPanelModel
     @ObservedObject var missions: MissionControl
@@ -47,9 +133,11 @@ struct DaxPanelRoot: View {
     var onOpenDebrief: (String) -> Void = { _ in }
     var onOpenMissionLog: (String) -> Void = { _ in }
     var layer = GlassLayer.inline
+    var hover: DaxPanelHoverController? = nil
 
     var body: some View {
         let cfg = model.cfg
+        let activeHover = layer == .underlay ? nil : hover
         GeometryReader { geo in
             let s = state.scale
             let totalW = geo.size.width / s
@@ -67,9 +155,10 @@ struct DaxPanelRoot: View {
                                onCancelMission: onCancelMission, onOpenDebrief: onOpenDebrief,
                                onOpenMissionLog: onOpenMissionLog,
                                panelWidth: panelW, connector: connector,
-                               anchorY: anchorY, boundsHeight: totalH, inset: inset)
+                               anchorY: anchorY, boundsHeight: totalH, inset: inset, hover: activeHover)
             }
             .frame(width: totalW, height: totalH, alignment: .topLeading)
+            .coordinateSpace(name: Self.space)
             .scaleEffect(s, anchor: .topLeading)
         }
         .environment(\.colorScheme, .dark)
@@ -105,12 +194,15 @@ private struct DaxPanelPopout: View {
     let anchorY: CGFloat?
     let boundsHeight: CGFloat
     let inset: CGFloat
+    let hover: DaxPanelHoverController?
     @Environment(\.glassLayer) private var layer
 
     var body: some View {
         let t = model.theme
         let cfg = model.cfg
         let rail = CGFloat(cfg.railWidth)
+        let contentWidth = DaxPanelSizing.bodyContentWidth(panelWidth: panelWidth, railWidth: rail,
+                                                           backdropInset: inset)
         let approvals = daxPanel.pendingApprovals
         let payload = daxPanel.payload
         let headHex = approvals.isEmpty ? t.hexValue("railTop") : t.hexValue("warn")
@@ -136,6 +228,7 @@ private struct DaxPanelPopout: View {
                 .opacity(contentOpacity)
             if let approval = approvals.first {
                 DaxPanelApprovalsSection(theme: t, rail: rail, approval: approval, count: approvals.count,
+                                         contentWidth: contentWidth,
                                          footer: !hasTeam && !hasBody ? footer : nil,
                                          onApprove: { decide(approval, allow: true) },
                                          onDeny: { decide(approval, allow: false) },
@@ -144,16 +237,21 @@ private struct DaxPanelPopout: View {
             }
             if let payload, hasTeam {
                 DaxPanelMissionsSection(theme: t, rail: rail, payload: payload, missions: missions,
+                                        contentWidth: contentWidth, hover: hover,
                                         footer: hasBody ? nil : footer,
                                         onCancel: onCancelMission, onOpenDebrief: onOpenDebrief,
                                         onOpenMissionLog: onOpenMissionLog)
                     .opacity(contentOpacity)
             }
             if let payload, hasBody {
-                DaxPanelBodySection(theme: t, rail: rail, payload: payload, daxPanel: daxPanel, footer: footer,
+                DaxPanelBodySection(theme: t, rail: rail, payload: payload, daxPanel: daxPanel,
+                                    contentWidth: contentWidth, hover: hover, footer: footer,
                                     onOpenDebrief: onOpenDebrief, onOpenMissionLog: onOpenMissionLog)
                     .opacity(contentOpacity)
             }
+        }
+        .background {
+            if let hover { DaxPanelExitTracker(controller: hover) }
         }
         .modifier(DaxPanelGrow(phase: state.phase, connector: connector))
     }
@@ -386,6 +484,7 @@ struct DaxPanelApprovalsSection: View {
     let rail: CGFloat
     let approval: PendingApprovalItem
     let count: Int
+    let contentWidth: CGFloat
     /// The bottom bar, when this is the frame's last section.
     var footer: [LBarSegment]? = nil
     let onApprove: () -> Void
@@ -507,7 +606,7 @@ struct DaxPanelApprovalsSection: View {
     /// The whole call gets a real box: a ScrollView asked for its ideal height can collapse to nothing,
     /// and the command is the important part. Two lines at least, six at most, scrolling beyond that.
     private func detailHeight(_ q: PermissionRequest) -> CGFloat {
-        let charsPerLine = 54.0
+        let charsPerLine = max(20, 54 * Double(contentWidth) / 416)
         let lines = ceil(Double(q.commandText.count) / charsPerLine)
         return min(6, max(2, lines)) * 17 + 4
     }
@@ -521,6 +620,8 @@ struct DaxPanelMissionsSection: View {
     let rail: CGFloat
     let payload: DaxPanelPayload
     let missions: MissionControl
+    let contentWidth: CGFloat
+    let hover: DaxPanelHoverController?
     /// The bottom bar, when this is the frame's last section.
     var footer: [LBarSegment]? = nil
     let onCancel: (String) -> Void
@@ -537,7 +638,7 @@ struct DaxPanelMissionsSection: View {
                 ForEach(Array(ids.enumerated()), id: \.element) { i, id in
                     if i > 0 { LRule(theme: t) }
                     if let m = missions.missions.first(where: { $0.id == id }) {
-                        missionRow(m, t)
+                        missionRow(m, t, index: i + 1)
                     } else {
                         Text("\(id) · CLOSED")
                             .font(lfont(14)).tracking(0.7).foregroundColor(t("labelHi"))
@@ -547,20 +648,41 @@ struct DaxPanelMissionsSection: View {
         }
     }
 
-    private func missionRow(_ m: AwayMission, _ t: Theme) -> some View {
+    private func missionRow(_ m: AwayMission, _ t: Theme, index: Int) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            titleRow(m, t)
+            titleRow(m, t, index: index)
             if m.status.isLive { liveLine(m, t) } else { finishedLine(m, t) }
         }
     }
 
-    private func titleRow(_ m: AwayMission, _ t: Theme) -> some View {
-        HStack(spacing: MissionCard.gap) {
+    private func titleRow(_ m: AwayMission, _ t: Theme, index: Int) -> some View {
+        let overflows = DaxPanelSizing.missionTitleOverflows(m.title, contentWidth: contentWidth,
+                                                             measure: DaxPanelTextMeasure.measure)
+        let title = m.title.uppercased()
+        let hoverItem = DaxHoverItem(id: "team-\(m.id)",
+                                     readout: daxHoverReadout("TEAM", index, "FULL TITLE"),
+                                     elbowLabel: m.status.code, text: m.title,
+                                     tone: daxHoverTone(m.status))
+        return HStack(spacing: MissionCard.gap) {
             LPill(theme: t, label: m.status.code, role: awayRole(m.status), height: 20, width: MissionCard.codeWidth)
-            Text(m.title.uppercased())
-                .font(lfont(14)).tracking(0.7).foregroundColor(t(m.status.isLive ? "text" : "labelHi"))
-                .lineLimit(1).truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                if overflows {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        Text(title)
+                            .font(lfont(14)).tracking(0.7).foregroundColor(t(m.status.isLive ? "text" : "labelHi"))
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.trailing, 18)
+                    }
+                    .frame(height: 20, alignment: .center)
+                    .mask(TrailingFadeMask())
+                } else {
+                    Text(title)
+                        .font(lfont(14)).tracking(0.7).foregroundColor(t(m.status.isLive ? "text" : "labelHi"))
+                        .lineLimit(1).truncationMode(.tail)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(ConditionalHoverRow(item: hoverItem, overflows: overflows, controller: hover))
             if m.status.isLive {
                 LPill(theme: t, label: "CANCEL", role: "pill", height: 22) { onCancel(m.id) }.fixedSize()
             } else {
@@ -632,6 +754,8 @@ struct DaxPanelBodySection: View {
     let rail: CGFloat
     let payload: DaxPanelPayload
     @ObservedObject var daxPanel: DaxPanelModel
+    let contentWidth: CGFloat
+    let hover: DaxPanelHoverController?
     /// The frame's bottom bar: INFO is always its last section.
     var footer: [LBarSegment] = []
     let onOpenDebrief: (String) -> Void
@@ -740,7 +864,7 @@ struct DaxPanelBodySection: View {
 
     /// Two lines at least, eight at most, like the approval command box.
     private func codeHeight(_ text: String) -> CGFloat {
-        let charsPerLine = 64.0
+        let charsPerLine = max(24, 64 * Double(contentWidth) / 416)
         var lines = 0
         for line in text.components(separatedBy: "\n") {
             lines += max(1, Int(ceil(Double(max(line.count, 1)) / charsPerLine)))
@@ -760,6 +884,7 @@ struct DaxPanelBodySection: View {
                                 .fixedSize(horizontal: false, vertical: true)
                             if let detail = item.detail {
                                 Text(detail).font(lfont(12)).foregroundColor(t("dim"))
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -778,17 +903,46 @@ struct DaxPanelBodySection: View {
     }
 
     private func taggedList(_ t: Theme) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ForEach(payload.items) { item in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if let tag = item.tag, !tag.isEmpty {
-                        LPill(theme: t, label: tag, role: daxPanelRole(item.tone), height: 20, width: 64)
+        let tagWidth = DaxPanelSizing.tagWidth(for: payload.items, measure: DaxPanelTextMeasure.measure)
+        return VStack(alignment: .leading, spacing: 5) {
+            ForEach(Array(payload.items.enumerated()), id: \.element.id) { index, item in
+                let tag = DaxPanelSizing.tagText(item)
+                let tagOverflows = tag.map {
+                    DaxPanelSizing.tagOverflows($0, tagWidth: tagWidth, measure: DaxPanelTextMeasure.measure)
+                } ?? false
+                let textOverflows = DaxPanelSizing.itemOverflows(item, contentWidth: contentWidth,
+                                                                  tagWidth: tagWidth,
+                                                                  measure: DaxPanelTextMeasure.measure)
+                let tagHover = DaxHoverItem(id: "info-\(item.id)-tag",
+                                            readout: daxHoverReadout("INFO", index + 1, "FULL TAG"),
+                                            elbowLabel: "TAG", text: tag ?? "", tone: item.tone)
+                let textHover = DaxHoverItem(id: "info-\(item.id)-text",
+                                             readout: daxHoverReadout("INFO", index + 1, "FULL READOUT"),
+                                             elbowLabel: tag ?? "DETAIL", text: item.text, tone: item.tone)
+                HStack(alignment: .center, spacing: DaxPanelMetrics.tagSpacing) {
+                    if let tag {
+                        LPill(theme: t, label: tag, role: daxPanelRole(item.tone), height: 20, width: tagWidth)
                             .fixedSize()
+                            .modifier(ConditionalHoverRow(item: tagHover, overflows: tagOverflows, controller: hover))
                     }
-                    Text(item.text)
-                        .font(lfont(14)).foregroundColor(t("text"))
-                        .lineLimit(1).truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Group {
+                        if textOverflows {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                Text(item.text)
+                                    .font(lfont(14)).foregroundColor(t("text"))
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .padding(.trailing, 18)
+                            }
+                            .frame(height: 20, alignment: .center)
+                            .mask(TrailingFadeMask())
+                        } else {
+                            Text(item.text)
+                                .font(lfont(14)).foregroundColor(t("text"))
+                                .lineLimit(1).truncationMode(.tail)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .modifier(ConditionalHoverRow(item: textHover, overflows: textOverflows, controller: hover))
                 }
             }
         }
