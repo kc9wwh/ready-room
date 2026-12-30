@@ -182,10 +182,10 @@ func testSpeechRequest() throws {
     let req = try MLXAudio.speechRequest(text: "Hello, Josh.", config: cfg, voice: voice)
     check(req.url?.absoluteString == "http://127.0.0.1:8890/v1/audio/speech", "url \(String(describing: req.url))")
     check(req.value(forHTTPHeaderField: "Content-Type") == "application/json", "content type")
-    let json = try JSONSerialization.jsonObject(with: req.httpBody ?? Data()) as? [String: String]
+    let json = try JSONSerialization.jsonObject(with: req.httpBody ?? Data()) as? NSDictionary
     check(json == ["model": "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-4bit", "input": "Hello, Josh.",
                    "ref_audio": "/Users/you/.voicemode/voices/dax/default.wav", "ref_text": "Well, that is interesting.",
-                   "response_format": "wav"], "body \(String(describing: json))")
+                   "response_format": "wav", "stream": true, "streaming_interval": 1.0], "body \(String(describing: json))")
 }
 
 func testClaudeArguments() {

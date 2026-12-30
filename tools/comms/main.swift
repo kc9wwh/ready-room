@@ -9,7 +9,7 @@ import SwiftUI
 
 @MainActor final class SilentSpeech: CommsSpeech {
     func transcribe(_ wav: Data) async throws -> String { "" }
-    func speak(_ text: String) async throws -> Data { Data() }
+    func speak(_ text: String, play: @escaping @MainActor (Data) throws -> Void) async throws {}
 }
 
 @MainActor final class SilentAgent: CommsAgent {
@@ -18,6 +18,8 @@ import SwiftUI
         throw ClaudeRunError.cancelled
     }
     func answer(_ request: PermissionRequest, allow: Bool) {}
+    func prepare(resume: String?) {}
+    func discardPrepared() {}
     func cancel() {}
 }
 

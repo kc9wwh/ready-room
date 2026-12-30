@@ -15,9 +15,9 @@ final class LeaderSpeech: CommsSpeech {
         try await base.transcribe(wav)
     }
 
-    func speak(_ text: String) async throws -> Data {
-        if let profile { return try await base.speak(text, voice: profile) }
-        return try await base.speak(text)
+    func speak(_ text: String, play: @escaping @MainActor (Data) throws -> Void) async throws {
+        if let profile { return try await base.speak(text, voice: profile, play: play) }
+        try await base.speak(text, play: play)
     }
 }
 

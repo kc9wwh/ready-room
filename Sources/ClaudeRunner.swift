@@ -32,6 +32,40 @@ struct ClaudeTurn: Equatable {
     }
 }
 
+/// Everything a `claude` process is started with; a prepared one is used only if none of it has changed.
+struct ClaudeLaunch: Equatable {
+    let path: String
+    let arguments: [String]
+    let workdir: String
+    let timeout: TimeInterval
+}
+
+/// Who hears from a process: nobody until its turn begins.
+@MainActor
+private final class TurnListener {
+    var permissions: (@MainActor (PermissionEvent) -> Void)?
+    var progress: (@MainActor (TurnProgress) -> Void)?
+}
+
+/// A process that can start before its turn.
+@MainActor
+private final class PreparedClaude {
+    let launch: ClaudeLaunch
+    let listener: TurnListener
+    let run: ClaudeProcess
+
+    init(_ launch: ClaudeLaunch) {
+        // The process holds the listener, never this object, so nothing keeps itself alive.
+        let listener = TurnListener()
+        self.launch = launch
+        self.listener = listener
+        run = ClaudeProcess(
+            executable: launch.path, arguments: launch.arguments, workdir: launch.workdir, prompt: nil, timeout: launch.timeout,
+            permissions: { event in DispatchQueue.main.async { MainActor.assumeIsolated { listener.permissions?(event) } } },
+            progress: { event in DispatchQueue.main.async { MainActor.assumeIsolated { listener.progress?(event) } } })
+    }
+}
+
 @MainActor
 final class ClaudeRunner: CommsAgent {
     /// Appended to Claude Code's system prompt for every COMMS turn. The persona stays in the working folder's
@@ -90,6 +124,9 @@ final class ClaudeRunner: CommsAgent {
     /// The last turn's CLI: its turn ended at the result, but it saves the conversation before it exits.
     private var saving: ClaudeProcess?
     private var resolved: (configured: String, path: String)?
+    /// Started while you talk, waiting for its prompt.
+    private var prepared: PreparedClaude?
+    private var preparing: Task<Void, Never>?
 
     init(config: DaxConfig) {
         self.config = config
@@ -102,28 +139,72 @@ final class ClaudeRunner: CommsAgent {
         guard FileManager.default.fileExists(atPath: cfg.workdir, isDirectory: &isDir), isDir.boolValue else {
             throw ClaudeRunError.noWorkdir(cfg.workdir)
         }
-        let path = try await claudePath(cfg)
-        // Two CLIs on one conversation at once could garble it: the last one finishes saving first.
-        if let last = saving {
-            await last.exited(within: Self.saveGrace)
-            if saving === last { saving = nil }
+        let launch = ClaudeLaunch(path: try await claudePath(cfg), arguments: arguments(cfg, resume: resume),
+                                  workdir: cfg.workdir, timeout: cfg.turnTimeoutSeconds)
+        await preparing?.value
+        let ready: PreparedClaude
+        if let p = prepared, p.launch == launch, await p.run.isWaiting(), prepared === p {
+            ready = p
+            prepared = nil
+        } else {
+            // None, or it was started for another conversation or other settings, or it has gone.
+            discardPrepared()
+            await lastSaved()
+            ready = PreparedClaude(launch)
         }
         // Closed meanwhile: don't start a turn nobody wants.
-        guard !Task.isCancelled else { throw ClaudeRunError.cancelled }
-        let run = ClaudeProcess(executable: path, arguments: Self.arguments(resume: resume, spokenStyle: Self.spokenStyle, missions: missionsConfig,
-                                                                                allow: cfg.allow + cfg.allowExtra,
-                                                                                model: cfg.model, effort: cfg.effort),
-                                workdir: cfg.workdir, prompt: prompt, timeout: cfg.turnTimeoutSeconds,
-                                permissions: { event in DispatchQueue.main.async { MainActor.assumeIsolated { permissions(event) } } },
-                                progress: { event in DispatchQueue.main.async { MainActor.assumeIsolated { progress(event) } } })
+        guard !Task.isCancelled else {
+            ready.run.cancel()
+            throw ClaudeRunError.cancelled
+        }
+        ready.listener.permissions = permissions
+        ready.listener.progress = progress
+        let run = ready.run
         current = run
         saving = run
         defer { if current === run { current = nil } }
         return try await withTaskCancellationHandler {
-            try await run.result()
+            try await run.result(prompt: prompt)
         } onCancel: {
             run.cancel()
         }
+    }
+
+    /// Starts `claude` for the turn you're speaking: it takes about two seconds before it can read a prompt.
+    /// `send` uses it if nothing has changed by then. Problems are left for `send` to report.
+    func prepare(resume: String?) {
+        discardPrepared()
+        let cfg = config
+        preparing = Task { [weak self] in
+            guard let self, let path = try? await self.claudePath(cfg) else { return }
+            await self.lastSaved()
+            guard !Task.isCancelled else { return }
+            let p = PreparedClaude(ClaudeLaunch(path: path, arguments: self.arguments(cfg, resume: resume),
+                                                workdir: cfg.workdir, timeout: cfg.turnTimeoutSeconds))
+            self.prepared = p
+            self.saving = p.run
+            p.run.prepare()
+        }
+    }
+
+    func discardPrepared() {
+        preparing?.cancel()
+        preparing = nil
+        prepared?.run.cancel()
+        prepared = nil
+    }
+
+    /// Two CLIs on one conversation at once could garble it: the last one finishes saving first.
+    private func lastSaved() async {
+        while let last = saving {
+            await last.exited(within: Self.saveGrace)
+            if saving === last { saving = nil }
+        }
+    }
+
+    private func arguments(_ cfg: DaxConfig, resume: String?) -> [String] {
+        Self.arguments(resume: resume, spokenStyle: Self.spokenStyle, missions: missionsConfig,
+                       allow: cfg.allow + cfg.allowExtra, model: cfg.model, effort: cfg.effort)
     }
 
     func answer(_ request: PermissionRequest, allow: Bool) {
@@ -131,6 +212,7 @@ final class ClaudeRunner: CommsAgent {
     }
 
     func cancel() {
+        discardPrepared()
         current?.cancel()
     }
 

@@ -6,7 +6,8 @@ import Foundation
 /// successful result: the CLI takes most of a second more to save the
 /// conversation and exit, which `exited(within:)` waits for before the next turn. Anything else resolves
 /// once the process has exited and its output has been read. The turn's time limit stops while a question
-/// waits for you. All state lives on `queue`.
+/// waits for you. `prepare()` starts the process ahead of its prompt, so the CLI's start-up is over by the time
+/// `result(prompt:)` gives it one. All state lives on `queue`.
 final class ClaudeProcess: @unchecked Sendable {
     /// How long to wait for the rest of stdout after the process exits; a tool it started can hold the pipe open.
     static let drainGrace: TimeInterval = 1
@@ -16,7 +17,7 @@ final class ClaudeProcess: @unchecked Sendable {
     private let executable: String
     private let arguments: [String]
     private let workdir: String
-    private let prompt: String
+    private var prompt: String?
     private let timeout: TimeInterval
     private let permissions: @Sendable (PermissionEvent) -> Void
     private let progress: @Sendable (TurnProgress) -> Void
@@ -43,7 +44,7 @@ final class ClaudeProcess: @unchecked Sendable {
     private var continuation: CheckedContinuation<ClaudeTurn, Error>?
     private var exitWaiters: [CheckedContinuation<Void, Never>] = []
 
-    init(executable: String, arguments: [String], workdir: String, prompt: String, timeout: TimeInterval,
+    init(executable: String, arguments: [String], workdir: String, prompt: String?, timeout: TimeInterval,
          permissions: @escaping @Sendable (PermissionEvent) -> Void,
          progress: @escaping @Sendable (TurnProgress) -> Void = { _ in }) {
         self.executable = executable
@@ -61,10 +62,36 @@ final class ClaudeProcess: @unchecked Sendable {
                 self.continuation = cont
                 if self.cancelled { return self.finish(.failure(ClaudeRunError.cancelled)) }
                 do {
-                    try self.launch()
+                    if self.process.processIdentifier == 0 { try self.launch() }
+                    self.sendPrompt()
+                    // A prepared process may have gone already.
+                    self.complete()
                 } catch {
                     self.finish(.failure(ClaudeRunError.launchFailed(error.localizedDescription)))
                 }
+            }
+        }
+    }
+
+    /// Starts the process now; it waits for `result(prompt:)`. If it can't start, that will try again and say why.
+    func prepare() {
+        queue.async {
+            guard !self.cancelled, self.process.processIdentifier == 0 else { return }
+            try? self.launch()
+        }
+    }
+
+    /// Runs the turn of a prepared process.
+    func result(prompt: String) async throws -> ClaudeTurn {
+        queue.async { self.prompt = prompt }
+        return try await result()
+    }
+
+    /// Prepared, and still there to be asked something.
+    func isWaiting() async -> Bool {
+        await withCheckedContinuation { cont in
+            queue.async {
+                cont.resume(returning: self.process.processIdentifier != 0 && !self.exited && !self.cancelled)
             }
         }
     }
@@ -133,7 +160,11 @@ final class ClaudeProcess: @unchecked Sendable {
         }
         try process.run()
         input = stdin.fileHandleForWriting
-        write(ClaudeInput.user(prompt))
+    }
+
+    /// The turn starts here, and so does its time limit.
+    private func sendPrompt() {
+        write(ClaudeInput.user(prompt ?? ""))
         deadline = TurnDeadline(limit: timeout, start: Date())
         scheduleTimeout()
     }
