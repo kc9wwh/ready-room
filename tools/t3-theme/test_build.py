@@ -166,6 +166,75 @@ class TitanLCARSThemeTests(unittest.TestCase):
         self.assertIsNotNone(popover_card)
         self.assertRegex(popover_card.group(1), r"box-shadow\s*:")
 
+    def test_sidebar_wrapper_is_not_a_full_window_drag_region(self):
+        css = self.theme["css"]
+
+        wrapper = re.search(
+            r'\.dark \[data-slot="sidebar-wrapper"\]\s*\{([^}]*)\}',
+            css,
+        )
+        self.assertIsNotNone(wrapper)
+        self.assertNotRegex(wrapper.group(1), r"(?:-webkit-)?app-region\s*:\s*drag")
+
+        top_bars = [
+            body
+            for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+            if any(
+                re.sub(r"/\*.*?\*/", "", sel, flags=re.S).strip()
+                == '.dark [data-slot="sidebar-wrapper"]::after'
+                for sel in selectors.split(",")
+            )
+            and re.search(r"(?<![\w-])height\s*:\s*26px\b", body)
+        ]
+        self.assertEqual(len(top_bars), 1)
+        self.assertRegex(
+            top_bars[0],
+            r"-webkit-app-region\s*:\s*drag\s*!important",
+        )
+
+    def test_top_right_toasts_clear_right_rail_and_opt_out_of_drag(self):
+        css = self.theme["css"]
+
+        viewport = re.search(
+            r'\.dark \[data-slot="toast-viewport"\]\[data-position\*="right"\]\s*\{([^}]*)\}',
+            css,
+        )
+        self.assertIsNotNone(viewport)
+        self.assertRegex(
+            viewport.group(1),
+            r"(?<![\w-])right\s*:\s*calc\(var\(--toast-inset\)\s*\+\s*42px\)\s*!important",
+        )
+        self.assertRegex(
+            viewport.group(1),
+            r"(?<![\w-])width\s*:\s*calc\(100%\s*-\s*var\(--toast-inset\)\s*\*\s*2\s*-\s*42px\)\s*!important",
+        )
+
+        no_drag_selectors = set()
+        for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+            if re.search(
+                r"(?<![\w-])-webkit-app-region\s*:\s*no-drag\s*!important", body
+            ) and re.search(
+                r"(?<![\w-])app-region\s*:\s*no-drag\s*!important", body
+            ):
+                for sel in selectors.split(","):
+                    cleaned = sel.strip()
+                    if cleaned:
+                        # Strip leading CSS comments if any are attached before the first selector
+                        cleaned = re.sub(r"/\*.*?\*/", "", cleaned, flags=re.S).strip()
+                        no_drag_selectors.add(cleaned)
+
+        for required in (
+            '.dark [data-slot="toast-viewport"]',
+            '.dark [data-slot="toast-viewport"] > *',
+            '.dark [data-slot="toast-viewport-anchored"]',
+            '.dark [data-slot="toast-popup"]',
+            '.dark [data-slot="toast-close"]',
+            '.dark [data-slot="alert-dialog-popup"]',
+            '.dark [data-slot="sheet-popup"]',
+            '.dark [data-slot="preview-card-popup"]',
+        ):
+            self.assertIn(required, no_drag_selectors)
+
 
 if __name__ == "__main__":
     unittest.main()
