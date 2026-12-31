@@ -142,7 +142,9 @@ html.dark::after {
 }
 
 /* Inset app shell inside the 22px top bar, 36px right rail, and 22px bottom bar; flush left edge.
-   Enable Electron window dragging on the exposed frame padding (not body, so portals stay unaffected). */
+   Keep sidebar-wrapper non-draggable because Chromium flattens draggable regions across the window
+   (breaking portals and risking whole-window drag capture); window dragging is handled by the 26px top
+   bar ([data-slot="sidebar-wrapper"]::after, html.dark::before/after) and headers ([data-chat-header], .drag-region). */
 .dark [data-slot="sidebar-wrapper"] {
   padding: 26px 42px 26px 0 !important;
   height: 100svh !important;
@@ -150,8 +152,6 @@ html.dark::after {
   max-height: 100svh !important;
   box-sizing: border-box !important;
   background: rgba(16, 23, 37, 0.01) !important;
-  -webkit-app-region: drag !important;
-  app-region: drag !important;
 }
 
 .dark [data-slot="sidebar"][data-state="expanded"] [data-slot="sidebar-container"] {
@@ -423,6 +423,23 @@ html.dark::after {
 .dark [data-slot="popover-popup"]:has([data-thread-details-card]) [data-slot="popover-viewport"] {
   padding-block: 4px !important;
   overflow: visible !important;
+}
+
+/* Notifications & other portaled overlays: clear the 42px right rail and never capture window drag */
+.dark [data-slot="toast-viewport"][data-position*="right"] {
+  right: calc(var(--toast-inset) + 42px) !important;
+  width: calc(100% - var(--toast-inset) * 2 - 42px) !important;
+}
+.dark [data-slot="toast-viewport"],
+.dark [data-slot="toast-viewport"] > *,
+.dark [data-slot="toast-viewport-anchored"],
+.dark [data-slot="toast-popup"],
+.dark [data-slot="toast-close"],
+.dark [data-slot="alert-dialog-popup"],
+.dark [data-slot="sheet-popup"],
+.dark [data-slot="preview-card-popup"] {
+  -webkit-app-region: no-drag !important;
+  app-region: no-drag !important;
 }
 
 /* Scrollbars & icons */
