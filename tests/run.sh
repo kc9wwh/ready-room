@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 mkdir -p build
 swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-name TodoTests \
   Sources/TodoModel.swift Sources/TodoGeometry.swift Sources/TodoFile.swift Sources/TodoStore.swift Sources/TodoEditor.swift Sources/TodoFlyoutLogic.swift \
-  Sources/Util.swift Sources/DaxConfig.swift Sources/DaxAllow.swift Sources/Claude.swift Sources/ClaudeStream.swift Sources/ToolStatus.swift Sources/ClaudeControl.swift Sources/ClaudeRunner.swift Sources/ClaudeProcess.swift Sources/VoiceProfile.swift \
+  Sources/Util.swift Sources/DaxConfig.swift Sources/DaxAllow.swift Sources/Claude.swift Sources/Antigravity.swift Sources/ClaudeStream.swift Sources/ToolStatus.swift Sources/ClaudeControl.swift Sources/ClaudeRunner.swift Sources/ClaudeProcess.swift Sources/VoiceProfile.swift \
   Sources/HoldToTalk.swift Sources/DaxSession.swift Sources/SpeechText.swift Sources/SentenceStream.swift Sources/WAV.swift Sources/WAVStream.swift Sources/StreamedDownload.swift Sources/AudioResample.swift Sources/OutputLatency.swift Sources/MLXAudio.swift Sources/SpeechWarmup.swift \
   Sources/CommsMission.swift Sources/CommsModel.swift Sources/CommsVoice.swift Sources/VizSignal.swift Sources/CommsSidePanelGeometry.swift Sources/MissionLogsGeometry.swift Sources/CommsSidePanelFloat.swift Sources/OverlayLevel.swift Sources/WebOpenPanelRules.swift Sources/DaxPanelModels.swift Sources/DaxPanelModel.swift Sources/DaxPanelSizing.swift Sources/DaxPanelHoverLogic.swift \
   Sources/Weather.swift Sources/WeatherBulletin.swift Sources/Config.swift Sources/ConfigEditor.swift Sources/GlassStyle.swift Sources/DaxBriefing.swift Sources/Media.swift Sources/MediaDuck.swift Sources/PlexClient.swift \

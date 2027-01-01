@@ -33,7 +33,7 @@ final class Model: ObservableObject {
     @Published var usage: ClaudeUsage? = ClaudeUsageClient.loadCached()
     @Published var usageError: ClaudeLinkError?
     @Published var events: [AgendaEvent] = []
-    @Published var antigravity: AntigravityUsage?
+    @Published var antigravity: AntigravityUsage? = AntigravityClient.loadCached()
     @Published var antigravityError: AntigravityError?
     @Published var calendarStatus: EKAuthorizationStatus = .notDetermined
     @Published var spotify: SpotifyTrack?
@@ -73,6 +73,7 @@ final class Model: ObservableObject {
     private var mediaFrom: Double = 0
     private var mediaTo: Double = 0
     private var mediaStart = Date()
+    private var antigravityInFlight = false
     private var claudePaused = false
     private var claudeInFlight = false
     private var claudeGeneration = 0
@@ -333,12 +334,16 @@ final class Model: ObservableObject {
             }
         }
 
-        if cfg.antigravityEnabled, due("antigravity", every: 120, force: f) {
+        if cfg.antigravityEnabled, !antigravityInFlight, due("antigravity", every: 120, force: f) {
+            antigravityInFlight = true
             Task {
-                switch await AntigravityClient.fetch() {
+                let result = await AntigravityClient.fetch()
+                antigravityInFlight = false
+                switch result {
                 case .success(let u):
                     antigravity = u
                     antigravityError = nil
+                    AntigravityClient.saveCached(u)
                 case .failure(let e):
                     antigravityError = e
                 }
